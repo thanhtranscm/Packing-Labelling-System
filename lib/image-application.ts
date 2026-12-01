@@ -77,8 +77,21 @@ export function validateImageMonthChanges(before:any[],after:any[]){
   }
 }
 
-export function shortMonth(month:any){if(!month)return '';const prefix=String(month.prefix||'').trim();return (prefix?prefix+' ':'')+String(month.month).padStart(2,'0')+'/'+String(month.year).slice(-2);}
-export function appliedMonthLabels(ids:string[],months:any[]){return months.filter((m:any)=>ids.includes(m.id)).sort((a:any,b:any)=>a.year-b.year||a.month-b.month).map(shortMonth).join(', ');}
+export function shortMonth(month:any){
+  if(!month)return '';
+  const prefix=String(month.prefix||'').trim();
+  const day=Number(month.day)||0;
+  const datePart=(day>0?String(day).padStart(2,'0')+'/':'')+String(month.month).padStart(2,'0')+'/'+String(month.year).slice(-2);
+  return (prefix?prefix+' ':'')+datePart;
+}
+
+export function appliedMonthLabels(ids:string[],months:any[]){
+  return months
+    .filter((m:any)=>ids.includes(m.id))
+    .sort((a:any,b:any)=>a.year-b.year||a.month-b.month||(Number(a.day)||0)-(Number(b.day)||0))
+    .map(shortMonth)
+    .join(', ');
+}
 
 export function appliedImageLabels(image:any,months:any[]):string{
   const base=appliedMonthLabels(image?.months||[],months);

@@ -5,9 +5,19 @@ export function validateWorkspaceShape(data:any){
  if(data.balanceReviewColumns!=null){const c=data.balanceReviewColumns;if(typeof c!=='object'||!Array.isArray(c.hidden)||!Array.isArray(c.custom)||[...c.hidden,...c.custom].length>500||[...c.hidden,...c.custom].some((v:any)=>typeof v!=='string'||!v.trim()||v.length>200))throw Error('Invalid balance review column settings');}
  if(data.exgoCalendar){const c=data.exgoCalendar;if(!Number.isInteger(c.year)||c.year<2020||c.year>2100||!Number.isInteger(c.month)||c.month<1||c.month>12||!c.overrides||Array.isArray(c.overrides)||typeof c.overrides!=='object'||Object.values(c.overrides).some((y:any)=>!Number.isInteger(y)||y<2020||y>2100))throw Error('Invalid EXGO calendar');}
  const unique=(rows:any[],key:(r:any)=>string,title:string)=>{const keys=rows.map(key);if(keys.some(k=>!k)||new Set(keys).size!==keys.length)throw Error('Duplicate or missing '+title);};
- unique(data.months,m=>m.id,'month');unique(data.months,m=>m.year+'|'+m.month+'|'+String(m.prefix||'').trim().toUpperCase(),'month period / prefix');unique(data.profiles,p=>p.id,'size table');unique(data.items,m=>m.id,'material identifier');unique(data.items,m=>String(m.destination).trim().toUpperCase()+'|'+m.list_no,'country / No.');
+ unique(data.months,m=>m.id,'month');
+ unique(data.months,m=>m.year+'|'+m.month+'|'+(Number(m.day)||0)+'|'+String(m.prefix||'').trim().toUpperCase(),'month date / period');
+ unique(data.profiles,p=>p.id,'size table');unique(data.items,m=>m.id,'material identifier');unique(data.items,m=>String(m.destination).trim().toUpperCase()+'|'+m.list_no,'country / No.');
  const months=new Set(data.months.map((m:any)=>m.id));
- for(const month of data.months){if(month.exgoCalendar){const c=month.exgoCalendar;if(!Number.isInteger(c.year)||c.year<2020||c.year>2100||!Number.isInteger(c.month)||c.month<1||c.month>12||!c.overrides||Array.isArray(c.overrides)||typeof c.overrides!=='object'||Object.values(c.overrides).some((y:any)=>!Number.isInteger(y)||y<2020||y>2100))throw Error('Invalid month EXGO calendar');}if(!['Active','Reroute','Cancelled'].includes(month.status)||!Number.isInteger(month.year)||!Number.isInteger(month.month)||month.month<1||month.month>12||!Array.isArray(month.versions)||!Array.isArray(month.orders))throw Error('Invalid month');unique(month.versions,v=>v.id,'Excel version');unique(month.orders,o=>o.id,'PO identifier');}
+ for(const month of data.months){
+  if(month.exgoCalendar){const c=month.exgoCalendar;if(!Number.isInteger(c.year)||c.year<2020||c.year>2100||!Number.isInteger(c.month)||c.month<1||c.month>12||!c.overrides||Array.isArray(c.overrides)||typeof c.overrides!=='object'||Object.values(c.overrides).some((y:any)=>!Number.isInteger(y)||y<2020||y>2100))throw Error('Invalid month EXGO calendar');}
+  if(!['Active','Reroute','Cancelled'].includes(month.status)||!Number.isInteger(month.year)||!Number.isInteger(month.month)||month.month<1||month.month>12||!Array.isArray(month.versions)||!Array.isArray(month.orders))throw Error('Invalid month');
+  if(month.day!==undefined&&month.day!==null&&month.day!==''){
+   const maxDay=new Date(Date.UTC(month.year,month.month,0)).getUTCDate();
+   if(!Number.isInteger(month.day)||month.day<1||month.day>maxDay)throw Error('Invalid month EXGO day');
+  }
+  unique(month.versions,v=>v.id,'Excel version');unique(month.orders,o=>o.id,'PO identifier');
+ }
  for(const item of data.items){
   if(item.imageNote!==undefined&&(typeof item.imageNote!=='string'||item.imageNote.length>2000))throw Error('Common image note must contain at most 2000 characters.');
   if(item.quantityBasis!==undefined&&!['pair','carton'].includes(item.quantityBasis))throw Error(`${item.destination} No.${item.list_no}: invalid calculation basis.`);

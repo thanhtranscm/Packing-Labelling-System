@@ -30,7 +30,7 @@ export default function BalanceReview({ws,company,language,revision,userEmail,on
   // A separated PO is removed from monthly results only when it is an exact PO match.
   const norm=(v:any)=>String(v??'').normalize('NFKC').trim().toUpperCase();
   const separatedKeys=new Set(split.separate.map(o=>company==='WSV'?norm(o.factoryPo):norm(o.onPo)+'|'+norm(o.mos)));
-  const reports=review.reports.map(({month,rows}:any)=>({month:{id:month.id,name:month.name,year:month.year,month:month.month,prefix:month.prefix},rows:rows.filter((r:any)=>!separatedKeys.has(company==='WSV'?norm(r.old.factoryPo):norm(r.old.onPo)+'|'+norm(r.old.mos)))}));
+  const reports=review.reports.map(({month,rows}:any)=>({month:{id:month.id,name:month.name,year:month.year,month:month.month,day:month.day,exgoDate:month.exgoDate,prefix:month.prefix},rows:rows.filter((r:any)=>!separatedKeys.has(company==='WSV'?norm(r.old.factoryPo):norm(r.old.onPo)+'|'+norm(r.old.mos)))}));
   const next={...review,reports,separate:split.separate,fileCount:parsed.length,needsCalendarCheck:split.ordinary.some((o:any)=>String(o.exgo||'').trim()&&!/\b20\d{2}\b/.test(String(o.exgo)))&&!(ws.exgoCalendar?.year&&ws.exgoCalendar?.month)};
   setResult(next);setName(fileName);setSavedRevision(revision);setStorageWarning(false);try{sessionStorage.setItem(sessionKey,JSON.stringify({result:next,name:fileName,revision,rawRows:parsed,columns}));}catch{setStorageWarning(true);}setGroupLimits({});setMonthLimits({});setMapping(null);
  }
