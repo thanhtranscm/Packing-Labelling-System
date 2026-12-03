@@ -53,7 +53,7 @@ export function getMonthExgoSlots(month:any):ExgoSlot[]{
   const d=Number(month.day)||0;
   if(d>0&&isValidCalendarDate(y,m,d)){
     const p=String(month.prefix??'').trim();
-    return [{day:d,...(p?{prefix:p}:{})};
+    return [{day:d,...(p?{prefix:p}:{})}];
   }
   return [];
 }
