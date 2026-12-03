@@ -1,4 +1,6 @@
 import {outputs} from './material-state';
+import {monthPeriodSignature} from './month-order';
+
 export function validateWorkspaceShape(data:any){
  if(!data||typeof data.name!=='string'||!data.name.trim()||!Array.isArray(data.items)||!Array.isArray(data.months)||!data.profiles?.length)throw Error('Invalid workspace');
  if(data.balanceReviewRule!=null){const rules=Array.isArray(data.balanceReviewRule)?data.balanceReviewRule:[data.balanceReviewRule];if(rules.length>100||rules.some((r:any)=>!r||typeof r!=='object'||typeof r.column!=='string'||!r.column.trim()||r.column.length>200||typeof r.value!=='string'||!r.value.trim()||r.value.length>500))throw Error('Invalid balance review rule');}
@@ -6,15 +8,24 @@ export function validateWorkspaceShape(data:any){
  if(data.exgoCalendar){const c=data.exgoCalendar;if(!Number.isInteger(c.year)||c.year<2020||c.year>2100||!Number.isInteger(c.month)||c.month<1||c.month>12||!c.overrides||Array.isArray(c.overrides)||typeof c.overrides!=='object'||Object.values(c.overrides).some((y:any)=>!Number.isInteger(y)||y<2020||y>2100))throw Error('Invalid EXGO calendar');}
  const unique=(rows:any[],key:(r:any)=>string,title:string)=>{const keys=rows.map(key);if(keys.some(k=>!k)||new Set(keys).size!==keys.length)throw Error('Duplicate or missing '+title);};
  unique(data.months,m=>m.id,'month');
- unique(data.months,m=>m.year+'|'+m.month+'|'+(Number(m.day)||0)+'|'+String(m.prefix||'').trim().toUpperCase(),'month date / period');
+ unique(data.months,m=>monthPeriodSignature(m),'month date / period');
  unique(data.profiles,p=>p.id,'size table');unique(data.items,m=>m.id,'material identifier');unique(data.items,m=>String(m.destination).trim().toUpperCase()+'|'+m.list_no,'country / No.');
  const months=new Set(data.months.map((m:any)=>m.id));
  for(const month of data.months){
   if(month.exgoCalendar){const c=month.exgoCalendar;if(!Number.isInteger(c.year)||c.year<2020||c.year>2100||!Number.isInteger(c.month)||c.month<1||c.month>12||!c.overrides||Array.isArray(c.overrides)||typeof c.overrides!=='object'||Object.values(c.overrides).some((y:any)=>!Number.isInteger(y)||y<2020||y>2100))throw Error('Invalid month EXGO calendar');}
   if(!['Active','Reroute','Cancelled'].includes(month.status)||!Number.isInteger(month.year)||!Number.isInteger(month.month)||month.month<1||month.month>12||!Array.isArray(month.versions)||!Array.isArray(month.orders))throw Error('Invalid month');
+  const maxDay=new Date(Date.UTC(month.year,month.month,0)).getUTCDate();
   if(month.day!==undefined&&month.day!==null&&month.day!==''){
-   const maxDay=new Date(Date.UTC(month.year,month.month,0)).getUTCDate();
    if(!Number.isInteger(month.day)||month.day<1||month.day>maxDay)throw Error('Invalid month EXGO day');
+  }
+  if(month.exgoSlots!==undefined){
+   if(!Array.isArray(month.exgoSlots)||month.exgoSlots.length>31)throw Error('Invalid month EXGO slots');
+   const seenDays=new Set<number>();
+   for(const slot of month.exgoSlots){
+    if(!slot||typeof slot!=='object'||!Number.isInteger(slot.day)||slot.day<1||slot.day>maxDay||seenDays.has(slot.day))throw Error('Invalid or duplicate month EXGO day');
+    if(slot.prefix!==undefined&&(typeof slot.prefix!=='string'||slot.prefix.length>50))throw Error('Invalid month EXGO prefix');
+    seenDays.add(slot.day);
+   }
   }
   unique(month.versions,v=>v.id,'Excel version');unique(month.orders,o=>o.id,'PO identifier');
  }

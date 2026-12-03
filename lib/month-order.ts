@@ -1,6 +1,8 @@
 const names=['JAN','FEB','MAR','APR','MAY','JUN','JUL','AUG','SEP','OCT','NOV','DEC'];
 const fullNames=['January','February','March','April','May','June','July','August','September','October','November','December'];
 
+export type ExgoSlot={day:number;prefix?:string};
+
 function isValidCalendarDate(year:number,month:number,day:number){
   if(!Number.isInteger(year)||!Number.isInteger(month)||!Number.isInteger(day))return false;
   if(year<2020||year>2100||month<1||month>12||day<1||day>31)return false;
@@ -30,24 +32,87 @@ export function parseIsoDate(value:any):string{
   return '';
 }
 
-export function monthIsoDate(month:any):string{
-  if(!month)return '';
-  return parseIsoDate(month.exgoDate)||formatIsoDate(month.year,month.month,month.day)||parseIsoDate(month.name);
+export function normalizeExgoSlots(year:number,month:number,rawSlots:any[]):ExgoSlot[]{
+  if(!Array.isArray(rawSlots))return [];
+  const map=new Map<number,ExgoSlot>();
+  for(const raw of rawSlots){
+    const d=Number(raw?.day);
+    if(!isValidCalendarDate(Number(year),Number(month),d))continue;
+    const p=String(raw?.prefix??'').trim();
+    map.set(d,{day:d,...(p?{prefix:p}:{})});
+  }
+  return [...map.values()].sort((a,b)=>a.day-b.day);
 }
 
-export function formatMonthName(year:number,month:number,day?:number,prefix?:string):string{
+export function getMonthExgoSlots(month:any):ExgoSlot[]{
+  if(!month)return [];
+  const y=Number(month.year),m=Number(month.month);
+  if(Array.isArray(month.exgoSlots)&&month.exgoSlots.length){
+    return normalizeExgoSlots(y,m,month.exgoSlots);
+  }
+  const d=Number(month.day)||0;
+  if(d>0&&isValidCalendarDate(y,m,d)){
+    const p=String(month.prefix??'').trim();
+    return [{day:d,...(p?{prefix:p}:{})};
+  }
+  return [];
+}
+
+export function monthIsoDates(month:any):string[]{
+  if(!month)return [];
+  const slots=getMonthExgoSlots(month);
+  if(slots.length)return slots.map(s=>formatIsoDate(month.year,month.month,s.day)).filter(Boolean);
+  const single=parseIsoDate(month.exgoDate)||parseIsoDate(month.name);
+  return single?[single]:[];
+}
+
+export function monthIsoDate(month:any):string{
+  return monthIsoDates(month)[0]||'';
+}
+
+export function formatMonthName(year:number,month:number,dayOrSlots?:number|ExgoSlot[],prefix?:string):string{
   const mName=fullNames[(Number(month)||1)-1]||'';
+  if(Array.isArray(dayOrSlots)){
+    const slots=normalizeExgoSlots(year,month,dayOrSlots);
+    if(slots.length){
+      const parts=slots.map(s=>s.prefix?`${s.prefix} ${s.day}`:String(s.day));
+      const joined=parts.length===1?parts[0]:`${parts.slice(0,-1).join(', ')} & ${parts[parts.length-1]}`;
+      return `${joined} ${mName} ${year}`;
+    }
+  }
   const p=String(prefix||'').trim();
-  const d=Number(day)||0;
+  const d=typeof dayOrSlots==='number'?Number(dayOrSlots)||0:0;
   const base=d>0?`${d} ${mName} ${year}`:`${mName} ${year}`;
   return p?`${p} ${base}`:base;
 }
 
-export function makeMonthId(year:number,month:number,day?:number,prefix?:string):string{
+export function makeMonthId(year:number,month:number,dayOrSlots?:number|ExgoSlot[],prefix?:string):string{
+  const ym=`${year}-${String(month).padStart(2,'0')}`;
+  if(Array.isArray(dayOrSlots)){
+    const slots=normalizeExgoSlots(year,month,dayOrSlots);
+    if(slots.length){
+      const tokens=slots.map(s=>{
+        const dStr=String(s.day).padStart(2,'0');
+        const slug=String(s.prefix||'').trim().toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');
+        return slug?`${dStr}-${slug}`:dStr;
+      });
+      return `${ym}-${tokens.join('-')}`;
+    }
+  }
   const slug=String(prefix||'').trim().toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');
-  const iso=formatIsoDate(year,month,day);
-  const base=iso||`${year}-${String(month).padStart(2,'0')}`;
+  const d=typeof dayOrSlots==='number'?Number(dayOrSlots)||0:0;
+  const iso=formatIsoDate(year,month,d);
+  const base=iso||ym;
   return slug?`${base}-${slug}`:base;
+}
+
+export function monthPeriodSignature(month:any):string{
+  const y=Number(month?.year)||0,m=Number(month?.month)||0;
+  const slots=getMonthExgoSlots(month);
+  if(slots.length){
+    return `${y}|${m}|`+slots.map(s=>`${s.day}:${String(s.prefix||'').trim().toUpperCase()}`).join(',');
+  }
+  return `${y}|${m}|0:${String(month?.prefix||'').trim().toUpperCase()}`;
 }
 
 function period(value:any){
@@ -75,12 +140,13 @@ export function compareExgoMonths(a:string,b:string,setting?:any){
   const x=setting?exgoPeriod(a,setting):period(a),y=setting?exgoPeriod(b,setting):period(b);
   return x.year-y.year||x.month-y.month||x.day-y.day||x.phase-y.phase||x.text.localeCompare(y.text);
 }
-export function sortMonths<T extends {year?:number;month?:number;day?:number;exgoDate?:string;name?:string;prefix?:string;id:string}>(months:T[]):T[]{
+export function sortMonths<T extends {year?:number;month?:number;day?:number;exgoDate?:string;exgoSlots?:ExgoSlot[];name?:string;prefix?:string;id:string}>(months:T[]):T[]{
   return [...months].sort((a,b)=>{
     const x=period(a.name),y=period(b.name);
-    const dayA=Number(a.day)||x.day||0,dayB=Number(b.day)||y.day||0;
+    const slotsA=getMonthExgoSlots(a),slotsB=getMonthExgoSlots(b);
+    const dayA=slotsA[0]?.day||Number(a.day)||x.day||0,dayB=slotsB[0]?.day||Number(b.day)||y.day||0;
     const dayOrPhase=(dayA&&dayB)?dayA-dayB:(dayA||dayB)?(dayA?-1:1):period(a.prefix||a.name).phase-period(b.prefix||b.name).phase;
-    return (a.year||x.year)-(b.year||y.year)||(a.month||x.month)-(b.month||y.month)||dayOrPhase||a.id.localeCompare(b.id);
+    return (a.year||x.year)-(b.year||y.year)||(a.month||x.month)-(b.month||y.month)||dayOrPhase||slotsA.length-slotsB.length||a.id.localeCompare(b.id);
   });
 }
 

@@ -10,7 +10,7 @@ import {validateWorkspaceShape,validateWorkspaceCompany} from '@/lib/workspace-v
 import {makeWorkspace} from '@/lib/bootstrap';
 import {validateStandardAdditions} from '@/lib/master-validation';
 import {defaultSettings} from '@/lib/model';
-import {sortMonths,formatIsoDate,formatMonthName,makeMonthId} from '@/lib/month-order';
+import {sortMonths,formatIsoDate,formatMonthName,makeMonthId,monthPeriodSignature,type ExgoSlot} from '@/lib/month-order';
 
 let isolateBornAt=Date.now();
 let lastHeavyAt=0;
@@ -24,6 +24,39 @@ function markHeavy(bytes:number){
   lastHeavyAt=now;
   heavyWriteCount++;
  }
+}
+
+function parseValidatedExgoSlots(year:number,month:number,rawSlots:any):ExgoSlot[]{
+ if(!Array.isArray(rawSlots)||!rawSlots.length||rawSlots.length>31)throw Error('Add at least one EXGO date.');
+ const maxDay=new Date(Date.UTC(year,month,0)).getUTCDate();
+ const seen=new Set<number>();
+ const slots:ExgoSlot[]=[];
+ for(const raw of rawSlots){
+  if(!raw||typeof raw!=='object')throw Error('Invalid EXGO slot.');
+  const rawDay=raw.day;
+  if(rawDay===''||rawDay===undefined||rawDay===null)throw Error('EXGO day is required for every entry.');
+  const day=Number(rawDay);
+  if(!Number.isInteger(day)||day<1||day>maxDay)throw Error(`Invalid EXGO day (1–${maxDay}).`);
+  if(seen.has(day))throw Error(`Duplicate EXGO day: ${day}.`);
+  seen.add(day);
+  const prefix=String(raw.prefix??'').trim();
+  if(prefix.length>50)throw Error('EXGO prefix is too long.');
+  slots.push({day,...(prefix?{prefix}:{})});
+ }
+ return slots.sort((a,b)=>a.day-b.day);
+}
+
+function buildExgoMetadata(year:number,month:number,slots:ExgoSlot[]){
+ const exgoDates=slots.map(s=>formatIsoDate(year,month,s.day));
+ const prefixes=[...new Set(slots.map(s=>s.prefix).filter(Boolean) as string[])];
+ return {
+  exgoSlots:slots,
+  day:slots[0].day,
+  exgoDate:exgoDates[0],
+  exgoDates,
+  prefix:prefixes.join(' / '),
+  name:formatMonthName(year,month,slots)
+ };
 }
 
 function validateItemsPayload(beforeItems:any[],rawItems:any[]){
@@ -179,25 +212,20 @@ export async function PATCH(req:Request){
 
  if(operation==='create-month'){
   const year=Number(input.year),month=Number(input.month);
-  const rawDay=input.day;
-  const hasDay=rawDay!==''&&rawDay!==undefined&&rawDay!==null;
-  const day=hasDay?Number(rawDay):0;
-  const prefix=String(input.prefix||'').trim();
   const exgoYear=Number(input.exgoYear),exgoMonth=Number(input.exgoMonth);
   if(!Number.isInteger(exgoYear)||exgoYear<2020||exgoYear>2100||!Number.isInteger(exgoMonth)||exgoMonth<1||exgoMonth>12)throw Error('Invalid EXGO start year or month.');
   if(!Number.isInteger(month)||!Number.isInteger(year)||month<1||month>12||year<2020||year>2100)throw Error('Invalid month');
-  const maxDay=new Date(Date.UTC(year,month,0)).getUTCDate();
-  if(hasDay&&(!Number.isInteger(day)||day<1||day>maxDay))throw Error(`Invalid EXGO day (1–${maxDay}).`);
-  const exgoDate=day>0?formatIsoDate(year,month,day):'';
-  const id=makeMonthId(year,month,day>0?day:undefined,prefix);
-  const periodKey=year+'|'+month+'|'+(day>0?day:0)+'|'+prefix.toUpperCase();
-  if((data.months||[]).some((m:any)=>m.id===id||(m.year+'|'+m.month+'|'+(Number(m.day)||0)+'|'+String(m.prefix||'').trim().toUpperCase())===periodKey))throw Error('Month already exists');
+  const rawSlots=Array.isArray(input.exgoSlots)?input.exgoSlots:[{day:input.day,prefix:input.prefix}];
+  const slots=parseValidatedExgoSlots(year,month,rawSlots);
+  const meta=buildExgoMetadata(year,month,slots);
+  const id=makeMonthId(year,month,slots);
+  const sig=monthPeriodSignature({year,month,exgoSlots:slots});
+  if((data.months||[]).some((m:any)=>m.id===id||monthPeriodSignature(m)===sig))throw Error('Month with the same EXGO date(s) and prefix already exists.');
   const templateMonth=(data.defaultSettingsMonthId&&(data.months||[]).find((m:any)=>m.id===data.defaultSettingsMonthId))||(input.fallbackMonthId&&(data.months||[]).find((m:any)=>m.id===input.fallbackMonthId))||data.months?.[0];
   const templateProfiles=templateMonth?.profiles?.length?templateMonth.profiles:data.profiles;
   const templateProfileId=templateMonth?.profileId||templateProfiles?.[0]?.id||'adult';
   let newMonth:any={
-   id,year,month,...(day>0?{day,exgoDate}:{}),prefix,
-   name:formatMonthName(year,month,day>0?day:undefined,prefix),
+   id,year,month,...meta,
    status:'Active',show:true,
    exgoCalendar:{year:exgoYear,month:exgoMonth,overrides:{}},
    settings:structuredClone(templateMonth?.settings||defaultSettings),
@@ -207,7 +235,7 @@ export async function PATCH(req:Request){
   };
   newMonth=prepareMonthSettings(newMonth,data);
   data.months=sortMonths([...(data.months||[]),newMonth]);
-  return commitSlim('Created month',{changes:[{path:'months / '+newMonth.name,before:null,after:{id:newMonth.id,name:newMonth.name}}]},{month:newMonth});
+  return commitSlim('Created month',{changes:[{path:'months / '+newMonth.name,before:null,after:{id:newMonth.id,name:newMonth.name,exgoSlots:slots}}]},{month:newMonth});
  }
 
  if(operation==='delete-month'){
@@ -427,15 +455,24 @@ export async function PATCH(req:Request){
   data.months[index]={...previous,show:input.show};action='Month visibility changed';detail={changes:[{path:'months / '+previous.name+'.show',before:previous.show,after:input.show}]};result={show:input.show};
  }else if(operation==='month-update'){
   if(!input.changes||typeof input.changes!=='object')throw Error('Invalid month update');
-  let updated={...previous,...input.changes};
+  const nextChanges={...input.changes};
+  if(Array.isArray(nextChanges.exgoSlots)){
+   const slots=parseValidatedExgoSlots(previous.year,previous.month,nextChanges.exgoSlots);
+   const meta=buildExgoMetadata(previous.year,previous.month,slots);
+   const sig=monthPeriodSignature({year:previous.year,month:previous.month,exgoSlots:slots});
+   if(data.months.some((m:any)=>m.id!==previous.id&&monthPeriodSignature(m)===sig))throw Error('Another month already uses the exact same EXGO date(s) and prefix.');
+   Object.assign(nextChanges,meta);
+  }
+  let updated={...previous,...nextChanges};
   reconcileSummaryRows({months:[updated]});
   for(const p of updated.profiles||data.profiles)validateSizeProfile(p);
   if(updated.status==='Reroute'&&(updated.versions||[]).length<2)throw Error('Reroute requires two Excel versions');
   if(input.prepareSettings)updated=prepareMonthSettings(updated,data);
-  data.months[index]=updated;
+  if(Array.isArray(nextChanges.exgoSlots))data.months=sortMonths(data.months.map((m:any)=>m.id===previous.id?updated:m));
+  else data.months[index]=updated;
   action=input.action||'Updated month';
   const lightAuditBefore:any={},lightAuditAfter:any={};
-  for(const k of Object.keys(input.changes)){
+  for(const k of Object.keys(nextChanges)){
    if(k==='versions'){
     lightAuditBefore.versions=(previous.versions||[]).map((v:any)=>v.name);
     lightAuditAfter.versions=(updated.versions||[]).map((v:any)=>v.name);
@@ -449,7 +486,7 @@ export async function PATCH(req:Request){
   }
   detail=auditChanges({['months / '+previous.name]:lightAuditBefore},{['months / '+updated.name]:lightAuditAfter});
   await slimWorkspaceForStorage(company,data);
-  result={month:data.months[index]};
+  result={month:updated};
  }else{
   if(!Array.isArray(input.orders)||!input.orders.length||typeof input.file?.name!=='string'||typeof input.file?.id!=='string'||!input.file.id.startsWith(company+'/'))throw Error('Invalid PO import');
   if(!await storage.head(input.file.id))throw Error('Original import file unavailable');
