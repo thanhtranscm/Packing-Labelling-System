@@ -3,12 +3,14 @@ import {readStage} from '@/lib/read-stage';
 import {validateImageMonthChanges,validateVersionImages} from '@/lib/image-application';
 import {syncStandard} from '@/lib/material-state';
 import {reconcileSummaryRows} from '@/lib/order-rows';
-import {workspaceData,auditChanges,commitWorkspace,sameValue} from '@/lib/workspace-store';
+import {workspaceData,auditChanges,commitWorkspace,sameValue,slimWorkspaceForStorage,readVersionSnapshot} from '@/lib/workspace-store';
 import {db,bucket,identity,fail} from '@/lib/server';
 import {prepareMonthSettings,validateSizeProfile} from '@/lib/size-settings';
 import {validateWorkspaceShape,validateWorkspaceCompany} from '@/lib/workspace-validation';
 import {makeWorkspace} from '@/lib/bootstrap';
 import {validateStandardAdditions} from '@/lib/master-validation';
+import {defaultSettings} from '@/lib/model';
+import {sortMonths,formatIsoDate,formatMonthName,makeMonthId} from '@/lib/month-order';
 
 let isolateBornAt=Date.now();
 let lastHeavyAt=0;
@@ -16,7 +18,7 @@ let lastErrorAt=0;
 let heavyWriteCount=0;
 
 function markHeavy(bytes:number){
- if(bytes>=2*1048576){
+ if(bytes>=3*1048576){
   const now=Date.now();
   if(now-lastHeavyAt>30000)heavyWriteCount=0;
   lastHeavyAt=now;
@@ -64,10 +66,10 @@ export async function GET(req:Request){
    const sinceErrorMs=lastErrorAt>0?now-lastErrorAt:999999;
    const sinceHeavyMs=lastHeavyAt>0?now-lastHeavyAt:999999;
    const requiredRestMs=Math.max(
-    sinceErrorMs<12000?12000:0,
-    heavyWriteCount>=3?16000:heavyWriteCount===2?11000:heavyWriteCount===1?7000:0
+    sinceErrorMs<10000?10000:0,
+    heavyWriteCount>=3?14000:heavyWriteCount===2?9000:heavyWriteCount===1?5000:0
    );
-   const cooling=sinceErrorMs<12000||sinceHeavyMs<requiredRestMs;
+   const cooling=sinceErrorMs<10000||sinceHeavyMs<requiredRestMs;
    return Response.json(
     {ok:true,ts:now,cooling,sinceHeavyMs,sinceErrorMs,heavyWriteCount,isolateAgeMs:now-isolateBornAt},
     {headers:{'Cache-Control':'no-store','X-Worker-Ms':String(now-t0)}}
@@ -76,6 +78,11 @@ export async function GET(req:Request){
   const user=await readStage('account/database',()=>identity());
   const company=url.searchParams.get('company');
   if(!['WSV','CTC'].includes(company||''))throw Error('Invalid workspace');
+  const snapshotKey=url.searchParams.get('snapshotKey');
+  if(snapshotKey){
+   const snap=await readStage('version snapshot',()=>readVersionSnapshot(company!,snapshotKey));
+   return timedJson(snap,t0);
+  }
   let r:any=await readStage('workspace database',()=>db().prepare('SELECT * FROM workspaces WHERE company = ?').bind(company).first());
   if(!r){
    const data=makeWorkspace(company!);
@@ -132,6 +139,7 @@ export async function PUT(req:Request){
    if(itemDetail?.changes?.length)detail.changes=[...(detail.changes||[]),...itemDetail.changes];
   }
   before=null;
+  await slimWorkspaceForStorage(company,data);
   const storageKey=company+'/workspace/'+crypto.randomUUID();
   const serializedData=JSON.stringify(data);
   markHeavy(serializedData.length);
@@ -148,27 +156,130 @@ export async function PATCH(req:Request){
  try{
  const user=await identity();if(user.role==='user')throw Error('Access denied');
  const input:any=await req.json(),{company,revision,monthId,operation}=input;
- const workspaceOps=['quantity-basis','po-month-notices','items','reuse','image-coverage'];
+ const workspaceOps=['quantity-basis','po-month-notices','items','reuse','image-coverage','create-month','delete-month','default-settings-month','exgo-calendar','reuse-rules','information','balance-rule','rename-workspace'];
  const monthOps=['visibility','import','month-update'];
  if(!['WSV','CTC'].includes(company)||!Number.isSafeInteger(revision)||revision<0||(!workspaceOps.includes(operation)&&typeof monthId!=='string')||![...workspaceOps,...monthOps].includes(operation))throw Error('Invalid workspace update');
  const database=db(),storage=bucket(),record:any=await database.prepare('SELECT data FROM workspaces WHERE company = ? AND revision = ?').bind(company,revision).first();
  if(!record)return Response.json({error:'Workspace changed in another session. Reload before saving.'},{status:409});
  const data=await workspaceData(record);
  record.data=null;
+
+ const commitSlim=async(action:string,detail:any,responseBody:any)=>{
+  await slimWorkspaceForStorage(company,data);
+  const serialized=JSON.stringify(data);
+  const bytes=serialized.length;
+  data.items=null;
+  data.months=null;
+  markHeavy(bytes);
+  const key=company+'/workspace/'+crypto.randomUUID();
+  await storage.put(key,serialized,{httpMetadata:{contentType:'application/json'}});
+  if(!await commitWorkspace(database,company,revision,key,user.email,action,detail))return Response.json({error:'Concurrent edit: reload and retry.'},{status:409});
+  return timedJson({revision:revision+1,...responseBody},t0,bytes);
+ };
+
+ if(operation==='create-month'){
+  const year=Number(input.year),month=Number(input.month);
+  const rawDay=input.day;
+  const hasDay=rawDay!==''&&rawDay!==undefined&&rawDay!==null;
+  const day=hasDay?Number(rawDay):0;
+  const prefix=String(input.prefix||'').trim();
+  const exgoYear=Number(input.exgoYear),exgoMonth=Number(input.exgoMonth);
+  if(!Number.isInteger(exgoYear)||exgoYear<2020||exgoYear>2100||!Number.isInteger(exgoMonth)||exgoMonth<1||exgoMonth>12)throw Error('Invalid EXGO start year or month.');
+  if(!Number.isInteger(month)||!Number.isInteger(year)||month<1||month>12||year<2020||year>2100)throw Error('Invalid month');
+  const maxDay=new Date(Date.UTC(year,month,0)).getUTCDate();
+  if(hasDay&&(!Number.isInteger(day)||day<1||day>maxDay))throw Error(`Invalid EXGO day (1–${maxDay}).`);
+  const exgoDate=day>0?formatIsoDate(year,month,day):'';
+  const id=makeMonthId(year,month,day>0?day:undefined,prefix);
+  const periodKey=year+'|'+month+'|'+(day>0?day:0)+'|'+prefix.toUpperCase();
+  if((data.months||[]).some((m:any)=>m.id===id||(m.year+'|'+m.month+'|'+(Number(m.day)||0)+'|'+String(m.prefix||'').trim().toUpperCase())===periodKey))throw Error('Month already exists');
+  const templateMonth=(data.defaultSettingsMonthId&&(data.months||[]).find((m:any)=>m.id===data.defaultSettingsMonthId))||(input.fallbackMonthId&&(data.months||[]).find((m:any)=>m.id===input.fallbackMonthId))||data.months?.[0];
+  const templateProfiles=templateMonth?.profiles?.length?templateMonth.profiles:data.profiles;
+  const templateProfileId=templateMonth?.profileId||templateProfiles?.[0]?.id||'adult';
+  let newMonth:any={
+   id,year,month,...(day>0?{day,exgoDate}:{}),prefix,
+   name:formatMonthName(year,month,day>0?day:undefined,prefix),
+   status:'Active',show:true,
+   exgoCalendar:{year:exgoYear,month:exgoMonth,overrides:{}},
+   settings:structuredClone(templateMonth?.settings||defaultSettings),
+   profiles:structuredClone(templateProfiles),
+   profileId:templateProfileId,
+   orders:[],latest:[],versions:[]
+  };
+  newMonth=prepareMonthSettings(newMonth,data);
+  data.months=sortMonths([...(data.months||[]),newMonth]);
+  return commitSlim('Created month',{changes:[{path:'months / '+newMonth.name,before:null,after:{id:newMonth.id,name:newMonth.name}}]},{month:newMonth});
+ }
+
+ if(operation==='delete-month'){
+  const target=(data.months||[]).find((m:any)=>m.id===input.targetMonthId);
+  if(!target)throw Error('Month unavailable');
+  data.months=(data.months||[]).filter((m:any)=>m.id!==input.targetMonthId);
+  if(data.defaultSettingsMonthId===input.targetMonthId)data.defaultSettingsMonthId='';
+  return commitSlim('Deleted month',{changes:[{path:'months / '+target.name,before:{id:target.id,name:target.name},after:null}]},{deletedMonthId:input.targetMonthId,defaultSettingsMonthId:data.defaultSettingsMonthId||''});
+ }
+
+ if(operation==='default-settings-month'){
+  const nextId=typeof input.defaultSettingsMonthId==='string'?input.defaultSettingsMonthId:'';
+  if(nextId&&!(data.months||[]).some((m:any)=>m.id===nextId))throw Error('Month unavailable');
+  const before=data.defaultSettingsMonthId||'';
+  if(before===nextId)return timedJson({revision,defaultSettingsMonthId:nextId},t0);
+  data.defaultSettingsMonthId=nextId;
+  return commitSlim(input.action||'Updated default settings month',{changes:[{path:'defaultSettingsMonthId',before,after:nextId}]},{defaultSettingsMonthId:nextId});
+ }
+
+ if(operation==='exgo-calendar'){
+  const cal=input.calendar;
+  if(!cal||!Number.isInteger(cal.year)||cal.year<2020||cal.year>2100||!Number.isInteger(cal.month)||cal.month<1||cal.month>12||Object.values(cal.overrides||{}).some((y:any)=>!Number.isInteger(y)||y<2020||y>2100))throw Error('Invalid EXGO year/month');
+  const targets=new Set<string>(Array.isArray(input.targetMonths)?input.targetMonths:[]);
+  if(!targets.size)throw Error('Select at least one month.');
+  const updatedCalendars:Record<string,any>={};
+  const changes:any[]=[];
+  for(const m of data.months||[]){
+   if(!targets.has(m.id))continue;
+   const prev=m.exgoCalendar||{};
+   const nextCal={year:cal.year,month:cal.month,overrides:m.id===input.activeMonthId?(cal.overrides||{}):{...(prev.overrides||{})}};
+   changes.push({path:'months / '+m.name+'.exgoCalendar',before:prev,after:nextCal});
+   m.exgoCalendar=nextCal;
+   updatedCalendars[m.id]=nextCal;
+  }
+  return commitSlim('Updated EXGO calendar for selected months',{changes},{updatedCalendars});
+ }
+
+ if(operation==='reuse-rules'){
+  if(!Array.isArray(input.reuse))throw Error('Invalid reuse criteria');
+  const detail=auditChanges({reuse:data.reuse||[]},{reuse:input.reuse});
+  data.reuse=input.reuse;
+  return commitSlim('Saved reuse criteria',detail,{reuse:data.reuse});
+ }
+
+ if(operation==='information'){
+  if(!Array.isArray(input.information))throw Error('Invalid general information');
+  const detail=auditChanges({information:data.information||[]},{information:input.information});
+  data.information=input.information;
+  return commitSlim(input.action||'Updated general information',detail,{information:data.information});
+ }
+
+ if(operation==='balance-rule'){
+  const detail=auditChanges({balanceReviewRule:data.balanceReviewRule,balanceReviewColumns:data.balanceReviewColumns},{balanceReviewRule:input.balanceReviewRule,balanceReviewColumns:input.balanceReviewColumns});
+  data.balanceReviewRule=input.balanceReviewRule;
+  data.balanceReviewColumns=input.balanceReviewColumns;
+  return commitSlim('Updated balance review settings',detail,{balanceReviewRule:data.balanceReviewRule,balanceReviewColumns:data.balanceReviewColumns});
+ }
+
+ if(operation==='rename-workspace'){
+  const name=String(input.name||'').trim();
+  if(!name)throw Error('Enter a name');
+  const before=data.name;
+  data.name=name;
+  return commitSlim('Renamed workspace',{changes:[{path:'name',before,after:name}]},{name});
+ }
+
  if(operation==='po-month-notices'){
   const result=applyPoMonthNotices(data,input.changes);if(!result.changes.length)return timedJson({revision,notes:result.notes},t0);
   data.poMonthNotices=result.notes;
-  let bytes=0;
-  {
-   const serialized=JSON.stringify(data);
-   bytes=serialized.length;
-   markHeavy(bytes);
-   const key=company+'/workspace/'+crypto.randomUUID();
-   await storage.put(key,serialized,{httpMetadata:{contentType:'application/json'}});
-   if(!await commitWorkspace(database,company,revision,key,user.email,'Updated PO month notices',{changes:result.changes}))return Response.json({error:'Concurrent edit: reload and retry.'},{status:409});
-  }
-  return timedJson({revision:revision+1,notes:result.notes},t0,bytes);
+  return commitSlim('Updated PO month notices',{changes:result.changes},{notes:result.notes});
  }
+
  if(operation==='quantity-basis'){
   if(!Array.isArray(input.changes)||!input.changes.length||input.changes.length>data.items.length)throw Error('Invalid material settings changes');
   const ids=new Set<string>(),items=new Map<string,any>(data.items.map((m:any)=>[m.id,m])),changes:any[]=[],updatedIds=new Set<string>();
@@ -207,17 +318,9 @@ export async function PATCH(req:Request){
   }
   const basisPayload=[...new Set([...ids,...updatedIds])].map(id=>{const m=items.get(id);const perSku=!!m?.perSkuImage||m?.imageMode==='sku';return {id,quantityBasis:m?.quantityBasis,perSkuImage:perSku,imageMode:perSku?'sku':'single'};});
   if(!changes.length)return timedJson({revision,basis:basisPayload},t0);
-  let bytes=0;
-  {
-   const serialized=JSON.stringify(data);
-   bytes=serialized.length;
-   markHeavy(bytes);
-   const key=company+'/workspace/'+crypto.randomUUID();
-   await storage.put(key,serialized,{httpMetadata:{contentType:'application/json'}});
-   if(!await commitWorkspace(database,company,revision,key,user.email,'Updated calculation basis & SKU image settings',{changes}))return Response.json({error:'Concurrent edit: reload and retry.'},{status:409});
-  }
-  return timedJson({revision:revision+1,basis:basisPayload},t0,bytes);
+  return commitSlim('Updated calculation basis & SKU image settings',{changes},{basis:basisPayload});
  }
+
  if(operation==='image-coverage'){
   const {itemId,versionId,imageId}=input;
   const months=Array.isArray(input.months)?input.months.filter((x:any)=>typeof x==='string'):[];
@@ -264,19 +367,9 @@ export async function PATCH(req:Request){
   data.items=syncStandard(beforeForSync,data.items);
   const changedItems=data.items.filter((m:any)=>prevMap.has(m.id)&&prevMap.get(m.id)!==JSON.stringify(m));
   const detail=auditChanges({items:affectedBefore.filter((m:any)=>changedItems.some((c:any)=>c.id===m.id))},{items:changedItems});
-  let bytes=0;
-  {
-   const serialized=JSON.stringify(data);
-   bytes=serialized.length;
-   data.items=null;
-   data.months=null;
-   markHeavy(bytes);
-   const key=company+'/workspace/'+crypto.randomUUID();
-   await storage.put(key,serialized,{httpMetadata:{contentType:'application/json'}});
-   if(!await commitWorkspace(database,company,revision,key,user.email,input.action||'Country saved',detail))return Response.json({error:'Concurrent edit: reload and retry.'},{status:409});
-  }
-  return timedJson({revision:revision+1,changedItems},t0,bytes);
+  return commitSlim(input.action||'Country saved',detail,{changedItems});
  }
+
  if(operation==='items'){
   if(!Array.isArray(input.items))throw Error('Invalid items');
   const beforeItems=data.items;
@@ -284,19 +377,9 @@ export async function PATCH(req:Request){
   input.items=null;
   data.items=nextItems;
   const detail=diffChangedItems(beforeItems,nextItems);
-  let bytes=0;
-  {
-   const serialized=JSON.stringify(data);
-   bytes=serialized.length;
-   data.items=null;
-   data.months=null;
-   markHeavy(bytes);
-   const key=company+'/workspace/'+crypto.randomUUID();
-   await storage.put(key,serialized,{httpMetadata:{contentType:'application/json'}});
-   if(!await commitWorkspace(database,company,revision,key,user.email,input.action||'Country saved',detail))return Response.json({error:'Concurrent edit: reload and retry.'},{status:409});
-  }
-  return timedJson({revision:revision+1,items:nextItems},t0,bytes);
+  return commitSlim(input.action||'Country saved',detail,{items:nextItems});
  }
+
  if(operation==='reuse'){
   if(!Array.isArray(input.changes)||!input.changes.length)throw Error('Invalid reuse update');
   const itemMap=new Map<string,any>(data.items.map((m:any)=>[m.id,m]));
@@ -333,19 +416,9 @@ export async function PATCH(req:Request){
   }
   const nextItems=data.items;
   if(!changes.length)return timedJson({revision,items:nextItems},t0);
-  let bytes=0;
-  {
-   const serialized=JSON.stringify(data);
-   bytes=serialized.length;
-   data.items=null;
-   data.months=null;
-   markHeavy(bytes);
-   const key=company+'/workspace/'+crypto.randomUUID();
-   await storage.put(key,serialized,{httpMetadata:{contentType:'application/json'}});
-   if(!await commitWorkspace(database,company,revision,key,user.email,'Image reuse updated',{changes}))return Response.json({error:'Concurrent edit: reload and retry.'},{status:409});
-  }
-  return timedJson({revision:revision+1,items:nextItems},t0,bytes);
+  return commitSlim('Image reuse updated',{changes},{items:nextItems});
  }
+
  const index=data.months.findIndex((m:any)=>m.id===monthId);if(index<0)throw Error('Month unavailable');
  const previous=data.months[index];let detail:any,action:string,result:any;
  if(operation==='visibility'){
@@ -361,8 +434,22 @@ export async function PATCH(req:Request){
   if(input.prepareSettings)updated=prepareMonthSettings(updated,data);
   data.months[index]=updated;
   action=input.action||'Updated month';
-  detail=auditChanges({months:[previous]},{months:[updated]});
-  result={month:updated};
+  const lightAuditBefore:any={},lightAuditAfter:any={};
+  for(const k of Object.keys(input.changes)){
+   if(k==='versions'){
+    lightAuditBefore.versions=(previous.versions||[]).map((v:any)=>v.name);
+    lightAuditAfter.versions=(updated.versions||[]).map((v:any)=>v.name);
+   }else if(k==='latest'||k==='orders'){
+    lightAuditBefore[k]=(previous[k]||[]).length+' POs';
+    lightAuditAfter[k]=(updated[k]||[]).length+' POs';
+   }else if(k!=='changes'&&k!=='cancelled'&&k!=='updatedCounts'){
+    lightAuditBefore[k]=previous[k];
+    lightAuditAfter[k]=updated[k];
+   }
+  }
+  detail=auditChanges({['months / '+previous.name]:lightAuditBefore},{['months / '+updated.name]:lightAuditAfter});
+  await slimWorkspaceForStorage(company,data);
+  result={month:data.months[index]};
  }else{
   if(!Array.isArray(input.orders)||!input.orders.length||typeof input.file?.name!=='string'||typeof input.file?.id!=='string'||!input.file.id.startsWith(company+'/'))throw Error('Invalid PO import');
   if(!await storage.head(input.file.id))throw Error('Original import file unavailable');
@@ -371,22 +458,11 @@ export async function PATCH(req:Request){
   reconcileSummaryRows({months:[month]});data.months[index]=month;
   for(const p of month.profiles||data.profiles)validateSizeProfile(p);
   month=prepareMonthSettings(month,data);
-  const importRecord={created:new Date().toISOString(),name:input.file.name,fileId:input.file.id,...(input.template?{importTemplateId:input.template.id}:{})};
-  month.imports=[...(previous.imports||[]),{...importRecord,orders:month.orders}];data.months[index]=month;
+  const importRecord={created:new Date().toISOString(),name:input.file.name,fileId:input.file.id,orderCount:month.orders.length,...(input.template?{importTemplateId:input.template.id}:{})};
+  month.imports=[...(previous.imports||[]),importRecord];data.months[index]=month;
   action=`Imported ${month.orders.length} POs from ${input.file.name}`;
-  detail=auditChanges({orders:previous.orders},{orders:month.orders});detail.changes.push({path:'months / '+previous.name+'.imports',before:{count:(previous.imports||[]).length},after:{...importRecord,count:month.imports.length,POs:month.orders.map((o:any)=>o.factoryPo||o.onPo),pairs:month.orders.reduce((n:number,o:any)=>n+o.total,0)}});
+  detail={changes:[{path:'months / '+previous.name+'.imports',before:{count:(previous.imports||[]).length},after:{...importRecord,count:month.imports.length,POs:month.orders.map((o:any)=>o.factoryPo||o.onPo),pairs:month.orders.reduce((n:number,o:any)=>n+o.total,0)}}]};
   result={orders:month.orders,settings:month.settings,importRevision:month.importRevision,importRecord};
  }
- let bytes=0;
- {
-  const serialized=JSON.stringify(data);
-  bytes=serialized.length;
-  data.items=null;
-  data.months=null;
-  markHeavy(bytes);
-  const storageKey=company+'/workspace/'+crypto.randomUUID();
-  await storage.put(storageKey,serialized,{httpMetadata:{contentType:'application/json'}});
-  if(!await commitWorkspace(database,company,revision,storageKey,user.email,action,detail))return Response.json({error:'Concurrent edit: reload and retry.'},{status:409});
- }
- return timedJson({revision:revision+1,...result},t0,bytes);
+ return commitSlim(action,detail,result);
 }catch(e){lastErrorAt=Date.now();return fail(e);}}

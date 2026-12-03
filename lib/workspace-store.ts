@@ -36,6 +36,42 @@ export async function workspaceData(record:any,read:(name:string,fn:()=>Promise<
  return JSON.parse(text);
 }
 
+/** Offloads heavy version snapshots (result + items) and trims duplicate import order arrays before saving workspace JSON. */
+export async function slimWorkspaceForStorage(company:string,data:any){
+ if(!data||!Array.isArray(data.months))return;
+ const uploads:Promise<any>[]=[];
+ for(const m of data.months){
+  if(Array.isArray(m?.versions)){
+   for(const v of m.versions){
+    if(v&&(v.result!==undefined||v.items!==undefined)){
+     const snapshotKey=typeof v.snapshotKey==='string'&&v.snapshotKey.startsWith(company+'/snapshots/')?v.snapshotKey:`${company}/snapshots/${v.id||crypto.randomUUID()}.json`;
+     const payload=JSON.stringify({result:v.result??null,items:v.items??null});
+     uploads.push(bucket().put(snapshotKey,payload,{httpMetadata:{contentType:'application/json'}}));
+     v.snapshotKey=snapshotKey;
+     delete v.result;
+     delete v.items;
+    }
+   }
+  }
+  if(Array.isArray(m?.imports)){
+   for(const imp of m.imports){
+    if(imp&&Array.isArray(imp.orders)){
+     imp.orderCount=imp.orders.length;
+     delete imp.orders;
+    }
+   }
+  }
+ }
+ if(uploads.length)await Promise.all(uploads);
+}
+
+export async function readVersionSnapshot(company:string,snapshotKey:string){
+ if(typeof snapshotKey!=='string'||!snapshotKey.startsWith(company+'/snapshots/'))throw Error('Invalid snapshot key');
+ const object=await bucket().get(snapshotKey);
+ if(!object)throw Error('Version snapshot unavailable');
+ return JSON.parse(await object.text());
+}
+
 export function sameValue(a:any,b:any):boolean{
   if(Object.is(a,b))return true;
   if(!a||!b||typeof a!=='object'||typeof b!=='object')return false;
@@ -53,7 +89,7 @@ export function sameValue(a:any,b:any):boolean{
 
 export function auditChanges(before:any,after:any){
   const changes:any[]=[];
-  const describe=(v:any)=>v?.result&&v?.orders?{name:v.name,created:v.created,POs:v.orders.map((o:any)=>o.factoryPo||o.onPo),pairs:v.orders.reduce((n:number,o:any)=>n+(o.total||0),0),actor:v.actor}:v;
+  const describe=(v:any)=>v?.orders&&(v?.result||v?.snapshotKey)?{name:v.name,created:v.created,POs:v.orders.map((o:any)=>o.factoryPo||o.onPo),pairs:v.orders.reduce((n:number,o:any)=>n+(o.total||0),0),actor:v.actor}:v;
   function walk(a:any,b:any,path:string){
     if(Object.is(a,b))return;
     if(Array.isArray(a)&&Array.isArray(b)){
