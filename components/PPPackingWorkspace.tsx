@@ -1,320 +1,389 @@
 'use client';
 
 import React, { useMemo, useRef, useState } from 'react';
+import * as XLSX from 'xlsx';
 import {
-  generatePhieuInWorkbook,
-  isMasterPlanWorkbook,
+  CloudUpload,
+  Download,
+  FileSpreadsheet,
+  Search,
+  Trash2,
+  Upload,
+} from 'lucide-react';
+import {
+  generatePPFinalWorkbook,
   mergePPWorkspace,
-  parseMasterPlanBuffer,
   parseSinglePPBuffer,
-  SupportedLang,
 } from '@/lib/pp-manager';
 import {
-  MasterPORecord,
+  EMPTY_PP_WORKSPACE,
   PPCartonRow,
   PPDatabaseRow,
   PPWorkspaceState,
+  STANDARD_SIZES,
 } from '@/types/pp';
-import ExcelJS from 'exceljs';
 
 interface PPPackingWorkspaceProps {
   ppWorkspace: PPWorkspaceState;
   masterRows: Record<string, unknown>[];
   onSavePPWorkspace: (nextState: PPWorkspaceState) => Promise<void>;
-  language?: SupportedLang;
   isAdmin?: boolean;
-  company?: string;
+  language?: 'EN' | 'VI';
+  hasUnsyncedLocalData?: boolean;
 }
 
-interface UnifiedPORow {
-  key: string;
-  wsvPo: string;
-  factoryPo: string;
-  buyerItem: string;
-  colorWay: string;
-  ctns: number;
-  pairs: number;
-  sourceFile: string;
-  hasDetailPP: boolean;
-  checkStatus: '' | 'CHECK';
-}
+const poKeyOf = (wsvPo: string, factoryPo: string) =>
+  `${String(wsvPo || '').trim().toUpperCase()}__${String(factoryPo || '').trim().toUpperCase()}`;
 
-const I18N = {
-  en: {
-    title: 'PP & Packing List',
-    importMasterBtn: 'Import',
-    importMasterTitle: 'Import master Packing Plan file (.xlsx)',
-    importPPBtn: 'Import PP',
-    importPPTitle: 'Import one or multiple detail PP files (.xlsx)',
-    searchPlaceholder: 'Search WSV PO, ON PO, Buyer Item, Color...',
-    clearSearch: 'Clear',
-    exportBtn: 'Export Packing List',
-    exportCount: (n: number) => `Export Packing List (${n} PO${n > 1 ? 's' : ''})`,
-    clearAllBtn: 'Clear Data',
-    clearConfirm: 'Clear all imported PP & Master data in this workspace?',
-    tableTitle: 'PO & PP Database',
-    showingCount: (shown: number, total: number) => `Showing ${shown} / ${total} POs`,
-    selectedCount: (n: number) => `${n} selected`,
-    selectAll: 'Select all',
-    colWsvPo: "WSV' PO",
-    colOnPo: "ON' PO",
-    colBuyerItem: 'Buyer Item',
-    colColorWay: 'Color Way',
-    colCtns: 'CTNS',
-    colPairs: 'PAIRS',
-    colCheck: 'CHECK',
-    colSource: 'Source File',
-    emptyAdmin: 'No PO data yet. Click "Import" for the master file or "Import PP" for detail PP files.',
-    emptyUser: 'No PO data available yet. Please contact an Admin to import PP files.',
-    noMatch: 'No PO matches your search filter.',
-    masterOnlyBadge: 'Master only',
-    importing: 'Importing...',
-    exporting: 'Exporting...',
-    importMasterSuccess: (count: number, file: string) =>
-      `Imported ${count} POs from master file "${file}".`,
-    importPPSuccess: (poCount: number, fileCount: number) =>
-      `Imported ${poCount} POs from ${fileCount} PP file(s).`,
-    noPrintableSelected:
-      'Selected PO(s) only have master file data. Please import their detail PP file(s) before exporting a Packing List.',
-    selectAtLeastOne: 'Please select at least 1 PO to export.',
-    readOnlyNotice: 'View & Print mode (User role)',
-  },
-  vi: {
-    title: 'PP & Phiếu In',
-    importMasterBtn: 'Import',
-    importMasterTitle: 'Import file tổng Packing Plan (.xlsx)',
-    importPPBtn: 'Import PP',
-    importPPTitle: 'Import 1 hoặc nhiều file PP chi tiết (.xlsx)',
-    searchPlaceholder: 'Tìm WSV PO, ON PO, Mã hàng, Màu sắc...',
-    clearSearch: 'Xóa',
-    exportBtn: 'Xuất Phiếu in',
-    exportCount: (n: number) => `Xuất Phiếu in (${n} PO)`,
-    clearAllBtn: 'Xóa dữ liệu',
-    clearConfirm: 'Xóa toàn bộ dữ liệu PP và file tổng đã nhập?',
-    tableTitle: 'Danh sách PO & PP Database',
-    showingCount: (shown: number, total: number) => `Hiển thị ${shown} / ${total} PO`,
-    selectedCount: (n: number) => `Đã chọn ${n} PO`,
-    selectAll: 'Chọn tất cả',
-    colWsvPo: "WSV' PO",
-    colOnPo: "ON' PO",
-    colBuyerItem: 'Buyer Item',
-    colColorWay: 'Color Way',
-    colCtns: 'CTNS',
-    colPairs: 'PAIRS',
-    colCheck: 'CHECK',
-    colSource: 'File nguồn',
-    emptyAdmin: 'Chưa có dữ liệu PO. Bấm "Import" để tải file tổng hoặc "Import PP" để tải file PP chi tiết.',
-    emptyUser: 'Chưa có dữ liệu PO. Vui lòng liên hệ Admin để tải dữ liệu lên.',
-    noMatch: 'Không tìm thấy PO nào khớp từ khóa tìm kiếm.',
-    masterOnlyBadge: 'File tổng',
-    importing: 'Đang nhập...',
-    exporting: 'Đang xuất...',
-    importMasterSuccess: (count: number, file: string) =>
-      `Đã nhập ${count} PO từ file tổng "${file}".`,
-    importPPSuccess: (poCount: number, fileCount: number) =>
-      `Đã nhập ${poCount} PO từ ${fileCount} file PP.`,
-    noPrintableSelected:
-      'PO đang chọn mới có dữ liệu từ file tổng. Cần import file PP chi tiết của PO này để xuất Phiếu in.',
-    selectAtLeastOne: 'Vui lòng tick chọn ít nhất 1 PO để xuất Phiếu in.',
-    readOnlyNotice: 'Chế độ Xem & Xuất Phiếu in (Tài khoản User)',
-  },
-};
+function parseMasterPlanBuffer(
+  buffer: ArrayBuffer,
+  fileName: string
+): Record<string, unknown>[] {
+  const wb = XLSX.read(buffer, { type: 'array' });
+  const sheetName =
+    wb.SheetNames.find((n) => n.trim() === '2026') || wb.SheetNames[0];
+  const ws = wb.Sheets[sheetName];
+  if (!ws) return [];
+  const raw = XLSX.utils.sheet_to_json<(string | number | null | undefined)[]>(
+    ws,
+    { header: 1, defval: '' }
+  );
+  if (raw.length < 2) return [];
+
+  let headerRowIdx = 0;
+  for (let i = 0; i < Math.min(10, raw.length); i++) {
+    const joined = raw[i].map((c) => String(c || '').toUpperCase()).join('|');
+    if (joined.includes('WSV') || joined.includes('FACTORY PO') || joined.includes('PRS')) {
+      headerRowIdx = i;
+      break;
+    }
+  }
+
+  const headers = raw[headerRowIdx].map((h) =>
+    String(h || '')
+      .trim()
+      .toUpperCase()
+  );
+
+  const findCol = (patterns: string[], fallbackIdx: number) => {
+    const idx = headers.findIndex((h) =>
+      patterns.some((p) => h === p || h.includes(p))
+    );
+    return idx >= 0 ? idx : fallbackIdx;
+  };
+
+  const colWsv = findCol(['WSV PO', 'FACTORY PO', 'WSV'], 7);
+  const colOn = findCol(["ON'S PO", 'ON PO', 'BUYER PO', 'CUSTOMER PO'], 8);
+  const colSku = findCol(['BUYER ITEM', 'SKU', 'STYLE', 'ARTICLE'], 9);
+  const colColor = findCol(['COLOR WAY', 'COLORWAY', 'COLOR'], 10);
+  const colPairs = findCol(['PRS', 'PAIRS', 'TOTAL QTY', 'QTY'], 21);
+  const colCtns = findCol(['CTNS', 'CARTONS', 'TOTAL CTN'], 22);
+
+  const out: Record<string, unknown>[] = [];
+  for (let r = headerRowIdx + 1; r < raw.length; r++) {
+    const row = raw[r];
+    if (!row) continue;
+    const wsvPo = String(row[colWsv] || '').trim();
+    const factoryPo = String(row[colOn] || '').trim();
+    if (!wsvPo && !factoryPo) continue;
+    if (/^(TOTAL|SUBTOTAL)/i.test(wsvPo) || /^(TOTAL|SUBTOTAL)/i.test(factoryPo)) {
+      continue;
+    }
+    const pairs = Number(row[colPairs] || 0) || 0;
+    const ctns = Number(row[colCtns] || 0) || 0;
+    out.push({
+      c8: wsvPo,
+      c9: factoryPo,
+      c10: String(row[colSku] || '').trim(),
+      c11: String(row[colColor] || '').trim(),
+      c22: pairs,
+      c23: ctns,
+      sourceFile: fileName,
+    });
+  }
+  return out;
+}
 
 export default function PPPackingWorkspace({
   ppWorkspace,
   masterRows,
   onSavePPWorkspace,
-  language = 'en',
-  isAdmin = true,
-  company = 'WSV',
+  isAdmin = false,
+  language = 'EN',
+  hasUnsyncedLocalData = false,
 }: PPPackingWorkspaceProps) {
-  const lang: SupportedLang = language === 'vi' ? 'vi' : 'en';
-  const t = I18N[lang];
-
   const masterInputRef = useRef<HTMLInputElement | null>(null);
   const ppInputRef = useRef<HTMLInputElement | null>(null);
 
-  const [localSearch, setLocalSearch] = useState<string>('');
-  const [selectedKeys, setSelectedKeys] = useState<Set<string>>(new Set());
-  const [isImporting, setIsImporting] = useState<boolean>(false);
-  const [isExporting, setIsExporting] = useState<boolean>(false);
-  const [statusMessage, setStatusMessage] = useState<string>('');
-  const [errorMessage, setErrorMessage] = useState<string>('');
+  const [isImporting, setIsImporting] = useState(false);
+  const [isExporting, setIsExporting] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [selectedKeys, setSelectedKeys] = useState<string[]>([]);
+  const [previewKey, setPreviewKey] = useState<string>('');
+  const [statusMessage, setStatusMessage] = useState('');
+  const [errorMessage, setErrorMessage] = useState('');
 
-  const masterLookup = useMemo(() => {
-    const map = new Map<string, { pairs: number; ctns: number; record?: MasterPORecord }>();
-    for (const row of masterRows || []) {
-      const wsv = String(row["WSV' PO"] ?? row.wsvPo ?? '').trim();
-      const on = String(row["ON' PO"] ?? row.factoryPo ?? '').trim();
-      if (!wsv && !on) continue;
-      const key = `${wsv}__${on}`;
-      const pairs = Number(row['QUANTITY (PRS)'] ?? row.totalPairs ?? 0) || 0;
-      const ctns = Number(row['CARTON NO. (CTNS)'] ?? row.totalCtns ?? 0) || 0;
-      const prev = map.get(key);
-      map.set(key, {
-        pairs: (prev?.pairs || 0) + pairs,
-        ctns: (prev?.ctns || 0) + ctns,
-      });
+  const vi = language === 'VI';
+
+  // Set of PO keys that actually have PP carton rows imported
+  const ppCartonKeys = useMemo(() => {
+    const keys = new Set<string>();
+    for (const c of ppWorkspace.cartonRows || []) {
+      const k = poKeyOf(c.wsvPo, c.factoryPo);
+      if (k !== '__') keys.add(k);
     }
-    for (const m of ppWorkspace.masterRecords || []) {
-      const key = `${m.wsvPo}__${m.factoryPo}`;
-      map.set(key, { pairs: m.totalPairs, ctns: m.totalCtns, record: m });
-    }
-    return map;
-  }, [masterRows, ppWorkspace.masterRecords]);
+    return keys;
+  }, [ppWorkspace.cartonRows]);
 
-  const unifiedRows = useMemo<UnifiedPORow[]>(() => {
-    const grouped = new Map<string, UnifiedPORow>();
-
-    for (const d of ppWorkspace.databaseRows || []) {
-      const key = `${d.wsvPo}__${d.factoryPo}`;
-      const existing = grouped.get(key);
-      if (existing) {
-        existing.ctns += d.totalCtns;
-        existing.pairs += d.totalPairs;
-        existing.hasDetailPP = true;
-      } else {
-        grouped.set(key, {
-          key,
-          wsvPo: d.wsvPo,
-          factoryPo: d.factoryPo,
-          buyerItem: d.buyerItem,
-          colorWay: d.colorWay,
-          ctns: d.totalCtns,
-          pairs: d.totalPairs,
-          sourceFile: d.sourceFile,
-          hasDetailPP: true,
-          checkStatus: '',
-        });
-      }
-    }
-
-    for (const m of ppWorkspace.masterRecords || []) {
-      const key = `${m.wsvPo}__${m.factoryPo}`;
-      if (!grouped.has(key)) {
-        grouped.set(key, {
-          key,
-          wsvPo: m.wsvPo,
-          factoryPo: m.factoryPo,
-          buyerItem: m.buyerItem,
-          colorWay: m.colorWay,
-          ctns: m.totalCtns,
-          pairs: m.totalPairs,
-          sourceFile: m.sourceFile,
-          hasDetailPP: false,
-          checkStatus: '',
-        });
-      }
-    }
-
-    const list = Array.from(grouped.values());
-    for (const item of list) {
-      if (item.hasDetailPP) {
-        const ref = masterLookup.get(item.key);
-        if (ref && (ref.pairs > 0 || ref.ctns > 0)) {
-          if (ref.pairs !== item.pairs || (ref.ctns > 0 && ref.ctns !== item.ctns)) {
-            item.checkStatus = 'CHECK';
-          }
-        }
-      }
-    }
-
-    return list;
-  }, [ppWorkspace.databaseRows, ppWorkspace.masterRecords, masterLookup]);
+  // Role-based PO list:
+  // - Admin sees all rows (including "Master only" rows without PP yet)
+  // - User ONLY sees POs that already have PP data imported
+  const roleDatabaseRows = useMemo(() => {
+    const all = ppWorkspace.databaseRows || [];
+    if (isAdmin) return all;
+    return all.filter((d) => {
+      const k = poKeyOf(d.wsvPo, d.factoryPo);
+      return ppCartonKeys.has(k) && d.checkStatus !== 'Master only';
+    });
+  }, [ppWorkspace.databaseRows, isAdmin, ppCartonKeys]);
 
   const filteredRows = useMemo(() => {
-    const q = localSearch.trim().toLowerCase();
-    if (!q) return unifiedRows;
-    return unifiedRows.filter(
-      (r) =>
-        r.wsvPo.toLowerCase().includes(q) ||
-        r.factoryPo.toLowerCase().includes(q) ||
-        r.buyerItem.toLowerCase().includes(q) ||
-        r.colorWay.toLowerCase().includes(q)
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return roleDatabaseRows;
+    return roleDatabaseRows.filter((d) =>
+      [d.wsvPo, d.factoryPo, d.buyerItem, d.colorWay, d.sourceFile, d.checkStatus]
+        .join(' ')
+        .toLowerCase()
+        .includes(q)
     );
-  }, [unifiedRows, localSearch]);
+  }, [roleDatabaseRows, searchQuery]);
 
-  const allFilteredSelected =
-    filteredRows.length > 0 && filteredRows.every((r) => selectedKeys.has(r.key));
-
-  const toggleSelectAllFiltered = () => {
-    setSelectedKeys((prev) => {
-      const next = new Set(prev);
-      if (allFilteredSelected) {
-        for (const r of filteredRows) next.delete(r.key);
-      } else {
-        for (const r of filteredRows) next.add(r.key);
+  const activePreviewKey = useMemo(() => {
+    if (previewKey && roleDatabaseRows.some((d) => poKeyOf(d.wsvPo, d.factoryPo) === previewKey)) {
+      return previewKey;
+    }
+    if (ppWorkspace.selectedWsvPo || ppWorkspace.selectedFactoryPo) {
+      const savedKey = poKeyOf(ppWorkspace.selectedWsvPo, ppWorkspace.selectedFactoryPo);
+      if (roleDatabaseRows.some((d) => poKeyOf(d.wsvPo, d.factoryPo) === savedKey)) {
+        return savedKey;
       }
-      return next;
-    });
+    }
+    const first = roleDatabaseRows[0];
+    return first ? poKeyOf(first.wsvPo, first.factoryPo) : '';
+  }, [
+    previewKey,
+    roleDatabaseRows,
+    ppWorkspace.selectedWsvPo,
+    ppWorkspace.selectedFactoryPo,
+  ]);
+
+  const activeDbRow = useMemo(
+    () =>
+      roleDatabaseRows.find(
+        (d) => poKeyOf(d.wsvPo, d.factoryPo) === activePreviewKey
+      ) || null,
+    [roleDatabaseRows, activePreviewKey]
+  );
+
+  const activeCartons = useMemo(() => {
+    if (!activePreviewKey) return [];
+    return (ppWorkspace.cartonRows || []).filter(
+      (c) => poKeyOf(c.wsvPo, c.factoryPo) === activePreviewKey
+    );
+  }, [ppWorkspace.cartonRows, activePreviewKey]);
+
+  const activeSizeColumns = useMemo(() => {
+    const nonZero = STANDARD_SIZES.filter((sz) =>
+      activeCartons.some((c) => Number(c.sizeQuantities?.[sz] || 0) > 0)
+    );
+    return nonZero.length > 0 ? nonZero : STANDARD_SIZES.slice(0, 12);
+  }, [activeCartons]);
+
+  const visibleKeySet = useMemo(
+    () => new Set(filteredRows.map((d) => poKeyOf(d.wsvPo, d.factoryPo))),
+    [filteredRows]
+  );
+
+  const validSelectedKeys = useMemo(
+    () => selectedKeys.filter((k) => roleDatabaseRows.some((d) => poKeyOf(d.wsvPo, d.factoryPo) === k)),
+    [selectedKeys, roleDatabaseRows]
+  );
+
+  const allVisibleChecked =
+    filteredRows.length > 0 &&
+    filteredRows.every((d) => validSelectedKeys.includes(poKeyOf(d.wsvPo, d.factoryPo)));
+
+  const toggleSelectAllVisible = () => {
+    if (allVisibleChecked) {
+      setSelectedKeys((prev) => prev.filter((k) => !visibleKeySet.has(k)));
+    } else {
+      const next = new Set(validSelectedKeys);
+      for (const d of filteredRows) {
+        next.add(poKeyOf(d.wsvPo, d.factoryPo));
+      }
+      setSelectedKeys(Array.from(next));
+    }
   };
 
-  const toggleRowKey = (key: string) => {
-    setSelectedKeys((prev) => {
-      const next = new Set(prev);
-      if (next.has(key)) next.delete(key);
-      else next.add(key);
-      return next;
-    });
+  const toggleSelectRow = (key: string) => {
+    setSelectedKeys((prev) =>
+      prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key]
+    );
   };
 
-  const handleImportMasterFiles = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    if (!isAdmin) return;
+  // Import Master Packing Plan (.xlsx) -> creates/updates Master rows and checks against existing PP rows
+  const handleImportMasterFiles = async (
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
     const files = Array.from(e.target.files || []);
     e.target.value = '';
-    if (files.length === 0) return;
+    if (!files.length || !isAdmin) return;
 
     setIsImporting(true);
     setErrorMessage('');
     setStatusMessage('');
+
     try {
-      let nextState = ppWorkspace;
-      let totalMasterCount = 0;
+      const importedMasterRows: Record<string, unknown>[] = [];
       for (const file of files) {
         const buf = await file.arrayBuffer();
-        const records = await parseMasterPlanBuffer(buf, file.name, lang);
-        totalMasterCount += records.length;
-        nextState = mergePPWorkspace(nextState, { masterRecords: records });
+        const rows = parseMasterPlanBuffer(buf, file.name);
+        importedMasterRows.push(...rows);
       }
+
+      if (!importedMasterRows.length) {
+        throw new Error(
+          vi
+            ? 'Không tìm thấy dữ liệu PO hợp lệ trong file Master Excel.'
+            : 'No valid PO rows found in the selected Master Excel file.'
+        );
+      }
+
+      const dbMap = new Map<string, PPDatabaseRow>();
+      for (const existing of ppWorkspace.databaseRows || []) {
+        dbMap.set(poKeyOf(existing.wsvPo, existing.factoryPo), { ...existing });
+      }
+
+      for (const m of importedMasterRows) {
+        const wsvPo = String(m.c8 || '').trim();
+        const factoryPo = String(m.c9 || '').trim();
+        const key = poKeyOf(wsvPo, factoryPo);
+        if (key === '__') continue;
+
+        const masterPairs = Number(m.c22 || 0);
+        const masterCtns = Number(m.c23 || 0);
+        const existing = dbMap.get(key);
+        const hasPp = ppCartonKeys.has(key);
+
+        if (existing && hasPp) {
+          const mismatch =
+            (masterCtns > 0 && existing.totalCartons !== masterCtns) ||
+            (masterPairs > 0 && existing.totalPairs !== masterPairs);
+          dbMap.set(key, {
+            ...existing,
+            buyerItem: existing.buyerItem || String(m.c10 || ''),
+            colorWay: existing.colorWay || String(m.c11 || ''),
+            checkStatus: mismatch ? 'CHECK' : '',
+          });
+        } else {
+          dbMap.set(key, {
+            wsvPo,
+            factoryPo,
+            buyerItem: String(m.c10 || ''),
+            colorWay: String(m.c11 || ''),
+            totalCartons: masterCtns,
+            totalPairs: masterPairs,
+            checkStatus: 'Master only',
+            sourceFile: String(m.sourceFile || files[0].name),
+          });
+        }
+      }
+
+      const nextDbRows = Array.from(dbMap.values());
+      const first = nextDbRows[0];
+      const nextState: PPWorkspaceState = {
+        ...ppWorkspace,
+        databaseRows: nextDbRows,
+        selectedWsvPo: ppWorkspace.selectedWsvPo || first?.wsvPo || '',
+        selectedFactoryPo: ppWorkspace.selectedFactoryPo || first?.factoryPo || '',
+        updatedAt: new Date().toISOString(),
+      };
+
       await onSavePPWorkspace(nextState);
-      setStatusMessage(t.importMasterSuccess(totalMasterCount, files[0].name));
+      setStatusMessage(
+        vi
+          ? `Đã nhập ${importedMasterRows.length} PO từ file Master và đồng bộ lên hệ thống.`
+          : `Imported ${importedMasterRows.length} PO(s) from Master file and synced to server.`
+      );
     } catch (err) {
-      setErrorMessage(err instanceof Error ? err.message : String(err));
+      setErrorMessage(
+        err instanceof Error
+          ? err.message
+          : vi
+          ? 'Lỗi khi nhập file Master.'
+          : 'Failed to import Master file.'
+      );
     } finally {
       setIsImporting(false);
     }
   };
 
+  // Multi-file PP Import (+ Import PP)
   const handleImportPPFiles = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    if (!isAdmin) return;
     const files = Array.from(e.target.files || []);
     e.target.value = '';
-    if (files.length === 0) return;
+    if (!files.length || !isAdmin) return;
 
     setIsImporting(true);
     setErrorMessage('');
     setStatusMessage('');
+
     try {
-      let nextState = ppWorkspace;
-      let totalPOs = 0;
+      const parsedBatch = [];
       for (const file of files) {
         const buf = await file.arrayBuffer();
-        const wb = new ExcelJS.Workbook();
-        await wb.xlsx.load(buf);
-        if (isMasterPlanWorkbook(wb)) {
-          const records = await parseMasterPlanBuffer(buf, file.name, lang);
-          totalPOs += records.length;
-          nextState = mergePPWorkspace(nextState, { masterRecords: records });
-        } else {
-          const parsed = await parseSinglePPBuffer(buf, file.name, lang);
-          totalPOs += parsed.databaseRows.length;
-          nextState = mergePPWorkspace(nextState, parsed);
-        }
+        const parsed = parseSinglePPBuffer(buf, file.name);
+        parsedBatch.push(parsed);
       }
-      await onSavePPWorkspace(nextState);
-      setStatusMessage(t.importPPSuccess(totalPOs, files.length));
+
+      // Combine portal masterRows with any Master-only rows already imported in ppWorkspace
+      const combinedMasterRows: Record<string, unknown>[] = [...masterRows];
+      for (const d of ppWorkspace.databaseRows || []) {
+        combinedMasterRows.push({
+          c8: d.wsvPo,
+          c9: d.factoryPo,
+          c10: d.buyerItem,
+          c11: d.colorWay,
+          c22: d.totalPairs,
+          c23: d.totalCartons,
+        });
+      }
+
+      const merged = mergePPWorkspace(
+        ppWorkspace,
+        parsedBatch,
+        combinedMasterRows
+      );
+
+      await onSavePPWorkspace(merged);
+      if (parsedBatch[0]) {
+        setPreviewKey(
+          poKeyOf(parsedBatch[0].header.wsvPo, parsedBatch[0].header.factoryPo)
+        );
+      }
+      setStatusMessage(
+        vi
+          ? `Đã nhập ${files.length} file PP và lưu lên hệ thống.`
+          : `Imported ${files.length} PP file(s) and synced to server.`
+      );
     } catch (err) {
-      setErrorMessage(err instanceof Error ? err.message : String(err));
+      setErrorMessage(
+        err instanceof Error
+          ? err.message
+          : vi
+          ? 'Lỗi khi nhập file PP.'
+          : 'Failed to import PP files.'
+      );
     } finally {
       setIsImporting(false);
     }
@@ -322,74 +391,75 @@ export default function PPPackingWorkspace({
 
   const handleClearData = async () => {
     if (!isAdmin) return;
-    if (!window.confirm(t.clearConfirm)) return;
     setErrorMessage('');
     setStatusMessage('');
-    setSelectedKeys(new Set());
+    setSelectedKeys([]);
+    setPreviewKey('');
     await onSavePPWorkspace({
-      databaseRows: [],
-      cartonRowsByPo: {},
-      masterRecords: [],
-      selectedWsvPo: '',
-      selectedFactoryPo: '',
+      ...EMPTY_PP_WORKSPACE,
       updatedAt: new Date().toISOString(),
     });
+    setStatusMessage(
+      vi ? 'Đã xóa toàn bộ dữ liệu PP.' : 'Cleared all PP & database data.'
+    );
   };
 
-  const handleExportSelected = async () => {
-    if (selectedKeys.size === 0) {
-      setErrorMessage(t.selectAtLeastOne);
+  const handleExportPackingList = async () => {
+    const targetRows =
+      validSelectedKeys.length > 0
+        ? roleDatabaseRows.filter((d) =>
+            validSelectedKeys.includes(poKeyOf(d.wsvPo, d.factoryPo))
+          )
+        : activeDbRow
+        ? [activeDbRow]
+        : [];
+
+    if (!targetRows.length) {
+      setErrorMessage(
+        vi
+          ? 'Vui lòng chọn ít nhất một PO đã có PP để xuất Packing List.'
+          : 'Please select at least one PO with PP data to export.'
+      );
       return;
     }
 
     setIsExporting(true);
     setErrorMessage('');
-    setStatusMessage('');
     try {
-      const selectedRows = unifiedRows.filter((r) => selectedKeys.has(r.key));
-      const printableItems: {
-        wsvPo: string;
-        factoryPo: string;
-        buyerItem: string;
-        colorWay: string;
-        cartons: PPCartonRow[];
-      }[] = [];
+      const targetKeySet = new Set(
+        targetRows.map((d) => poKeyOf(d.wsvPo, d.factoryPo))
+      );
+      const exportState: PPWorkspaceState = {
+        ...ppWorkspace,
+        databaseRows: targetRows,
+        cartonRows: (ppWorkspace.cartonRows || []).filter((c) =>
+          targetKeySet.has(poKeyOf(c.wsvPo, c.factoryPo))
+        ),
+        selectedWsvPo: targetRows[0].wsvPo,
+        selectedFactoryPo: targetRows[0].factoryPo,
+      };
 
-      for (const row of selectedRows) {
-        const cartons = ppWorkspace.cartonRowsByPo?.[row.key] || [];
-        if (row.hasDetailPP && cartons.length > 0) {
-          printableItems.push({
-            wsvPo: row.wsvPo,
-            factoryPo: row.factoryPo,
-            buyerItem: row.buyerItem,
-            colorWay: row.colorWay,
-            cartons,
-          });
-        }
-      }
-
-      if (printableItems.length === 0) {
-        setErrorMessage(t.noPrintableSelected);
-        return;
-      }
-
-      const buffer = await generatePhieuInWorkbook(printableItems);
-      const blob = new Blob([buffer], {
+      const bytes = generatePPFinalWorkbook(exportState);
+      const blob = new Blob([bytes], {
         type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
       });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
       a.download =
-        printableItems.length === 1
-          ? `Phieu_in_${printableItems[0].wsvPo}_${printableItems[0].factoryPo}.xlsx`
-          : `Phieu_in_${company}_${printableItems.length}_POs.xlsx`;
-      document.body.appendChild(a);
+        targetRows.length === 1
+          ? `Packing_List_${targetRows[0].wsvPo}_${targetRows[0].factoryPo}.xlsx`
+          : `Packing_List_${targetRows.length}_POs.xlsx`;
       a.click();
-      a.remove();
       URL.revokeObjectURL(url);
     } catch (err) {
-      setErrorMessage(err instanceof Error ? err.message : String(err));
+      setErrorMessage(
+        err instanceof Error
+          ? err.message
+          : vi
+          ? 'Lỗi khi xuất file Packing List.'
+          : 'Failed to export Packing List.'
+      );
     } finally {
       setIsExporting(false);
     }
@@ -397,241 +467,359 @@ export default function PPPackingWorkspace({
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h1 className="text-2xl font-bold text-slate-900">{t.title}</h1>
-          <div className="mt-1 flex items-center gap-2">
-            <span className="inline-flex items-center rounded-full bg-[#14263D] px-3 py-0.5 text-xs font-semibold text-white">
-              {company}
-            </span>
-            {!isAdmin && (
-              <span className="inline-flex items-center rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-600">
-                {t.readOnlyNotice}
-              </span>
-            )}
-          </div>
-        </div>
-      </div>
+      {/* Toolbar (No duplicate page headings) */}
+      <section className="panel">
+        <div className="panel-body flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2 flex-1 min-w-[260px]">
+            {isAdmin && (
+              <>
+                <input
+                  ref={masterInputRef}
+                  type="file"
+                  accept=".xlsx,.xls"
+                  multiple
+                  className="hidden"
+                  onChange={handleImportMasterFiles}
+                />
+                <button
+                  type="button"
+                  disabled={isImporting}
+                  onClick={() => masterInputRef.current?.click()}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                >
+                  <Upload size={15} />
+                  {vi ? '+ Nhập Master' : '+ Import'}
+                </button>
 
-      {/* Action & Dedicated Local Search Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-3.5 shadow-sm">
-        <div className="flex flex-wrap items-center gap-2">
-          {isAdmin && (
-            <>
-              <input
-                ref={masterInputRef}
-                type="file"
-                accept=".xlsx,.xls"
-                onChange={handleImportMasterFiles}
-                className="hidden"
+                <input
+                  ref={ppInputRef}
+                  type="file"
+                  accept=".xlsx,.xls"
+                  multiple
+                  className="hidden"
+                  onChange={handleImportPPFiles}
+                />
+                <button
+                  type="button"
+                  disabled={isImporting}
+                  onClick={() => ppInputRef.current?.click()}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                >
+                  <FileSpreadsheet size={15} />
+                  {vi ? '+ Nhập PP' : '+ Import PP'}
+                </button>
+              </>
+            )}
+
+            <div className="relative flex-1 min-w-[220px] max-w-md">
+              <Search
+                size={15}
+                className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
               />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder={
+                  vi
+                    ? 'Tìm WSV PO, ON PO, Buyer Item, Color...'
+                    : 'Search WSV PO, ON PO, Buyer Item, Color...'
+                }
+                className="w-full rounded-lg border border-slate-300 bg-white py-1.5 pl-9 pr-3 text-sm text-slate-800 placeholder:text-slate-400 focus:border-blue-500 focus:outline-none"
+              />
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {isAdmin && hasUnsyncedLocalData && (
               <button
                 type="button"
                 disabled={isImporting}
-                onClick={() => masterInputRef.current?.click()}
-                title={t.importMasterTitle}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-medium text-slate-800 hover:bg-slate-50 disabled:opacity-50"
+                onClick={() => onSavePPWorkspace(ppWorkspace)}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-amber-600 px-3 py-1.5 text-sm font-semibold text-white shadow-sm hover:bg-amber-700 disabled:opacity-50"
               >
-                <span>+ {isImporting ? t.importing : t.importMasterBtn}</span>
-              </button>
-
-              <input
-                ref={ppInputRef}
-                type="file"
-                accept=".xlsx,.xls"
-                multiple
-                onChange={handleImportPPFiles}
-                className="hidden"
-              />
-              <button
-                type="button"
-                disabled={isImporting}
-                onClick={() => ppInputRef.current?.click()}
-                title={t.importPPTitle}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-medium text-slate-800 hover:bg-slate-50 disabled:opacity-50"
-              >
-                <span>+ {isImporting ? t.importing : t.importPPBtn}</span>
-              </button>
-            </>
-          )}
-
-          {/* Standalone Local PO Search Input (completely separate from top global search bar) */}
-          <div className="relative min-w-[260px] flex-1 sm:w-80">
-            <input
-              type="text"
-              value={localSearch}
-              onChange={(e) => setLocalSearch(e.target.value)}
-              placeholder={t.searchPlaceholder}
-              className="w-full rounded-lg border border-slate-300 bg-slate-50 py-2 pl-3 pr-12 text-sm text-slate-800 placeholder:text-slate-400 focus:border-[#087E8B] focus:bg-white focus:outline-none"
-            />
-            {localSearch && (
-              <button
-                type="button"
-                onClick={() => setLocalSearch('')}
-                className="absolute right-2 top-1/2 -translate-y-1/2 rounded px-1.5 py-0.5 text-xs font-medium text-slate-500 hover:bg-slate-200"
-              >
-                {t.clearSearch}
+                <CloudUpload size={15} />
+                {vi
+                  ? `Đồng bộ lên Server (${ppWorkspace.databaseRows.length} PO)`
+                  : `Sync to Server (${ppWorkspace.databaseRows.length} POs)`}
               </button>
             )}
-          </div>
-        </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          {isAdmin && unifiedRows.length > 0 && (
+            {isAdmin && (
+              <button
+                type="button"
+                disabled={isImporting || roleDatabaseRows.length === 0}
+                onClick={handleClearData}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-red-50 hover:text-red-700 hover:border-red-300 disabled:opacity-50"
+              >
+                <Trash2 size={15} />
+                {vi ? 'Xóa dữ liệu' : 'Clear Data'}
+              </button>
+            )}
+
             <button
               type="button"
-              onClick={handleClearData}
-              className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm font-medium text-rose-700 hover:bg-rose-100"
+              disabled={isExporting || roleDatabaseRows.length === 0}
+              onClick={handleExportPackingList}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-800 hover:bg-slate-50 disabled:opacity-50"
             >
-              {t.clearAllBtn}
+              <Download size={15} />
+              {vi ? 'Xuất Packing List' : 'Export Packing List'}
+              {validSelectedKeys.length > 0 ? ` (${validSelectedKeys.length})` : ''}
             </button>
-          )}
-
-          <button
-            type="button"
-            disabled={isExporting || selectedKeys.size === 0}
-            onClick={handleExportSelected}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-[#087E8B] px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-[#066873] disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-400"
-          >
-            {isExporting
-              ? t.exporting
-              : selectedKeys.size > 0
-                ? t.exportCount(selectedKeys.size)
-                : t.exportBtn}
-          </button>
+          </div>
         </div>
-      </div>
 
-      {errorMessage && (
-        <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
-          {errorMessage}
-        </div>
-      )}
-
-      {statusMessage && (
-        <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">
-          {statusMessage}
-        </div>
-      )}
-
-      {/* PO & PP Table with Multi-Select Checkboxes */}
-      <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-3">
-            <h2 className="text-sm font-bold text-slate-900">
-              {t.tableTitle} ({unifiedRows.length})
-            </h2>
-            {selectedKeys.size > 0 && (
-              <span className="rounded-full bg-[#087E8B]/10 px-2.5 py-0.5 text-xs font-semibold text-[#087E8B]">
-                {t.selectedCount(selectedKeys.size)}
-              </span>
+        {(statusMessage || errorMessage) && (
+          <div className="px-4 pb-3">
+            {statusMessage && (
+              <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-800">
+                {statusMessage}
+              </div>
+            )}
+            {errorMessage && (
+              <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-red-700">
+                {errorMessage}
+              </div>
             )}
           </div>
-          <span className="text-xs text-slate-500">
-            {t.showingCount(filteredRows.length, unifiedRows.length)}
-          </span>
-        </div>
+        )}
+      </section>
 
-        <div className="overflow-x-auto rounded-lg border border-slate-200">
-          <table className="min-w-full divide-y divide-slate-200 text-sm">
-            <thead className="bg-slate-50 text-left text-xs font-semibold text-slate-700">
-              <tr>
-                <th className="w-10 px-3 py-2.5 text-center">
-                  <input
-                    type="checkbox"
-                    checked={allFilteredSelected}
-                    onChange={toggleSelectAllFiltered}
-                    aria-label={t.selectAll}
-                    className="h-4 w-4 rounded border-slate-300 text-[#087E8B] focus:ring-[#087E8B]"
-                  />
-                </th>
-                <th className="px-3 py-2.5">{t.colWsvPo}</th>
-                <th className="px-3 py-2.5">{t.colOnPo}</th>
-                <th className="px-3 py-2.5">{t.colBuyerItem}</th>
-                <th className="px-3 py-2.5">{t.colColorWay}</th>
-                <th className="px-3 py-2.5 text-right">{t.colCtns}</th>
-                <th className="px-3 py-2.5 text-right">{t.colPairs}</th>
-                <th className="px-3 py-2.5 text-center">{t.colCheck}</th>
-                <th className="px-3 py-2.5">{t.colSource}</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100 bg-white">
-              {unifiedRows.length === 0 ? (
-                <tr>
-                  <td colSpan={9} className="px-4 py-8 text-center text-sm text-slate-500">
-                    {isAdmin ? t.emptyAdmin : t.emptyUser}
-                  </td>
+      {/* PO & PP Database Table */}
+      <section className="panel">
+        <div className="panel-body">
+          <div className="mb-3 flex items-center justify-between">
+            <h3 className="text-base font-bold text-slate-900">
+              {vi
+                ? `Cơ sở dữ liệu PO & PP (${roleDatabaseRows.length})`
+                : `PO & PP Database (${roleDatabaseRows.length})`}
+            </h3>
+            <span className="text-xs text-slate-500">
+              {vi
+                ? `Hiển thị ${filteredRows.length} / ${roleDatabaseRows.length} PO`
+                : `Showing ${filteredRows.length} / ${roleDatabaseRows.length} POs`}
+            </span>
+          </div>
+
+          <div className="overflow-x-auto rounded-xl border border-slate-200">
+            <table className="w-full border-collapse text-left text-xs">
+              <thead>
+                <tr className="border-b border-slate-200 bg-slate-50 text-[11px] font-bold uppercase tracking-wider text-slate-600">
+                  <th className="w-10 px-3 py-2.5 text-center">
+                    <input
+                      type="checkbox"
+                      checked={allVisibleChecked}
+                      onChange={toggleSelectAllVisible}
+                      aria-label="Select all visible POs"
+                      className="h-4 w-4 rounded border-slate-300"
+                    />
+                  </th>
+                  <th className="px-3 py-2.5">WSV PO</th>
+                  <th className="px-3 py-2.5">ON PO</th>
+                  <th className="px-3 py-2.5">Buyer Item</th>
+                  <th className="px-3 py-2.5">Color Way</th>
+                  <th className="px-3 py-2.5 text-right">CTNS</th>
+                  <th className="px-3 py-2.5 text-right">PAIRS</th>
+                  <th className="px-3 py-2.5 text-center">CHECK</th>
+                  <th className="px-3 py-2.5">Source File</th>
                 </tr>
-              ) : filteredRows.length === 0 ? (
-                <tr>
-                  <td colSpan={9} className="px-4 py-8 text-center text-sm text-slate-500">
-                    {t.noMatch}
-                  </td>
-                </tr>
-              ) : (
-                filteredRows.map((row) => {
-                  const isChecked = selectedKeys.has(row.key);
-                  return (
-                    <tr
-                      key={row.key}
-                      onClick={() => toggleRowKey(row.key)}
-                      className={`cursor-pointer transition-colors ${
-                        isChecked ? 'bg-[#087E8B]/5' : 'hover:bg-slate-50'
-                      }`}
+              </thead>
+              <tbody className="divide-y divide-slate-100 bg-white">
+                {filteredRows.length === 0 ? (
+                  <tr>
+                    <td
+                      colSpan={9}
+                      className="px-4 py-10 text-center text-sm text-slate-500"
                     >
-                      <td
-                        className="px-3 py-2 text-center"
-                        onClick={(e) => e.stopPropagation()}
+                      {isAdmin
+                        ? vi
+                          ? 'Chưa có dữ liệu PO. Hãy bấm "+ Nhập Master" hoặc "+ Nhập PP" để tải file lên.'
+                          : 'No PO data available yet. Click "+ Import" or "+ Import PP" to upload files.'
+                        : vi
+                        ? 'Chưa có PO nào có dữ liệu PP. Vui lòng liên hệ Admin để nhập file PP.'
+                        : 'No POs with PP data available yet. Please contact an Admin to import PP files.'}
+                    </td>
+                  </tr>
+                ) : (
+                  filteredRows.map((d) => {
+                    const key = poKeyOf(d.wsvPo, d.factoryPo);
+                    const isChecked = validSelectedKeys.includes(key);
+                    const isActive = key === activePreviewKey;
+                    return (
+                      <tr
+                        key={key}
+                        onClick={() => setPreviewKey(key)}
+                        className={`cursor-pointer transition-colors ${
+                          isActive
+                            ? 'bg-blue-50/70'
+                            : 'hover:bg-slate-50'
+                        }`}
                       >
-                        <input
-                          type="checkbox"
-                          checked={isChecked}
-                          onChange={() => toggleRowKey(row.key)}
-                          className="h-4 w-4 rounded border-slate-300 text-[#087E8B] focus:ring-[#087E8B]"
-                        />
+                        <td
+                          className="px-3 py-2 text-center"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={isChecked}
+                            onChange={() => toggleSelectRow(key)}
+                            aria-label={`Select ${d.wsvPo}`}
+                            className="h-4 w-4 rounded border-slate-300"
+                          />
+                        </td>
+                        <td className="px-3 py-2 font-bold text-slate-900">
+                          {d.wsvPo || '—'}
+                        </td>
+                        <td className="px-3 py-2 text-slate-700">
+                          {d.factoryPo || '—'}
+                        </td>
+                        <td className="px-3 py-2 text-slate-700">
+                          {d.buyerItem || '—'}
+                        </td>
+                        <td className="px-3 py-2 text-slate-700">
+                          {d.colorWay || '—'}
+                        </td>
+                        <td className="px-3 py-2 text-right font-medium text-slate-800">
+                          {Number(d.totalCartons || 0).toLocaleString()}
+                        </td>
+                        <td className="px-3 py-2 text-right font-medium text-slate-800">
+                          {Number(d.totalPairs || 0).toLocaleString()}
+                        </td>
+                        <td className="px-3 py-2 text-center">
+                          {d.checkStatus === 'CHECK' ? (
+                            <span className="inline-block rounded bg-red-100 px-2 py-0.5 text-[11px] font-bold text-red-700">
+                              CHECK
+                            </span>
+                          ) : d.checkStatus === 'Master only' ? (
+                            <span className="inline-block rounded bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600">
+                              Master only
+                            </span>
+                          ) : null}
+                        </td>
+                        <td className="max-w-[240px] truncate px-3 py-2 text-slate-500">
+                          {d.sourceFile || '—'}
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      {/* Packing List Preview for Active PO */}
+      {activeDbRow && activeCartons.length > 0 && (
+        <section className="panel">
+          <div className="panel-body space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-2">
+              <div className="flex flex-wrap items-center gap-3 text-xs">
+                <span className="text-sm font-bold text-slate-900">
+                  PACKING LIST — {activeDbRow.wsvPo}
+                </span>
+                <span className="rounded bg-slate-100 px-2 py-0.5 font-medium text-slate-700">
+                  ON PO: {activeDbRow.factoryPo}
+                </span>
+                {activeDbRow.buyerItem && (
+                  <span className="rounded bg-slate-100 px-2 py-0.5 font-medium text-slate-700">
+                    SKU: {activeDbRow.buyerItem}
+                  </span>
+                )}
+                {activeDbRow.colorWay && (
+                  <span className="rounded bg-slate-100 px-2 py-0.5 font-medium text-slate-700">
+                    {activeDbRow.colorWay}
+                  </span>
+                )}
+              </div>
+              <div className="text-xs font-semibold text-slate-700">
+                CTNS: {activeDbRow.totalCartons.toLocaleString()} · PAIRS:{' '}
+                {activeDbRow.totalPairs.toLocaleString()}
+              </div>
+            </div>
+
+            <div className="overflow-x-auto rounded-lg border border-slate-300">
+              <table className="w-full border-collapse text-xs">
+                <thead>
+                  <tr className="bg-slate-800 text-white">
+                    <th className="border border-slate-600 px-2 py-1.5 text-center">
+                      From
+                    </th>
+                    <th className="border border-slate-600 px-2 py-1.5 text-center">
+                      To
+                    </th>
+                    <th className="border border-slate-600 px-2 py-1.5 text-center">
+                      CTNs
+                    </th>
+                    {activeSizeColumns.map((sz) => (
+                      <th
+                        key={sz}
+                        className="border border-slate-600 px-2 py-1.5 text-center"
+                      >
+                        {sz}
+                      </th>
+                    ))}
+                    <th className="border border-slate-600 px-2 py-1.5 text-right">
+                      Prs/CTN
+                    </th>
+                    <th className="border border-slate-600 px-2 py-1.5 text-right">
+                      Total Prs
+                    </th>
+                    <th className="border border-slate-600 px-2 py-1.5 text-right">
+                      NW
+                    </th>
+                    <th className="border border-slate-600 px-2 py-1.5 text-right">
+                      GW
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {activeCartons.map((c: PPCartonRow, idx: number) => (
+                    <tr
+                      key={`${c.ctnFrom}-${c.ctnTo}-${idx}`}
+                      className={idx % 2 === 1 ? 'bg-slate-100' : 'bg-white'}
+                    >
+                      <td className="border border-slate-300 px-2 py-1.5 text-center">
+                        {c.ctnFrom}
                       </td>
-                      <td className="whitespace-nowrap px-3 py-2 font-semibold text-slate-900">
-                        {row.wsvPo}
+                      <td className="border border-slate-300 px-2 py-1.5 text-center">
+                        {c.ctnTo}
                       </td>
-                      <td className="whitespace-nowrap px-3 py-2 text-slate-700">
-                        {row.factoryPo}
+                      <td className="border border-slate-300 px-2 py-1.5 text-center font-semibold">
+                        {c.cartonCount}
                       </td>
-                      <td className="whitespace-nowrap px-3 py-2 text-slate-700">
-                        {row.buyerItem}
+                      {activeSizeColumns.map((sz) => {
+                        const qty = Number(c.sizeQuantities?.[sz] || 0);
+                        return (
+                          <td
+                            key={sz}
+                            className="border border-slate-300 px-2 py-1.5 text-center"
+                          >
+                            {qty > 0 ? qty : ''}
+                          </td>
+                        );
+                      })}
+                      <td className="border border-slate-300 px-2 py-1.5 text-right">
+                        {c.pairsPerCarton}
                       </td>
-                      <td className="whitespace-nowrap px-3 py-2 text-slate-700">
-                        {row.colorWay}
+                      <td className="border border-slate-300 px-2 py-1.5 text-right font-semibold">
+                        {c.totalPairs}
                       </td>
-                      <td className="whitespace-nowrap px-3 py-2 text-right font-medium text-slate-800">
-                        {row.ctns.toLocaleString()}
+                      <td className="border border-slate-300 px-2 py-1.5 text-right">
+                        {c.netWeight ? Number(c.netWeight).toFixed(2) : ''}
                       </td>
-                      <td className="whitespace-nowrap px-3 py-2 text-right font-medium text-slate-800">
-                        {row.pairs.toLocaleString()}
-                      </td>
-                      <td className="whitespace-nowrap px-3 py-2 text-center">
-                        {row.checkStatus === 'CHECK' ? (
-                          <span className="inline-flex rounded bg-amber-100 px-2 py-0.5 text-xs font-bold text-amber-800">
-                            CHECK
-                          </span>
-                        ) : !row.hasDetailPP ? (
-                          <span className="inline-flex rounded bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-500">
-                            {t.masterOnlyBadge}
-                          </span>
-                        ) : (
-                          ''
-                        )}
-                      </td>
-                      <td className="max-w-[220px] truncate px-3 py-2 text-xs text-slate-500">
-                        {row.sourceFile}
+                      <td className="border border-slate-300 px-2 py-1.5 text-right">
+                        {c.grossWeight ? Number(c.grossWeight).toFixed(2) : ''}
                       </td>
                     </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
-        </div>
-      </div>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+      )}
     </div>
   );
 }
