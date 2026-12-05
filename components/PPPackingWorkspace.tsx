@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useMemo, useRef, useState } from 'react';
-import * as XLSX from 'xlsx';
+import ExcelJS from 'exceljs';
 import {
   CloudUpload,
   Download,
@@ -35,25 +35,57 @@ interface PPPackingWorkspaceProps {
 const poKeyOf = (wsvPo: string, factoryPo: string) =>
   `${String(wsvPo || '').trim().toUpperCase()}__${String(factoryPo || '').trim().toUpperCase()}`;
 
-function parseMasterPlanBuffer(
+function getCellPrimitive(val: ExcelJS.CellValue): string | number {
+  if (val === null || val === undefined) return '';
+  if (typeof val === 'string' || typeof val === 'number') return val;
+  if (typeof val === 'boolean') return val ? 1 : 0;
+  if (val instanceof Date) return val.toISOString();
+  if (typeof val === 'object') {
+    if ('result' in val && val.result !== undefined && val.result !== null) {
+      return getCellPrimitive(val.result as ExcelJS.CellValue);
+    }
+    if ('richText' in val && Array.isArray(val.richText)) {
+      return val.richText.map((t) => t.text || '').join('');
+    }
+    if ('text' in val && typeof val.text === 'string') {
+      return val.text;
+    }
+  }
+  return '';
+}
+
+async function parseMasterPlanBuffer(
   buffer: ArrayBuffer,
   fileName: string
-): Record<string, unknown>[] {
-  const wb = XLSX.read(buffer, { type: 'array' });
-  const sheetName =
-    wb.SheetNames.find((n) => n.trim() === '2026') || wb.SheetNames[0];
-  const ws = wb.Sheets[sheetName];
+): Promise<Record<string, unknown>[]> {
+  const wb = new ExcelJS.Workbook();
+  await wb.xlsx.load(buffer);
+
+  const ws =
+    wb.worksheets.find((sheet) => sheet.name.trim() === '2026') ||
+    wb.worksheets[0];
   if (!ws) return [];
-  const raw = XLSX.utils.sheet_to_json<(string | number | null | undefined)[]>(
-    ws,
-    { header: 1, defval: '' }
-  );
+
+  const raw: (string | number)[][] = [];
+  ws.eachRow({ includeEmpty: false }, (row) => {
+    const maxCol = Math.max(row.cellCount, 25);
+    const cells: (string | number)[] = [];
+    for (let c = 1; c <= maxCol; c++) {
+      cells.push(getCellPrimitive(row.getCell(c).value));
+    }
+    raw.push(cells);
+  });
+
   if (raw.length < 2) return [];
 
   let headerRowIdx = 0;
   for (let i = 0; i < Math.min(10, raw.length); i++) {
     const joined = raw[i].map((c) => String(c || '').toUpperCase()).join('|');
-    if (joined.includes('WSV') || joined.includes('FACTORY PO') || joined.includes('PRS')) {
+    if (
+      joined.includes('WSV') ||
+      joined.includes('FACTORY PO') ||
+      joined.includes('PRS')
+    ) {
       headerRowIdx = i;
       break;
     }
@@ -159,12 +191,20 @@ export default function PPPackingWorkspace({
   }, [roleDatabaseRows, searchQuery]);
 
   const activePreviewKey = useMemo(() => {
-    if (previewKey && roleDatabaseRows.some((d) => poKeyOf(d.wsvPo, d.factoryPo) === previewKey)) {
+    if (
+      previewKey &&
+      roleDatabaseRows.some((d) => poKeyOf(d.wsvPo, d.factoryPo) === previewKey)
+    ) {
       return previewKey;
     }
     if (ppWorkspace.selectedWsvPo || ppWorkspace.selectedFactoryPo) {
-      const savedKey = poKeyOf(ppWorkspace.selectedWsvPo, ppWorkspace.selectedFactoryPo);
-      if (roleDatabaseRows.some((d) => poKeyOf(d.wsvPo, d.factoryPo) === savedKey)) {
+      const savedKey = poKeyOf(
+        ppWorkspace.selectedWsvPo,
+        ppWorkspace.selectedFactoryPo
+      );
+      if (
+        roleDatabaseRows.some((d) => poKeyOf(d.wsvPo, d.factoryPo) === savedKey)
+      ) {
         return savedKey;
       }
     }
@@ -205,13 +245,18 @@ export default function PPPackingWorkspace({
   );
 
   const validSelectedKeys = useMemo(
-    () => selectedKeys.filter((k) => roleDatabaseRows.some((d) => poKeyOf(d.wsvPo, d.factoryPo) === k)),
+    () =>
+      selectedKeys.filter((k) =>
+        roleDatabaseRows.some((d) => poKeyOf(d.wsvPo, d.factoryPo) === k)
+      ),
     [selectedKeys, roleDatabaseRows]
   );
 
   const allVisibleChecked =
     filteredRows.length > 0 &&
-    filteredRows.every((d) => validSelectedKeys.includes(poKeyOf(d.wsvPo, d.factoryPo)));
+    filteredRows.every((d) =>
+      validSelectedKeys.includes(poKeyOf(d.wsvPo, d.factoryPo))
+    );
 
   const toggleSelectAllVisible = () => {
     if (allVisibleChecked) {
@@ -247,7 +292,7 @@ export default function PPPackingWorkspace({
       const importedMasterRows: Record<string, unknown>[] = [];
       for (const file of files) {
         const buf = await file.arrayBuffer();
-        const rows = parseMasterPlanBuffer(buf, file.name);
+        const rows = await parseMasterPlanBuffer(buf, file.name);
         importedMasterRows.push(...rows);
       }
 
@@ -651,9 +696,7 @@ export default function PPPackingWorkspace({
                         key={key}
                         onClick={() => setPreviewKey(key)}
                         className={`cursor-pointer transition-colors ${
-                          isActive
-                            ? 'bg-blue-50/70'
-                            : 'hover:bg-slate-50'
+                          isActive ? 'bg-blue-50/70' : 'hover:bg-slate-50'
                         }`}
                       >
                         <td
