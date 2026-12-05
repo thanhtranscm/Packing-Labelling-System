@@ -91,7 +91,7 @@ export default function PPPackingWorkspace({
   const [modalPoKeys, setModalPoKeys] = useState<string[]>([]);
   const [activeModalKey, setActiveModalKey] = useState<string>('');
 
-  // Column filter state (clean "ALL" box + search/select popover like reference table)
+  // Column filter state
   const [openFilterCol, setOpenFilterCol] = useState<ColumnKey | null>(null);
   const [popoverQuery, setPopoverQuery] = useState('');
   const [columnFilters, setColumnFilters] = useState<
@@ -127,7 +127,7 @@ export default function PPPackingWorkspace({
     };
   }, []);
 
-  // Ensure User view stays synchronized whenever switching role or workspace changes
+  // Refresh when switching to User view or periodically while viewing User
   useEffect(() => {
     if (!onRefreshWorkspace) return;
     if (!isAdmin) {
@@ -139,7 +139,7 @@ export default function PPPackingWorkspace({
     if (!onRefreshWorkspace || isAdmin) return;
     const timer = window.setInterval(() => {
       Promise.resolve(onRefreshWorkspace()).catch(() => {});
-    }, 5000);
+    }, 4000);
     return () => window.clearInterval(timer);
   }, [onRefreshWorkspace, isAdmin]);
 
@@ -718,15 +718,15 @@ export default function PPPackingWorkspace({
     }
   };
 
-  const columns: { key: ColumnKey; label: string }[] = [
-    { key: 'wsvPo', label: 'WSV PO' },
-    { key: 'factoryPo', label: 'ON PO' },
-    { key: 'buyerItem', label: 'BUYER ITEM' },
-    { key: 'colorWay', label: 'COLOR WAY' },
-    { key: 'totalCtns', label: 'CTNS' },
-    { key: 'totalPairs', label: 'PAIRS' },
-    { key: 'checkStatus', label: 'CHECK' },
-    { key: 'sourceFile', label: 'SOURCE FILE' },
+  const columns: { key: ColumnKey; label: string; widthClass: string }[] = [
+    { key: 'wsvPo', label: 'WSV PO', widthClass: 'w-[13%]' },
+    { key: 'factoryPo', label: 'ON PO', widthClass: 'w-[12%]' },
+    { key: 'buyerItem', label: 'BUYER ITEM', widthClass: 'w-[12%]' },
+    { key: 'colorWay', label: 'COLOR WAY', widthClass: 'w-[13%]' },
+    { key: 'totalCtns', label: 'CTNS', widthClass: 'w-[8%]' },
+    { key: 'totalPairs', label: 'PAIRS', widthClass: 'w-[9%]' },
+    { key: 'checkStatus', label: 'CHECK', widthClass: 'w-[9%]' },
+    { key: 'sourceFile', label: 'SOURCE FILE', widthClass: 'w-[27%]' },
   ];
 
   const matchingPopoverValues = useMemo(() => {
@@ -937,11 +937,11 @@ export default function PPPackingWorkspace({
           </div>
 
           <div className="overflow-x-auto rounded-xl border border-slate-200">
-            <table className="w-full border-collapse text-left text-xs">
+            <table className="w-full table-fixed border-collapse text-left text-xs">
               <thead>
-                <tr className="border-b border-slate-200 bg-slate-50/80 text-[11px] font-bold uppercase tracking-wider text-slate-700">
-                  <th className="w-11 px-3 py-2.5 text-center align-top">
-                    <div className="flex items-center justify-center pt-0.5">
+                <tr className="border-b border-slate-200 bg-slate-50/90 text-slate-800">
+                  <th className="w-10 px-2 py-2.5 text-center align-top">
+                    <div className="flex h-5 items-center justify-center">
                       <input
                         type="checkbox"
                         checked={allVisibleChecked}
@@ -961,50 +961,50 @@ export default function PPPackingWorkspace({
                         ? 'ALL'
                         : activeVals.length === 1
                         ? activeVals[0] || '(Blank)'
-                        : `${activeVals.length} selected`;
+                        : `${activeVals.length} sel`;
 
                     return (
                       <th
                         key={col.key}
-                        className="relative min-w-[115px] px-2.5 py-2 text-left align-top font-normal normal-case"
+                        className={`relative ${col.widthClass} px-2.5 py-2 text-left align-top font-normal normal-case`}
                       >
-                        <div className="mb-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-700">
+                        <div className="flex h-5 items-center text-[12px] font-bold uppercase tracking-wide text-slate-800 whitespace-nowrap">
                           {col.label}
                         </div>
 
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setPopoverQuery('');
-                            setOpenFilterCol(isOpen ? null : col.key);
-                          }}
-                          className={`flex w-full items-center justify-between rounded-md border bg-white px-2 py-1 text-left text-[11px] transition-colors ${
-                            activeVals.length > 0 || isOpen
-                              ? 'border-blue-400 font-semibold text-blue-700'
-                              : 'border-slate-200 font-medium text-slate-400 hover:border-slate-300'
-                          }`}
-                        >
-                          <span className="truncate">{summaryText}</span>
-                          <span className="ml-1 text-[9px] text-slate-400">
-                            ▼
-                          </span>
-                        </button>
+                        <div className="mt-1.5">
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setPopoverQuery('');
+                              setOpenFilterCol(isOpen ? null : col.key);
+                            }}
+                            className={`inline-flex h-5 max-w-[78px] items-center justify-between gap-1 rounded border bg-white px-1.5 text-[10px] leading-none transition-colors ${
+                              activeVals.length > 0 || isOpen
+                                ? 'border-blue-400 font-semibold text-blue-700'
+                                : 'border-slate-200 font-medium text-slate-400 hover:border-slate-300'
+                            }`}
+                          >
+                            <span className="truncate">{summaryText}</span>
+                            <span className="text-[8px] text-slate-400">▼</span>
+                          </button>
+                        </div>
 
                         {isOpen && (
                           <div
                             onClick={(e) => e.stopPropagation()}
-                            className="absolute left-2.5 top-[58px] z-50 w-64 rounded-lg border border-slate-200 bg-white p-2.5 text-xs text-slate-700 shadow-xl"
+                            className="absolute left-2.5 top-[54px] z-50 w-60 rounded-lg border border-slate-200 bg-white p-2.5 text-xs text-slate-700 shadow-xl"
                           >
                             <input
                               type="text"
                               value={popoverQuery}
                               onChange={(e) => setPopoverQuery(e.target.value)}
                               placeholder="Type or paste to search..."
-                              className="mb-2 w-full rounded-md border border-blue-400 px-2.5 py-1.5 text-xs text-slate-800 focus:outline-none"
+                              className="mb-2 w-full rounded-md border border-blue-400 px-2 py-1 text-xs text-slate-800 focus:outline-none"
                             />
 
-                            <div className="mb-2 flex items-center justify-between gap-2 text-[11px]">
+                            <div className="mb-2 flex items-center justify-between gap-1.5 text-[10px]">
                               <button
                                 type="button"
                                 onClick={() =>
@@ -1026,7 +1026,7 @@ export default function PPPackingWorkspace({
                               </button>
                             </div>
 
-                            <div className="max-h-48 overflow-y-auto divide-y divide-slate-50">
+                            <div className="max-h-44 overflow-y-auto divide-y divide-slate-50">
                               {matchingPopoverValues.length === 0 ? (
                                 <div className="py-3 text-center text-[11px] text-slate-400">
                                   No matches
@@ -1040,7 +1040,7 @@ export default function PPPackingWorkspace({
                                       onClick={() =>
                                         toggleColumnFilterValue(col.key, val)
                                       }
-                                      className="flex cursor-pointer items-center gap-2 py-1.5 px-1 hover:bg-slate-50"
+                                      className="flex cursor-pointer items-center gap-2 py-1 px-1 hover:bg-slate-50"
                                     >
                                       <input
                                         type="checkbox"
@@ -1104,11 +1104,11 @@ export default function PPPackingWorkspace({
                           isChecked ? 'bg-blue-50/70' : 'hover:bg-slate-50'
                         }`}
                       >
-                        <td
-                          className="w-11 px-3 py-2 text-center align-middle"
-                          onClick={(e) => e.stopPropagation()}
-                        >
-                          <div className="flex items-center justify-center">
+                        <td className="w-10 px-2 py-2.5 text-center align-middle">
+                          <div
+                            className="flex items-center justify-center"
+                            onClick={(e) => e.stopPropagation()}
+                          >
                             <input
                               type="checkbox"
                               checked={isChecked}
@@ -1119,25 +1119,25 @@ export default function PPPackingWorkspace({
                             />
                           </div>
                         </td>
-                        <td className="px-3 py-2 text-left font-bold text-slate-900">
+                        <td className="px-2.5 py-2.5 text-left font-bold text-slate-900">
                           {d.wsvPo || '—'}
                         </td>
-                        <td className="px-3 py-2 text-left text-slate-700">
+                        <td className="px-2.5 py-2.5 text-left text-slate-700">
                           {d.factoryPo || '—'}
                         </td>
-                        <td className="px-3 py-2 text-left text-slate-700">
+                        <td className="px-2.5 py-2.5 text-left text-slate-700">
                           {d.buyerItem || '—'}
                         </td>
-                        <td className="px-3 py-2 text-left text-slate-700">
+                        <td className="px-2.5 py-2.5 text-left text-slate-700">
                           {d.colorWay || '—'}
                         </td>
-                        <td className="px-3 py-2 text-left font-medium tabular-nums text-slate-800">
+                        <td className="px-2.5 py-2.5 text-left font-medium tabular-nums text-slate-800">
                           {Number(d.totalCtns || 0).toLocaleString()}
                         </td>
-                        <td className="px-3 py-2 text-left font-medium tabular-nums text-slate-800">
+                        <td className="px-2.5 py-2.5 text-left font-medium tabular-nums text-slate-800">
                           {Number(d.totalPairs || 0).toLocaleString()}
                         </td>
-                        <td className="px-3 py-2 text-left">
+                        <td className="px-2.5 py-2.5 text-left">
                           {d.checkStatus === 'CHECK' ? (
                             <span className="inline-block rounded bg-red-100 px-2 py-0.5 text-[11px] font-bold text-red-700">
                               CHECK
@@ -1148,7 +1148,7 @@ export default function PPPackingWorkspace({
                             </span>
                           ) : null}
                         </td>
-                        <td className="max-w-[260px] truncate px-3 py-2 text-left text-slate-500">
+                        <td className="truncate px-2.5 py-2.5 text-left text-slate-500">
                           {d.sourceFile || '—'}
                         </td>
                       </tr>
