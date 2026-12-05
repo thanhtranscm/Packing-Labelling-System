@@ -1,7 +1,6 @@
 'use client';
 
 import React, { useMemo, useRef, useState } from 'react';
-import ExcelJS from 'exceljs';
 import {
   CloudUpload,
   Download,
@@ -11,12 +10,14 @@ import {
   Upload,
 } from 'lucide-react';
 import {
-  generatePPFinalWorkbook,
+  generatePhieuInWorkbook,
   mergePPWorkspace,
+  parseMasterPlanBuffer,
   parseSinglePPBuffer,
 } from '@/lib/pp-manager';
 import {
   EMPTY_PP_WORKSPACE,
+  MasterPORecord,
   PPCartonRow,
   PPDatabaseRow,
   PPWorkspaceState,
@@ -32,109 +33,23 @@ interface PPPackingWorkspaceProps {
   hasUnsyncedLocalData?: boolean;
 }
 
-const poKeyOf = (wsvPo: string, factoryPo: string) =>
+interface AggregatedPORow {
+  key: string;
+  rawPoKey: string;
+  wsvPo: string;
+  factoryPo: string;
+  buyerItem: string;
+  colorWay: string;
+  totalCtns: number;
+  totalPairs: number;
+  sizeQty: Record<string, number>;
+  checkStatus: '' | 'CHECK' | 'Master only';
+  sourceFile: string;
+  hasPp: boolean;
+}
+
+const normPoKey = (wsvPo: string, factoryPo: string) =>
   `${String(wsvPo || '').trim().toUpperCase()}__${String(factoryPo || '').trim().toUpperCase()}`;
-
-function getCellPrimitive(val: ExcelJS.CellValue): string | number {
-  if (val === null || val === undefined) return '';
-  if (typeof val === 'string' || typeof val === 'number') return val;
-  if (typeof val === 'boolean') return val ? 1 : 0;
-  if (val instanceof Date) return val.toISOString();
-  if (typeof val === 'object') {
-    if ('result' in val && val.result !== undefined && val.result !== null) {
-      return getCellPrimitive(val.result as ExcelJS.CellValue);
-    }
-    if ('richText' in val && Array.isArray(val.richText)) {
-      return val.richText.map((t) => t.text || '').join('');
-    }
-    if ('text' in val && typeof val.text === 'string') {
-      return val.text;
-    }
-  }
-  return '';
-}
-
-async function parseMasterPlanBuffer(
-  buffer: ArrayBuffer,
-  fileName: string
-): Promise<Record<string, unknown>[]> {
-  const wb = new ExcelJS.Workbook();
-  await wb.xlsx.load(buffer);
-
-  const ws =
-    wb.worksheets.find((sheet) => sheet.name.trim() === '2026') ||
-    wb.worksheets[0];
-  if (!ws) return [];
-
-  const raw: (string | number)[][] = [];
-  ws.eachRow({ includeEmpty: false }, (row) => {
-    const maxCol = Math.max(row.cellCount, 25);
-    const cells: (string | number)[] = [];
-    for (let c = 1; c <= maxCol; c++) {
-      cells.push(getCellPrimitive(row.getCell(c).value));
-    }
-    raw.push(cells);
-  });
-
-  if (raw.length < 2) return [];
-
-  let headerRowIdx = 0;
-  for (let i = 0; i < Math.min(10, raw.length); i++) {
-    const joined = raw[i].map((c) => String(c || '').toUpperCase()).join('|');
-    if (
-      joined.includes('WSV') ||
-      joined.includes('FACTORY PO') ||
-      joined.includes('PRS')
-    ) {
-      headerRowIdx = i;
-      break;
-    }
-  }
-
-  const headers = raw[headerRowIdx].map((h) =>
-    String(h || '')
-      .trim()
-      .toUpperCase()
-  );
-
-  const findCol = (patterns: string[], fallbackIdx: number) => {
-    const idx = headers.findIndex((h) =>
-      patterns.some((p) => h === p || h.includes(p))
-    );
-    return idx >= 0 ? idx : fallbackIdx;
-  };
-
-  const colWsv = findCol(['WSV PO', 'FACTORY PO', 'WSV'], 7);
-  const colOn = findCol(["ON'S PO", 'ON PO', 'BUYER PO', 'CUSTOMER PO'], 8);
-  const colSku = findCol(['BUYER ITEM', 'SKU', 'STYLE', 'ARTICLE'], 9);
-  const colColor = findCol(['COLOR WAY', 'COLORWAY', 'COLOR'], 10);
-  const colPairs = findCol(['PRS', 'PAIRS', 'TOTAL QTY', 'QTY'], 21);
-  const colCtns = findCol(['CTNS', 'CARTONS', 'TOTAL CTN'], 22);
-
-  const out: Record<string, unknown>[] = [];
-  for (let r = headerRowIdx + 1; r < raw.length; r++) {
-    const row = raw[r];
-    if (!row) continue;
-    const wsvPo = String(row[colWsv] || '').trim();
-    const factoryPo = String(row[colOn] || '').trim();
-    if (!wsvPo && !factoryPo) continue;
-    if (/^(TOTAL|SUBTOTAL)/i.test(wsvPo) || /^(TOTAL|SUBTOTAL)/i.test(factoryPo)) {
-      continue;
-    }
-    const pairs = Number(row[colPairs] || 0) || 0;
-    const ctns = Number(row[colCtns] || 0) || 0;
-    out.push({
-      c8: wsvPo,
-      c9: factoryPo,
-      c10: String(row[colSku] || '').trim(),
-      c11: String(row[colColor] || '').trim(),
-      c22: pairs,
-      c23: ctns,
-      sourceFile: fileName,
-    });
-  }
-  return out;
-}
 
 export default function PPPackingWorkspace({
   ppWorkspace,
@@ -157,27 +72,145 @@ export default function PPPackingWorkspace({
 
   const vi = language === 'VI';
 
-  // Set of PO keys that actually have PP carton rows imported
-  const ppCartonKeys = useMemo(() => {
-    const keys = new Set<string>();
-    for (const c of ppWorkspace.cartonRows || []) {
-      const k = poKeyOf(c.wsvPo, c.factoryPo);
-      if (k !== '__') keys.add(k);
-    }
-    return keys;
-  }, [ppWorkspace.cartonRows]);
+  // Lookup Master PO totals from both workspace masterRecords and portal masterRows
+  const masterLookup = useMemo(() => {
+    const map = new Map<
+      string,
+      {
+        wsvPo: string;
+        factoryPo: string;
+        buyerItem: string;
+        colorWay: string;
+        totalCtns: number;
+        totalPairs: number;
+        sourceFile: string;
+      }
+    >();
 
-  // Role-based PO list:
-  // - Admin sees all rows (including "Master only" rows without PP yet)
-  // - User ONLY sees POs that already have PP data imported
-  const roleDatabaseRows = useMemo(() => {
-    const all = ppWorkspace.databaseRows || [];
-    if (isAdmin) return all;
-    return all.filter((d) => {
-      const k = poKeyOf(d.wsvPo, d.factoryPo);
-      return ppCartonKeys.has(k) && d.checkStatus !== 'Master only';
-    });
-  }, [ppWorkspace.databaseRows, isAdmin, ppCartonKeys]);
+    for (const m of masterRows || []) {
+      const wsvPo = String(m.c8 || '').trim();
+      const factoryPo = String(m.c9 || '').trim();
+      const key = normPoKey(wsvPo, factoryPo);
+      if (key === '__') continue;
+      map.set(key, {
+        wsvPo,
+        factoryPo,
+        buyerItem: String(m.c10 || '').trim(),
+        colorWay: String(m.c11 || '').trim(),
+        totalPairs: Number(m.c22 || 0) || 0,
+        totalCtns: Number(m.c23 || 0) || 0,
+        sourceFile: String(m.sourceFile || 'Master Plan'),
+      });
+    }
+
+    for (const m of ppWorkspace.masterRecords || []) {
+      const key = normPoKey(m.wsvPo, m.factoryPo);
+      if (key === '__') continue;
+      map.set(key, {
+        wsvPo: m.wsvPo,
+        factoryPo: m.factoryPo,
+        buyerItem: m.buyerItem || '',
+        colorWay: m.colorWay || '',
+        totalCtns: Number(m.totalCtns || 0),
+        totalPairs: Number(m.totalPairs || 0),
+        sourceFile: m.sourceFile || 'Master Plan',
+      });
+    }
+
+    return map;
+  }, [masterRows, ppWorkspace.masterRecords]);
+
+  // Normalized lookup for cartonRowsByPo
+  const normalizedCartonsMap = useMemo(() => {
+    const map = new Map<string, PPCartonRow[]>();
+    const rawMap = ppWorkspace.cartonRowsByPo || {};
+    for (const [rawKey, rows] of Object.entries(rawMap)) {
+      const [w = '', f = ''] = rawKey.split('__');
+      const key = normPoKey(w, f);
+      if (key !== '__') {
+        map.set(key, rows || []);
+      }
+    }
+    return map;
+  }, [ppWorkspace.cartonRowsByPo]);
+
+  // Group PP database rows by PO and compare totals against Master
+  const roleDatabaseRows = useMemo<AggregatedPORow[]>(() => {
+    const poMap = new Map<string, AggregatedPORow>();
+
+    for (const d of ppWorkspace.databaseRows || []) {
+      const key = normPoKey(d.wsvPo, d.factoryPo);
+      if (key === '__') continue;
+
+      const existing = poMap.get(key);
+      if (existing) {
+        existing.totalCtns += Number(d.totalCtns || 0);
+        existing.totalPairs += Number(d.totalPairs || 0);
+        if (!existing.buyerItem && d.buyerItem) existing.buyerItem = d.buyerItem;
+        if (!existing.colorWay && d.colorWay) existing.colorWay = d.colorWay;
+        if (d.sourceFile && !existing.sourceFile.includes(d.sourceFile)) {
+          existing.sourceFile = existing.sourceFile
+            ? `${existing.sourceFile}, ${d.sourceFile}`
+            : d.sourceFile;
+        }
+        for (const [sz, qty] of Object.entries(d.sizeQty || {})) {
+          existing.sizeQty[sz] = (existing.sizeQty[sz] || 0) + Number(qty || 0);
+        }
+      } else {
+        poMap.set(key, {
+          key,
+          rawPoKey: `${d.wsvPo}__${d.factoryPo}`,
+          wsvPo: d.wsvPo,
+          factoryPo: d.factoryPo,
+          buyerItem: d.buyerItem || '',
+          colorWay: d.colorWay || '',
+          totalCtns: Number(d.totalCtns || 0),
+          totalPairs: Number(d.totalPairs || 0),
+          sizeQty: { ...(d.sizeQty || {}) },
+          checkStatus: '',
+          sourceFile: d.sourceFile || '',
+          hasPp: true,
+        });
+      }
+    }
+
+    // Reconcile PP totals vs Master totals (blank when matching, 'CHECK' on mismatch)
+    for (const [key, row] of poMap.entries()) {
+      const master = masterLookup.get(key);
+      if (master) {
+        if (!row.buyerItem && master.buyerItem) row.buyerItem = master.buyerItem;
+        if (!row.colorWay && master.colorWay) row.colorWay = master.colorWay;
+        const mismatch =
+          (master.totalCtns > 0 && row.totalCtns !== master.totalCtns) ||
+          (master.totalPairs > 0 && row.totalPairs !== master.totalPairs);
+        row.checkStatus = mismatch ? 'CHECK' : '';
+      }
+    }
+
+    // Admin also sees Master-only POs that do not have PP imported yet
+    if (isAdmin) {
+      for (const [key, master] of masterLookup.entries()) {
+        if (!poMap.has(key)) {
+          poMap.set(key, {
+            key,
+            rawPoKey: `${master.wsvPo}__${master.factoryPo}`,
+            wsvPo: master.wsvPo,
+            factoryPo: master.factoryPo,
+            buyerItem: master.buyerItem,
+            colorWay: master.colorWay,
+            totalCtns: master.totalCtns,
+            totalPairs: master.totalPairs,
+            sizeQty: {},
+            checkStatus: 'Master only',
+            sourceFile: master.sourceFile,
+            hasPp: false,
+          });
+        }
+      }
+    }
+
+    return Array.from(poMap.values());
+  }, [ppWorkspace.databaseRows, masterLookup, isAdmin]);
 
   const filteredRows = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -191,25 +224,20 @@ export default function PPPackingWorkspace({
   }, [roleDatabaseRows, searchQuery]);
 
   const activePreviewKey = useMemo(() => {
-    if (
-      previewKey &&
-      roleDatabaseRows.some((d) => poKeyOf(d.wsvPo, d.factoryPo) === previewKey)
-    ) {
+    if (previewKey && roleDatabaseRows.some((d) => d.key === previewKey)) {
       return previewKey;
     }
     if (ppWorkspace.selectedWsvPo || ppWorkspace.selectedFactoryPo) {
-      const savedKey = poKeyOf(
-        ppWorkspace.selectedWsvPo,
-        ppWorkspace.selectedFactoryPo
+      const savedKey = normPoKey(
+        ppWorkspace.selectedWsvPo || '',
+        ppWorkspace.selectedFactoryPo || ''
       );
-      if (
-        roleDatabaseRows.some((d) => poKeyOf(d.wsvPo, d.factoryPo) === savedKey)
-      ) {
+      if (roleDatabaseRows.some((d) => d.key === savedKey)) {
         return savedKey;
       }
     }
-    const first = roleDatabaseRows[0];
-    return first ? poKeyOf(first.wsvPo, first.factoryPo) : '';
+    const firstWithPp = roleDatabaseRows.find((d) => d.hasPp);
+    return firstWithPp?.key || roleDatabaseRows[0]?.key || '';
   }, [
     previewKey,
     roleDatabaseRows,
@@ -218,45 +246,44 @@ export default function PPPackingWorkspace({
   ]);
 
   const activeDbRow = useMemo(
-    () =>
-      roleDatabaseRows.find(
-        (d) => poKeyOf(d.wsvPo, d.factoryPo) === activePreviewKey
-      ) || null,
+    () => roleDatabaseRows.find((d) => d.key === activePreviewKey) || null,
     [roleDatabaseRows, activePreviewKey]
   );
 
   const activeCartons = useMemo(() => {
     if (!activePreviewKey) return [];
-    return (ppWorkspace.cartonRows || []).filter(
-      (c) => poKeyOf(c.wsvPo, c.factoryPo) === activePreviewKey
-    );
-  }, [ppWorkspace.cartonRows, activePreviewKey]);
+    return normalizedCartonsMap.get(activePreviewKey) || [];
+  }, [normalizedCartonsMap, activePreviewKey]);
 
-  const activeSizeColumns = useMemo(() => {
-    const nonZero = STANDARD_SIZES.filter((sz) =>
-      activeCartons.some((c) => Number(c.sizeQuantities?.[sz] || 0) > 0)
+  const activeSizeSummary = useMemo(() => {
+    if (!activeDbRow) return [];
+    const entries = Object.entries(activeDbRow.sizeQty || {}).filter(
+      ([, q]) => Number(q) > 0
     );
-    return nonZero.length > 0 ? nonZero : STANDARD_SIZES.slice(0, 12);
-  }, [activeCartons]);
+    return entries.sort(([a], [b]) => {
+      const ia = STANDARD_SIZES.indexOf(a);
+      const ib = STANDARD_SIZES.indexOf(b);
+      if (ia >= 0 && ib >= 0) return ia - ib;
+      if (ia >= 0) return -1;
+      if (ib >= 0) return 1;
+      return a.localeCompare(b);
+    });
+  }, [activeDbRow]);
 
   const visibleKeySet = useMemo(
-    () => new Set(filteredRows.map((d) => poKeyOf(d.wsvPo, d.factoryPo))),
+    () => new Set(filteredRows.map((d) => d.key)),
     [filteredRows]
   );
 
   const validSelectedKeys = useMemo(
     () =>
-      selectedKeys.filter((k) =>
-        roleDatabaseRows.some((d) => poKeyOf(d.wsvPo, d.factoryPo) === k)
-      ),
+      selectedKeys.filter((k) => roleDatabaseRows.some((d) => d.key === k)),
     [selectedKeys, roleDatabaseRows]
   );
 
   const allVisibleChecked =
     filteredRows.length > 0 &&
-    filteredRows.every((d) =>
-      validSelectedKeys.includes(poKeyOf(d.wsvPo, d.factoryPo))
-    );
+    filteredRows.every((d) => validSelectedKeys.includes(d.key));
 
   const toggleSelectAllVisible = () => {
     if (allVisibleChecked) {
@@ -264,7 +291,7 @@ export default function PPPackingWorkspace({
     } else {
       const next = new Set(validSelectedKeys);
       for (const d of filteredRows) {
-        next.add(poKeyOf(d.wsvPo, d.factoryPo));
+        next.add(d.key);
       }
       setSelectedKeys(Array.from(next));
     }
@@ -276,7 +303,7 @@ export default function PPPackingWorkspace({
     );
   };
 
-  // Import Master Packing Plan (.xlsx) -> creates/updates Master rows and checks against existing PP rows
+  // Import Master Packing Plan (.xlsx)
   const handleImportMasterFiles = async (
     e: React.ChangeEvent<HTMLInputElement>
   ) => {
@@ -289,14 +316,18 @@ export default function PPPackingWorkspace({
     setStatusMessage('');
 
     try {
-      const importedMasterRows: Record<string, unknown>[] = [];
+      const importedMasterRecords: MasterPORecord[] = [];
       for (const file of files) {
         const buf = await file.arrayBuffer();
-        const rows = await parseMasterPlanBuffer(buf, file.name);
-        importedMasterRows.push(...rows);
+        const records = await parseMasterPlanBuffer(
+          buf,
+          file.name,
+          vi ? 'vi' : 'en'
+        );
+        importedMasterRecords.push(...records);
       }
 
-      if (!importedMasterRows.length) {
+      if (!importedMasterRecords.length) {
         throw new Error(
           vi
             ? 'Không tìm thấy dữ liệu PO hợp lệ trong file Master Excel.'
@@ -304,61 +335,15 @@ export default function PPPackingWorkspace({
         );
       }
 
-      const dbMap = new Map<string, PPDatabaseRow>();
-      for (const existing of ppWorkspace.databaseRows || []) {
-        dbMap.set(poKeyOf(existing.wsvPo, existing.factoryPo), { ...existing });
-      }
+      const merged = mergePPWorkspace(ppWorkspace, {
+        masterRecords: importedMasterRecords,
+      });
 
-      for (const m of importedMasterRows) {
-        const wsvPo = String(m.c8 || '').trim();
-        const factoryPo = String(m.c9 || '').trim();
-        const key = poKeyOf(wsvPo, factoryPo);
-        if (key === '__') continue;
-
-        const masterPairs = Number(m.c22 || 0);
-        const masterCtns = Number(m.c23 || 0);
-        const existing = dbMap.get(key);
-        const hasPp = ppCartonKeys.has(key);
-
-        if (existing && hasPp) {
-          const mismatch =
-            (masterCtns > 0 && existing.totalCartons !== masterCtns) ||
-            (masterPairs > 0 && existing.totalPairs !== masterPairs);
-          dbMap.set(key, {
-            ...existing,
-            buyerItem: existing.buyerItem || String(m.c10 || ''),
-            colorWay: existing.colorWay || String(m.c11 || ''),
-            checkStatus: mismatch ? 'CHECK' : '',
-          });
-        } else {
-          dbMap.set(key, {
-            wsvPo,
-            factoryPo,
-            buyerItem: String(m.c10 || ''),
-            colorWay: String(m.c11 || ''),
-            totalCartons: masterCtns,
-            totalPairs: masterPairs,
-            checkStatus: 'Master only',
-            sourceFile: String(m.sourceFile || files[0].name),
-          });
-        }
-      }
-
-      const nextDbRows = Array.from(dbMap.values());
-      const first = nextDbRows[0];
-      const nextState: PPWorkspaceState = {
-        ...ppWorkspace,
-        databaseRows: nextDbRows,
-        selectedWsvPo: ppWorkspace.selectedWsvPo || first?.wsvPo || '',
-        selectedFactoryPo: ppWorkspace.selectedFactoryPo || first?.factoryPo || '',
-        updatedAt: new Date().toISOString(),
-      };
-
-      await onSavePPWorkspace(nextState);
+      await onSavePPWorkspace(merged);
       setStatusMessage(
         vi
-          ? `Đã nhập ${importedMasterRows.length} PO từ file Master và đồng bộ lên hệ thống.`
-          : `Imported ${importedMasterRows.length} PO(s) from Master file and synced to server.`
+          ? `Đã nhập ${importedMasterRecords.length} PO từ file Master và đồng bộ lên hệ thống.`
+          : `Imported ${importedMasterRecords.length} PO(s) from Master file and synced to server.`
       );
     } catch (err) {
       setErrorMessage(
@@ -384,37 +369,34 @@ export default function PPPackingWorkspace({
     setStatusMessage('');
 
     try {
-      const parsedBatch = [];
+      const batchDbRows: PPDatabaseRow[] = [];
+      const batchCartonsByPo: Record<string, PPCartonRow[]> = {};
+
       for (const file of files) {
         const buf = await file.arrayBuffer();
-        const parsed = parseSinglePPBuffer(buf, file.name);
-        parsedBatch.push(parsed);
+        const parsed = await parseSinglePPBuffer(
+          buf,
+          file.name,
+          vi ? 'vi' : 'en'
+        );
+        batchDbRows.push(...parsed.databaseRows);
+        for (const [poKey, cartons] of Object.entries(parsed.cartonRowsByPo)) {
+          if (!batchCartonsByPo[poKey]) {
+            batchCartonsByPo[poKey] = [...cartons];
+          } else {
+            batchCartonsByPo[poKey].push(...cartons);
+          }
+        }
       }
 
-      // Combine portal masterRows with any Master-only rows already imported in ppWorkspace
-      const combinedMasterRows: Record<string, unknown>[] = [...masterRows];
-      for (const d of ppWorkspace.databaseRows || []) {
-        combinedMasterRows.push({
-          c8: d.wsvPo,
-          c9: d.factoryPo,
-          c10: d.buyerItem,
-          c11: d.colorWay,
-          c22: d.totalPairs,
-          c23: d.totalCartons,
-        });
-      }
-
-      const merged = mergePPWorkspace(
-        ppWorkspace,
-        parsedBatch,
-        combinedMasterRows
-      );
+      const merged = mergePPWorkspace(ppWorkspace, {
+        databaseRows: batchDbRows,
+        cartonRowsByPo: batchCartonsByPo,
+      });
 
       await onSavePPWorkspace(merged);
-      if (parsedBatch[0]) {
-        setPreviewKey(
-          poKeyOf(parsedBatch[0].header.wsvPo, parsedBatch[0].header.factoryPo)
-        );
+      if (batchDbRows[0]) {
+        setPreviewKey(normPoKey(batchDbRows[0].wsvPo, batchDbRows[0].factoryPo));
       }
       setStatusMessage(
         vi
@@ -450,20 +432,22 @@ export default function PPPackingWorkspace({
   };
 
   const handleExportPackingList = async () => {
-    const targetRows =
+    const candidateRows =
       validSelectedKeys.length > 0
-        ? roleDatabaseRows.filter((d) =>
-            validSelectedKeys.includes(poKeyOf(d.wsvPo, d.factoryPo))
-          )
+        ? roleDatabaseRows.filter((d) => validSelectedKeys.includes(d.key))
         : activeDbRow
         ? [activeDbRow]
         : [];
 
+    const targetRows = candidateRows.filter(
+      (d) => (normalizedCartonsMap.get(d.key) || []).length > 0
+    );
+
     if (!targetRows.length) {
       setErrorMessage(
         vi
-          ? 'Vui lòng chọn ít nhất một PO đã có PP để xuất Packing List.'
-          : 'Please select at least one PO with PP data to export.'
+          ? 'Vui lòng chọn ít nhất một PO đã có dữ liệu PP để xuất Packing List.'
+          : 'Please select at least one PO with PP carton data to export.'
       );
       return;
     }
@@ -471,21 +455,16 @@ export default function PPPackingWorkspace({
     setIsExporting(true);
     setErrorMessage('');
     try {
-      const targetKeySet = new Set(
-        targetRows.map((d) => poKeyOf(d.wsvPo, d.factoryPo))
-      );
-      const exportState: PPWorkspaceState = {
-        ...ppWorkspace,
-        databaseRows: targetRows,
-        cartonRows: (ppWorkspace.cartonRows || []).filter((c) =>
-          targetKeySet.has(poKeyOf(c.wsvPo, c.factoryPo))
-        ),
-        selectedWsvPo: targetRows[0].wsvPo,
-        selectedFactoryPo: targetRows[0].factoryPo,
-      };
+      const items = targetRows.map((row) => ({
+        wsvPo: row.wsvPo,
+        factoryPo: row.factoryPo,
+        buyerItem: row.buyerItem,
+        colorWay: row.colorWay,
+        cartons: normalizedCartonsMap.get(row.key) || [],
+      }));
 
-      const bytes = generatePPFinalWorkbook(exportState);
-      const blob = new Blob([bytes], {
+      const buffer = await generatePhieuInWorkbook(items);
+      const blob = new Blob([buffer], {
         type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
       });
       const url = URL.createObjectURL(blob);
@@ -512,7 +491,7 @@ export default function PPPackingWorkspace({
 
   return (
     <div className="space-y-4">
-      {/* Toolbar (No duplicate page headings) */}
+      {/* Toolbar */}
       <section className="panel">
         <div className="panel-body flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2 flex-1 min-w-[260px]">
@@ -585,8 +564,8 @@ export default function PPPackingWorkspace({
               >
                 <CloudUpload size={15} />
                 {vi
-                  ? `Đồng bộ lên Server (${ppWorkspace.databaseRows.length} PO)`
-                  : `Sync to Server (${ppWorkspace.databaseRows.length} POs)`}
+                  ? `Đồng bộ lên Server (${(ppWorkspace.databaseRows || []).length} PO)`
+                  : `Sync to Server (${(ppWorkspace.databaseRows || []).length} POs)`}
               </button>
             )}
 
@@ -688,13 +667,12 @@ export default function PPPackingWorkspace({
                   </tr>
                 ) : (
                   filteredRows.map((d) => {
-                    const key = poKeyOf(d.wsvPo, d.factoryPo);
-                    const isChecked = validSelectedKeys.includes(key);
-                    const isActive = key === activePreviewKey;
+                    const isChecked = validSelectedKeys.includes(d.key);
+                    const isActive = d.key === activePreviewKey;
                     return (
                       <tr
-                        key={key}
-                        onClick={() => setPreviewKey(key)}
+                        key={d.key}
+                        onClick={() => setPreviewKey(d.key)}
                         className={`cursor-pointer transition-colors ${
                           isActive ? 'bg-blue-50/70' : 'hover:bg-slate-50'
                         }`}
@@ -706,7 +684,7 @@ export default function PPPackingWorkspace({
                           <input
                             type="checkbox"
                             checked={isChecked}
-                            onChange={() => toggleSelectRow(key)}
+                            onChange={() => toggleSelectRow(d.key)}
                             aria-label={`Select ${d.wsvPo}`}
                             className="h-4 w-4 rounded border-slate-300"
                           />
@@ -724,7 +702,7 @@ export default function PPPackingWorkspace({
                           {d.colorWay || '—'}
                         </td>
                         <td className="px-3 py-2 text-right font-medium text-slate-800">
-                          {Number(d.totalCartons || 0).toLocaleString()}
+                          {Number(d.totalCtns || 0).toLocaleString()}
                         </td>
                         <td className="px-3 py-2 text-right font-medium text-slate-800">
                           {Number(d.totalPairs || 0).toLocaleString()}
@@ -777,83 +755,56 @@ export default function PPPackingWorkspace({
                 )}
               </div>
               <div className="text-xs font-semibold text-slate-700">
-                CTNS: {activeDbRow.totalCartons.toLocaleString()} · PAIRS:{' '}
+                CTNS: {activeDbRow.totalCtns.toLocaleString()} · PAIRS:{' '}
                 {activeDbRow.totalPairs.toLocaleString()}
               </div>
             </div>
+
+            {activeSizeSummary.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                <span className="font-semibold text-slate-600 mr-1">
+                  {vi ? 'Phân bổ Size:' : 'Size Breakdown:'}
+                </span>
+                {activeSizeSummary.map(([sz, qty]) => (
+                  <span
+                    key={sz}
+                    className="rounded border border-slate-200 bg-slate-50 px-2 py-0.5 font-medium text-slate-700"
+                  >
+                    Size {sz}: <strong>{qty.toLocaleString()}</strong>
+                  </span>
+                ))}
+              </div>
+            )}
 
             <div className="overflow-x-auto rounded-lg border border-slate-300">
               <table className="w-full border-collapse text-xs">
                 <thead>
                   <tr className="bg-slate-800 text-white">
-                    <th className="border border-slate-600 px-2 py-1.5 text-center">
-                      From
+                    <th className="border border-slate-600 px-3 py-1.5 text-center">
+                      CARTON NO.
                     </th>
-                    <th className="border border-slate-600 px-2 py-1.5 text-center">
-                      To
+                    <th className="border border-slate-600 px-3 py-1.5 text-center">
+                      SIZE
                     </th>
-                    <th className="border border-slate-600 px-2 py-1.5 text-center">
-                      CTNs
-                    </th>
-                    {activeSizeColumns.map((sz) => (
-                      <th
-                        key={sz}
-                        className="border border-slate-600 px-2 py-1.5 text-center"
-                      >
-                        {sz}
-                      </th>
-                    ))}
-                    <th className="border border-slate-600 px-2 py-1.5 text-right">
-                      Prs/CTN
-                    </th>
-                    <th className="border border-slate-600 px-2 py-1.5 text-right">
-                      Total Prs
-                    </th>
-                    <th className="border border-slate-600 px-2 py-1.5 text-right">
-                      NW
-                    </th>
-                    <th className="border border-slate-600 px-2 py-1.5 text-right">
-                      GW
+                    <th className="border border-slate-600 px-3 py-1.5 text-right">
+                      QTY (PRS)
                     </th>
                   </tr>
                 </thead>
                 <tbody>
                   {activeCartons.map((c: PPCartonRow, idx: number) => (
                     <tr
-                      key={`${c.ctnFrom}-${c.ctnTo}-${idx}`}
+                      key={`${c.cartonNo}-${c.size}-${idx}`}
                       className={idx % 2 === 1 ? 'bg-slate-100' : 'bg-white'}
                     >
-                      <td className="border border-slate-300 px-2 py-1.5 text-center">
-                        {c.ctnFrom}
+                      <td className="border border-slate-300 px-3 py-1.5 text-center font-medium">
+                        {c.cartonNo}
                       </td>
-                      <td className="border border-slate-300 px-2 py-1.5 text-center">
-                        {c.ctnTo}
+                      <td className="border border-slate-300 px-3 py-1.5 text-center">
+                        {c.size}
                       </td>
-                      <td className="border border-slate-300 px-2 py-1.5 text-center font-semibold">
-                        {c.cartonCount}
-                      </td>
-                      {activeSizeColumns.map((sz) => {
-                        const qty = Number(c.sizeQuantities?.[sz] || 0);
-                        return (
-                          <td
-                            key={sz}
-                            className="border border-slate-300 px-2 py-1.5 text-center"
-                          >
-                            {qty > 0 ? qty : ''}
-                          </td>
-                        );
-                      })}
-                      <td className="border border-slate-300 px-2 py-1.5 text-right">
-                        {c.pairsPerCarton}
-                      </td>
-                      <td className="border border-slate-300 px-2 py-1.5 text-right font-semibold">
-                        {c.totalPairs}
-                      </td>
-                      <td className="border border-slate-300 px-2 py-1.5 text-right">
-                        {c.netWeight ? Number(c.netWeight).toFixed(2) : ''}
-                      </td>
-                      <td className="border border-slate-300 px-2 py-1.5 text-right">
-                        {c.grossWeight ? Number(c.grossWeight).toFixed(2) : ''}
+                      <td className="border border-slate-300 px-3 py-1.5 text-right font-semibold">
+                        {c.qty}
                       </td>
                     </tr>
                   ))}
