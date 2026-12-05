@@ -2,6 +2,7 @@
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  CloudUpload,
   Download,
   Eye,
   FileSpreadsheet,
@@ -127,7 +128,7 @@ export default function PPPackingWorkspace({
     };
   }, []);
 
-  // Refresh when switching to User view or periodically while viewing User
+  // Refresh when switching to User view or periodically while in User view
   useEffect(() => {
     if (!onRefreshWorkspace) return;
     if (!isAdmin) {
@@ -647,17 +648,33 @@ export default function PPPackingWorkspace({
 
   const handleClearData = async () => {
     if (!isAdmin) return;
+    setIsImporting(true);
     setErrorMessage('');
     setStatusMessage('');
     setSelectedKeys([]);
-    await onSavePPWorkspace({
-      ...EMPTY_PP_WORKSPACE,
-      updatedAt: new Date().toISOString(),
-    });
-    if (onRefreshWorkspace) await Promise.resolve(onRefreshWorkspace());
-    setStatusMessage(
-      vi ? 'Đã xóa toàn bộ dữ liệu PP.' : 'Cleared all PP & database data.'
-    );
+    try {
+      await onSavePPWorkspace({
+        ...EMPTY_PP_WORKSPACE,
+        masterRecords: [],
+        databaseRows: [],
+        cartonRowsByPo: {},
+        updatedAt: new Date().toISOString(),
+      });
+      if (onRefreshWorkspace) await Promise.resolve(onRefreshWorkspace());
+      setStatusMessage(
+        vi ? 'Đã xóa toàn bộ PO và PP.' : 'Cleared all PO & PP data.'
+      );
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error
+          ? err.message
+          : vi
+          ? 'Lỗi khi xóa dữ liệu.'
+          : 'Failed to clear data.'
+      );
+    } finally {
+      setIsImporting(false);
+    }
   };
 
   const handleExportPackingList = async (overrideRows?: AggregatedPORow[]) => {
@@ -718,15 +735,15 @@ export default function PPPackingWorkspace({
     }
   };
 
-  const columns: { key: ColumnKey; label: string; widthClass: string }[] = [
-    { key: 'wsvPo', label: 'WSV PO', widthClass: 'w-[13%]' },
-    { key: 'factoryPo', label: 'ON PO', widthClass: 'w-[12%]' },
-    { key: 'buyerItem', label: 'BUYER ITEM', widthClass: 'w-[12%]' },
-    { key: 'colorWay', label: 'COLOR WAY', widthClass: 'w-[13%]' },
-    { key: 'totalCtns', label: 'CTNS', widthClass: 'w-[8%]' },
-    { key: 'totalPairs', label: 'PAIRS', widthClass: 'w-[9%]' },
-    { key: 'checkStatus', label: 'CHECK', widthClass: 'w-[9%]' },
-    { key: 'sourceFile', label: 'SOURCE FILE', widthClass: 'w-[27%]' },
+  const columns: { key: ColumnKey; label: string }[] = [
+    { key: 'wsvPo', label: 'WSV PO' },
+    { key: 'factoryPo', label: 'ON PO' },
+    { key: 'buyerItem', label: 'BUYER ITEM' },
+    { key: 'colorWay', label: 'COLOR WAY' },
+    { key: 'totalCtns', label: 'CTNS' },
+    { key: 'totalPairs', label: 'PAIRS' },
+    { key: 'checkStatus', label: 'CHECK' },
+    { key: 'sourceFile', label: 'SOURCE FILE' },
   ];
 
   const matchingPopoverValues = useMemo(() => {
@@ -851,6 +868,7 @@ export default function PPPackingWorkspace({
                   onClick={() => onSavePPWorkspace(ppWorkspace)}
                   className="inline-flex items-center gap-1.5 rounded-lg bg-amber-600 px-3 py-1.5 text-sm font-semibold text-white shadow-sm hover:bg-amber-700 disabled:opacity-50"
                 >
+                  <CloudUpload size={15} />
                   {vi
                     ? `Sync to Server (${(ppWorkspace.databaseRows || []).length} PO)`
                     : `Sync to Server (${(ppWorkspace.databaseRows || []).length} POs)`}
@@ -920,7 +938,7 @@ export default function PPPackingWorkspace({
         </div>
       </section>
 
-      {/* PO & PP Database Table */}
+      {/* PO & PP Database Table — Full list shown without inner vertical scroll clipping */}
       <section className="panel" ref={tableWrapRef}>
         <div className="panel-body">
           <div className="mb-3 flex items-center justify-between">
@@ -937,11 +955,11 @@ export default function PPPackingWorkspace({
           </div>
 
           <div className="overflow-x-auto rounded-xl border border-slate-200">
-            <table className="w-full table-fixed border-collapse text-left text-xs">
+            <table className="w-full border-collapse text-left text-xs">
               <thead>
                 <tr className="border-b border-slate-200 bg-slate-50/90 text-slate-800">
-                  <th className="w-10 px-2 py-2.5 text-center align-top">
-                    <div className="flex h-5 items-center justify-center">
+                  <th className="w-11 px-3 py-2.5 text-center align-middle">
+                    <div className="flex items-center justify-center">
                       <input
                         type="checkbox"
                         checked={allVisibleChecked}
@@ -966,9 +984,9 @@ export default function PPPackingWorkspace({
                     return (
                       <th
                         key={col.key}
-                        className={`relative ${col.widthClass} px-2.5 py-2 text-left align-top font-normal normal-case`}
+                        className="relative px-3 py-2 text-left align-top font-normal normal-case whitespace-nowrap"
                       >
-                        <div className="flex h-5 items-center text-[12px] font-bold uppercase tracking-wide text-slate-800 whitespace-nowrap">
+                        <div className="text-[12px] font-bold uppercase tracking-wide text-slate-800">
                           {col.label}
                         </div>
 
@@ -980,7 +998,7 @@ export default function PPPackingWorkspace({
                               setPopoverQuery('');
                               setOpenFilterCol(isOpen ? null : col.key);
                             }}
-                            className={`inline-flex h-5 max-w-[78px] items-center justify-between gap-1 rounded border bg-white px-1.5 text-[10px] leading-none transition-colors ${
+                            className={`inline-flex h-5 max-w-[74px] items-center justify-between gap-1 rounded border bg-white px-1.5 text-[10px] leading-none transition-colors ${
                               activeVals.length > 0 || isOpen
                                 ? 'border-blue-400 font-semibold text-blue-700'
                                 : 'border-slate-200 font-medium text-slate-400 hover:border-slate-300'
@@ -994,7 +1012,7 @@ export default function PPPackingWorkspace({
                         {isOpen && (
                           <div
                             onClick={(e) => e.stopPropagation()}
-                            className="absolute left-2.5 top-[54px] z-50 w-60 rounded-lg border border-slate-200 bg-white p-2.5 text-xs text-slate-700 shadow-xl"
+                            className="fixed z-50 mt-1.5 w-64 rounded-lg border border-slate-200 bg-white p-2.5 text-xs text-slate-700 shadow-xl"
                           >
                             <input
                               type="text"
@@ -1026,7 +1044,7 @@ export default function PPPackingWorkspace({
                               </button>
                             </div>
 
-                            <div className="max-h-44 overflow-y-auto divide-y divide-slate-50">
+                            <div className="max-h-48 overflow-y-auto divide-y divide-slate-50">
                               {matchingPopoverValues.length === 0 ? (
                                 <div className="py-3 text-center text-[11px] text-slate-400">
                                   No matches
@@ -1040,7 +1058,7 @@ export default function PPPackingWorkspace({
                                       onClick={() =>
                                         toggleColumnFilterValue(col.key, val)
                                       }
-                                      className="flex cursor-pointer items-center gap-2 py-1 px-1 hover:bg-slate-50"
+                                      className="flex cursor-pointer items-center gap-2 py-1.5 px-1 hover:bg-slate-50"
                                     >
                                       <input
                                         type="checkbox"
@@ -1104,7 +1122,7 @@ export default function PPPackingWorkspace({
                           isChecked ? 'bg-blue-50/70' : 'hover:bg-slate-50'
                         }`}
                       >
-                        <td className="w-10 px-2 py-2.5 text-center align-middle">
+                        <td className="w-11 px-3 py-2.5 text-center align-middle">
                           <div
                             className="flex items-center justify-center"
                             onClick={(e) => e.stopPropagation()}
@@ -1119,25 +1137,25 @@ export default function PPPackingWorkspace({
                             />
                           </div>
                         </td>
-                        <td className="px-2.5 py-2.5 text-left font-bold text-slate-900">
+                        <td className="px-3 py-2.5 text-left font-bold text-slate-900 whitespace-nowrap">
                           {d.wsvPo || '—'}
                         </td>
-                        <td className="px-2.5 py-2.5 text-left text-slate-700">
+                        <td className="px-3 py-2.5 text-left text-slate-700 whitespace-nowrap">
                           {d.factoryPo || '—'}
                         </td>
-                        <td className="px-2.5 py-2.5 text-left text-slate-700">
+                        <td className="px-3 py-2.5 text-left text-slate-700 whitespace-nowrap">
                           {d.buyerItem || '—'}
                         </td>
-                        <td className="px-2.5 py-2.5 text-left text-slate-700">
+                        <td className="px-3 py-2.5 text-left text-slate-700 whitespace-nowrap">
                           {d.colorWay || '—'}
                         </td>
-                        <td className="px-2.5 py-2.5 text-left font-medium tabular-nums text-slate-800">
+                        <td className="px-3 py-2.5 text-left font-medium tabular-nums text-slate-800 whitespace-nowrap">
                           {Number(d.totalCtns || 0).toLocaleString()}
                         </td>
-                        <td className="px-2.5 py-2.5 text-left font-medium tabular-nums text-slate-800">
+                        <td className="px-3 py-2.5 text-left font-medium tabular-nums text-slate-800 whitespace-nowrap">
                           {Number(d.totalPairs || 0).toLocaleString()}
                         </td>
-                        <td className="px-2.5 py-2.5 text-left">
+                        <td className="px-3 py-2.5 text-left whitespace-nowrap">
                           {d.checkStatus === 'CHECK' ? (
                             <span className="inline-block rounded bg-red-100 px-2 py-0.5 text-[11px] font-bold text-red-700">
                               CHECK
@@ -1148,7 +1166,7 @@ export default function PPPackingWorkspace({
                             </span>
                           ) : null}
                         </td>
-                        <td className="truncate px-2.5 py-2.5 text-left text-slate-500">
+                        <td className="px-3 py-2.5 text-left text-slate-500 whitespace-nowrap">
                           {d.sourceFile || '—'}
                         </td>
                       </tr>
