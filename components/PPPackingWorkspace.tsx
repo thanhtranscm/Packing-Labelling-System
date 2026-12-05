@@ -2,13 +2,9 @@
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ArrowDownAZ,
-  ArrowUpZA,
-  CloudUpload,
   Download,
   Eye,
   FileSpreadsheet,
-  Filter,
   RefreshCw,
   Search,
   Trash2,
@@ -80,6 +76,7 @@ export default function PPPackingWorkspace({
 }: PPPackingWorkspaceProps) {
   const masterInputRef = useRef<HTMLInputElement | null>(null);
   const ppInputRef = useRef<HTMLInputElement | null>(null);
+  const tableWrapRef = useRef<HTMLDivElement | null>(null);
 
   const [isImporting, setIsImporting] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
@@ -94,9 +91,9 @@ export default function PPPackingWorkspace({
   const [modalPoKeys, setModalPoKeys] = useState<string[]>([]);
   const [activeModalKey, setActiveModalKey] = useState<string>('');
 
-  // Column header filter popover & sort state
+  // Column filter state (clean "ALL" box + search/select popover like reference table)
   const [openFilterCol, setOpenFilterCol] = useState<ColumnKey | null>(null);
-  const [filterSearch, setFilterSearch] = useState('');
+  const [popoverQuery, setPopoverQuery] = useState('');
   const [columnFilters, setColumnFilters] = useState<
     Partial<Record<ColumnKey, string[]>>
   >({});
@@ -114,16 +111,37 @@ export default function PPPackingWorkspace({
         setOpenFilterCol(null);
       }
     };
+    const handleClickOutside = (e: MouseEvent) => {
+      if (
+        tableWrapRef.current &&
+        !tableWrapRef.current.contains(e.target as Node)
+      ) {
+        setOpenFilterCol(null);
+      }
+    };
     window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      document.removeEventListener('mousedown', handleClickOutside);
+    };
   }, []);
 
-  // Re-fetch latest workspace data when switching to User view if callback is supplied
+  // Ensure User view stays synchronized whenever switching role or workspace changes
   useEffect(() => {
-    if (!isAdmin && onRefreshWorkspace) {
+    if (!onRefreshWorkspace) return;
+    if (!isAdmin) {
       Promise.resolve(onRefreshWorkspace()).catch(() => {});
     }
   }, [isAdmin, onRefreshWorkspace]);
+
+  useEffect(() => {
+    if (!onRefreshWorkspace || isAdmin) return;
+    const timer = window.setInterval(() => {
+      Promise.resolve(onRefreshWorkspace()).catch(() => {});
+    }, 5000);
+    return () => window.clearInterval(timer);
+  }, [onRefreshWorkspace, isAdmin]);
 
   const handleManualRefresh = async () => {
     if (!onRefreshWorkspace) return;
@@ -132,7 +150,7 @@ export default function PPPackingWorkspace({
     try {
       await onRefreshWorkspace();
       setStatusMessage(
-        vi ? 'Đã cập nhật dữ liệu mới nhất.' : 'Workspace refreshed.'
+        vi ? 'Đã đồng bộ dữ liệu mới nhất.' : 'Workspace synced.'
       );
     } catch (err) {
       setErrorMessage(
@@ -368,6 +386,7 @@ export default function PPPackingWorkspace({
     setColumnFilters({});
     setSortConfig(null);
     setOpenFilterCol(null);
+    setPopoverQuery('');
   };
 
   const visibleKeySet = useMemo(
@@ -495,6 +514,7 @@ export default function PPPackingWorkspace({
       });
 
       await onSavePPWorkspace(merged);
+      if (onRefreshWorkspace) await Promise.resolve(onRefreshWorkspace());
       setStatusMessage(
         vi
           ? `Đã nhập ${importedMasterRecords.length} PO từ file gốc và đồng bộ lên hệ thống.`
@@ -549,6 +569,7 @@ export default function PPPackingWorkspace({
       });
 
       await onSavePPWorkspace(merged);
+      if (onRefreshWorkspace) await Promise.resolve(onRefreshWorkspace());
       setStatusMessage(
         vi
           ? `Đã nhập ${files.length} file PP và lưu lên hệ thống.`
@@ -602,6 +623,7 @@ export default function PPPackingWorkspace({
         cartonRowsByPo: nextCartonRowsByPo,
         updatedAt: new Date().toISOString(),
       });
+      if (onRefreshWorkspace) await Promise.resolve(onRefreshWorkspace());
 
       const deletedCount = validSelectedKeys.length;
       setSelectedKeys([]);
@@ -632,6 +654,7 @@ export default function PPPackingWorkspace({
       ...EMPTY_PP_WORKSPACE,
       updatedAt: new Date().toISOString(),
     });
+    if (onRefreshWorkspace) await Promise.resolve(onRefreshWorkspace());
     setStatusMessage(
       vi ? 'Đã xóa toàn bộ dữ liệu PP.' : 'Cleared all PP & database data.'
     );
@@ -706,13 +729,13 @@ export default function PPPackingWorkspace({
     { key: 'sourceFile', label: 'SOURCE FILE' },
   ];
 
-  const popoverValues = useMemo(() => {
+  const matchingPopoverValues = useMemo(() => {
     if (!openFilterCol) return [];
     const all = getDistinctValues(openFilterCol);
-    const q = filterSearch.trim().toLowerCase();
+    const q = popoverQuery.trim().toLowerCase();
     if (!q) return all;
     return all.filter((v) => v.toLowerCase().includes(q));
-  }, [openFilterCol, filterSearch, roleDatabaseRows]);
+  }, [openFilterCol, popoverQuery, roleDatabaseRows]);
 
   return (
     <div className="space-y-4">
@@ -787,7 +810,7 @@ export default function PPPackingWorkspace({
                   className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-slate-100 px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-200"
                 >
                   <X size={13} />
-                  {vi ? 'Xóa lọc' : 'Clear Filter'}
+                  {vi ? 'Clear Filter' : 'Clear Filter'}
                 </button>
               )}
             </div>
@@ -804,7 +827,7 @@ export default function PPPackingWorkspace({
                     size={15}
                     className={isRefreshing ? 'animate-spin' : ''}
                   />
-                  {vi ? 'Đồng bộ lại' : 'Sync'}
+                  {vi ? 'Sync' : 'Sync'}
                 </button>
               )}
 
@@ -828,9 +851,8 @@ export default function PPPackingWorkspace({
                   onClick={() => onSavePPWorkspace(ppWorkspace)}
                   className="inline-flex items-center gap-1.5 rounded-lg bg-amber-600 px-3 py-1.5 text-sm font-semibold text-white shadow-sm hover:bg-amber-700 disabled:opacity-50"
                 >
-                  <CloudUpload size={15} />
                   {vi
-                    ? `Đồng bộ lên Server (${(ppWorkspace.databaseRows || []).length} PO)`
+                    ? `Sync to Server (${(ppWorkspace.databaseRows || []).length} PO)`
                     : `Sync to Server (${(ppWorkspace.databaseRows || []).length} POs)`}
                 </button>
               )}
@@ -862,7 +884,7 @@ export default function PPPackingWorkspace({
                   className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-red-50 hover:text-red-700 hover:border-red-300 disabled:opacity-50"
                 >
                   <Trash2 size={15} />
-                  {vi ? 'Xóa tất cả' : 'Clear All'}
+                  {vi ? 'Clear All' : 'Clear All'}
                 </button>
               )}
 
@@ -873,7 +895,7 @@ export default function PPPackingWorkspace({
                 className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-800 hover:bg-slate-50 disabled:opacity-50"
               >
                 <Download size={15} />
-                {vi ? 'Xuất Packing List' : 'Export Packing List'}
+                {vi ? 'Export Packing List' : 'Export Packing List'}
                 {selectedRowsWithPp.length > 0
                   ? ` (${selectedRowsWithPp.length})`
                   : ''}
@@ -899,17 +921,17 @@ export default function PPPackingWorkspace({
       </section>
 
       {/* PO & PP Database Table */}
-      <section className="panel">
+      <section className="panel" ref={tableWrapRef}>
         <div className="panel-body">
           <div className="mb-3 flex items-center justify-between">
             <h3 className="text-base font-bold text-slate-900">
               {vi
-                ? `Cơ sở dữ liệu PO & PP (${roleDatabaseRows.length})`
+                ? `PO & PP Database (${roleDatabaseRows.length})`
                 : `PO & PP Database (${roleDatabaseRows.length})`}
             </h3>
             <span className="text-xs text-slate-500">
               {vi
-                ? `Hiển thị ${filteredRows.length} / ${roleDatabaseRows.length} PO`
+                ? `Showing ${filteredRows.length} / ${roleDatabaseRows.length} POs`
                 : `Showing ${filteredRows.length} / ${roleDatabaseRows.length} POs`}
             </span>
           </div>
@@ -917,15 +939,15 @@ export default function PPPackingWorkspace({
           <div className="overflow-x-auto rounded-xl border border-slate-200">
             <table className="w-full border-collapse text-left text-xs">
               <thead>
-                <tr className="border-b border-slate-200 bg-slate-50 text-[11px] font-bold uppercase tracking-wider text-slate-600">
-                  <th className="w-11 px-3 py-2.5 text-center align-middle">
-                    <div className="flex items-center justify-center">
+                <tr className="border-b border-slate-200 bg-slate-50/80 text-[11px] font-bold uppercase tracking-wider text-slate-700">
+                  <th className="w-11 px-3 py-2.5 text-center align-top">
+                    <div className="flex items-center justify-center pt-0.5">
                       <input
                         type="checkbox"
                         checked={allVisibleChecked}
                         onChange={toggleSelectAllVisible}
                         aria-label="Select all visible POs"
-                        style={{ width: '15px', height: '15px' }}
+                        style={{ width: '14px', height: '14px' }}
                         className="rounded border-slate-300 cursor-pointer"
                       />
                     </div>
@@ -933,124 +955,111 @@ export default function PPPackingWorkspace({
 
                   {columns.map((col) => {
                     const activeVals = columnFilters[col.key] || [];
-                    const isFiltered = activeVals.length > 0;
-                    const isSorted = sortConfig?.key === col.key;
                     const isOpen = openFilterCol === col.key;
+                    const summaryText =
+                      activeVals.length === 0
+                        ? 'ALL'
+                        : activeVals.length === 1
+                        ? activeVals[0] || '(Blank)'
+                        : `${activeVals.length} selected`;
 
                     return (
                       <th
                         key={col.key}
-                        className="relative px-3 py-2.5 text-left align-middle select-none"
+                        className="relative min-w-[115px] px-2.5 py-2 text-left align-top font-normal normal-case"
                       >
-                        <div className="inline-flex items-center gap-1.5">
-                          <span>{col.label}</span>
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setFilterSearch('');
-                              setOpenFilterCol(isOpen ? null : col.key);
-                            }}
-                            title={`Filter ${col.label}`}
-                            className={`inline-flex h-5 w-5 items-center justify-center rounded border transition-colors ${
-                              isFiltered || isSorted || isOpen
-                                ? 'border-blue-500 bg-blue-50 text-blue-600'
-                                : 'border-slate-200 bg-white text-slate-400 hover:border-slate-300 hover:text-slate-700'
-                            }`}
-                          >
-                            <Filter size={11} />
-                          </button>
+                        <div className="mb-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-700">
+                          {col.label}
                         </div>
+
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setPopoverQuery('');
+                            setOpenFilterCol(isOpen ? null : col.key);
+                          }}
+                          className={`flex w-full items-center justify-between rounded-md border bg-white px-2 py-1 text-left text-[11px] transition-colors ${
+                            activeVals.length > 0 || isOpen
+                              ? 'border-blue-400 font-semibold text-blue-700'
+                              : 'border-slate-200 font-medium text-slate-400 hover:border-slate-300'
+                          }`}
+                        >
+                          <span className="truncate">{summaryText}</span>
+                          <span className="ml-1 text-[9px] text-slate-400">
+                            ▼
+                          </span>
+                        </button>
 
                         {isOpen && (
                           <div
                             onClick={(e) => e.stopPropagation()}
-                            className="fixed z-50 mt-2 w-60 rounded-xl border border-slate-200 bg-white p-2.5 text-xs font-normal normal-case text-slate-700 shadow-xl"
+                            className="absolute left-2.5 top-[58px] z-50 w-64 rounded-lg border border-slate-200 bg-white p-2.5 text-xs text-slate-700 shadow-xl"
                           >
-                            <div className="mb-2 flex items-center gap-1.5">
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setSortConfig({ key: col.key, dir: 'asc' })
-                                }
-                                className={`inline-flex flex-1 items-center justify-center gap-1 rounded-md border px-2 py-1 text-[11px] font-semibold ${
-                                  sortConfig?.key === col.key &&
-                                  sortConfig?.dir === 'asc'
-                                    ? 'border-blue-500 bg-blue-50 text-blue-700'
-                                    : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
-                                }`}
-                              >
-                                <ArrowDownAZ size={12} />
-                                A-Z
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setSortConfig({ key: col.key, dir: 'desc' })
-                                }
-                                className={`inline-flex flex-1 items-center justify-center gap-1 rounded-md border px-2 py-1 text-[11px] font-semibold ${
-                                  sortConfig?.key === col.key &&
-                                  sortConfig?.dir === 'desc'
-                                    ? 'border-blue-500 bg-blue-50 text-blue-700'
-                                    : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
-                                }`}
-                              >
-                                <ArrowUpZA size={12} />
-                                Z-A
-                              </button>
-                            </div>
-
                             <input
                               type="text"
-                              value={filterSearch}
-                              onChange={(e) => setFilterSearch(e.target.value)}
-                              placeholder="Filter values..."
-                              className="mb-2 w-full rounded-md border border-slate-200 px-2 py-1 text-xs text-slate-800 focus:border-blue-500 focus:outline-none"
+                              value={popoverQuery}
+                              onChange={(e) => setPopoverQuery(e.target.value)}
+                              placeholder="Type or paste to search..."
+                              className="mb-2 w-full rounded-md border border-blue-400 px-2.5 py-1.5 text-xs text-slate-800 focus:outline-none"
                             />
 
-                            <div className="max-h-44 overflow-y-auto space-y-1 pr-0.5">
-                              {popoverValues.map((val) => {
-                                const checked = activeVals.includes(val);
-                                return (
-                                  <label
-                                    key={val || '(blank)'}
-                                    onClick={() =>
-                                      toggleColumnFilterValue(col.key, val)
-                                    }
-                                    className="flex cursor-pointer items-center gap-2 rounded px-1.5 py-1 hover:bg-slate-50"
-                                  >
-                                    <span
-                                      className={`inline-flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded border ${
-                                        checked
-                                          ? 'border-blue-600 bg-blue-600 text-white'
-                                          : 'border-slate-300 bg-white'
-                                      }`}
-                                    >
-                                      {checked ? '✓' : ''}
-                                    </span>
-                                    <span className="truncate text-xs text-slate-700">
-                                      {val || '(Blank)'}
-                                    </span>
-                                  </label>
-                                );
-                              })}
-                            </div>
-
-                            <div className="mt-2 flex items-center justify-between border-t border-slate-100 pt-2">
+                            <div className="mb-2 flex items-center justify-between gap-2 text-[11px]">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setColumnFilters((prev) => ({
+                                    ...prev,
+                                    [col.key]: matchingPopoverValues,
+                                  }))
+                                }
+                                className="rounded border border-slate-200 bg-white px-2 py-0.5 font-medium text-slate-700 hover:bg-slate-50"
+                              >
+                                Select results ({matchingPopoverValues.length})
+                              </button>
                               <button
                                 type="button"
                                 onClick={() => clearColumnFilter(col.key)}
-                                className="rounded-md border border-slate-200 bg-white px-2 py-1 text-[11px] font-medium text-slate-600 hover:bg-slate-50"
+                                className="rounded border border-slate-200 bg-white px-2 py-0.5 font-medium text-slate-500 hover:bg-slate-50"
                               >
-                                Clear
+                                Clear selection
                               </button>
-                              <button
-                                type="button"
-                                onClick={() => setOpenFilterCol(null)}
-                                className="rounded-md bg-blue-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-blue-700"
-                              >
-                                Done
-                              </button>
+                            </div>
+
+                            <div className="max-h-48 overflow-y-auto divide-y divide-slate-50">
+                              {matchingPopoverValues.length === 0 ? (
+                                <div className="py-3 text-center text-[11px] text-slate-400">
+                                  No matches
+                                </div>
+                              ) : (
+                                matchingPopoverValues.map((val) => {
+                                  const checked = activeVals.includes(val);
+                                  return (
+                                    <label
+                                      key={val || '(blank)'}
+                                      onClick={() =>
+                                        toggleColumnFilterValue(col.key, val)
+                                      }
+                                      className="flex cursor-pointer items-center gap-2 py-1.5 px-1 hover:bg-slate-50"
+                                    >
+                                      <input
+                                        type="checkbox"
+                                        checked={checked}
+                                        onChange={() => {}}
+                                        style={{
+                                          width: '13px',
+                                          height: '13px',
+                                          minWidth: '13px',
+                                        }}
+                                        className="rounded border-slate-300 cursor-pointer"
+                                      />
+                                      <span className="truncate text-[11px] text-slate-700">
+                                        {val || '(Blank)'}
+                                      </span>
+                                    </label>
+                                  );
+                                })
+                              )}
                             </div>
                           </div>
                         )}
@@ -1105,7 +1114,7 @@ export default function PPPackingWorkspace({
                               checked={isChecked}
                               onChange={() => toggleSelectRow(d.key)}
                               aria-label={`Select ${d.wsvPo}`}
-                              style={{ width: '15px', height: '15px' }}
+                              style={{ width: '14px', height: '14px' }}
                               className="rounded border-slate-300 cursor-pointer"
                             />
                           </div>
@@ -1195,7 +1204,7 @@ export default function PPPackingWorkspace({
                   className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-100 disabled:opacity-50"
                 >
                   <Download size={14} />
-                  {vi ? 'Xuất PO này' : 'Export This PO'}
+                  {vi ? 'Export This PO' : 'Export This PO'}
                 </button>
                 <button
                   type="button"
@@ -1235,7 +1244,7 @@ export default function PPPackingWorkspace({
             <div className="border-b border-slate-200 bg-white px-5 py-3 space-y-2">
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                 <div className="text-slate-500">
-                  {vi ? 'File nguồn:' : 'Source File:'}{' '}
+                  {vi ? 'Source File:' : 'Source File:'}{' '}
                   <span className="font-medium text-slate-800">
                     {activeModalRow.sourceFile || '—'}
                   </span>
@@ -1256,7 +1265,7 @@ export default function PPPackingWorkspace({
               {activeModalSizeSummary.length > 0 && (
                 <div className="flex flex-wrap items-center gap-1.5 text-xs">
                   <span className="mr-1 font-semibold text-slate-600">
-                    {vi ? 'Phân bổ Size:' : 'Size Breakdown:'}
+                    {vi ? 'Size Breakdown:' : 'Size Breakdown:'}
                   </span>
                   {activeModalSizeSummary.map(([sz, qty]) => (
                     <span
