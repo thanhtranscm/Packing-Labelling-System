@@ -620,7 +620,9 @@ export function mergePPWorkspace(
 }
 
 /**
- * Xuất workbook Excel Packing List chuẩn viền đen tuyền 4 cạnh & lặp phần thông tin trên từ trang 2 khi in
+ * Xuất workbook Excel Packing List:
+ * - Khung viền ngoài 4 cạnh (trên, dưới, trái, phải) liền mạch từ A1 đến dòng cuối
+ * - Lặp lại toàn bộ phần thông tin trên (dòng 1:15) từ trang thứ 2 trở đi khi in
  */
 export async function generatePhieuInWorkbook(
   items: {
@@ -672,7 +674,7 @@ export async function generatePhieuInWorkbook(
         fitToWidth: 1,
         fitToHeight: 0,
         horizontalCentered: true,
-        printTitleRows: '1:15',
+        printTitlesRow: '1:15',
       },
       pageMargins: {
         left: 0.4,
@@ -695,7 +697,7 @@ export async function generatePhieuInWorkbook(
       { width: 13.0 },
     ];
 
-    // 1. Title A1:H2 (viền đen tuyền #000000 trên, trái, phải)
+    // 1. Title A1:H2 (gán border 4 cạnh trực tiếp trên ô gốc merge để không bị vòng lặp ghi đè mất nét trên & trái)
     ws.mergeCells('A1:H2');
     const titleCell = ws.getCell('A1');
     titleCell.value = 'PACKING LIST';
@@ -706,22 +708,17 @@ export async function generatePhieuInWorkbook(
       color: { argb: 'FFFFFFFF' },
     };
     titleCell.alignment = { horizontal: 'center', vertical: 'middle' };
-    for (let r = 1; r <= 2; r++) {
-      for (let c = 1; c <= 8; c++) {
-        const cell = ws.getCell(r, c);
-        cell.fill = {
-          type: 'pattern',
-          pattern: 'solid',
-          fgColor: { argb: 'FF14263D' },
-        };
-        cell.border = {
-          top: r === 1 ? borderOuter : undefined,
-          bottom: r === 2 ? borderThin : undefined,
-          left: c === 1 ? borderOuter : undefined,
-          right: c === 8 ? borderOuter : undefined,
-        };
-      }
-    }
+    titleCell.fill = {
+      type: 'pattern',
+      pattern: 'solid',
+      fgColor: { argb: 'FF14263D' },
+    };
+    titleCell.border = {
+      top: borderOuter,
+      bottom: borderThin,
+      left: borderOuter,
+      right: borderOuter,
+    };
     ws.getRow(1).height = 22;
     ws.getRow(2).height = 24;
 
@@ -736,20 +733,17 @@ export async function generatePhieuInWorkbook(
       color: { argb: 'FFFFFFFF' },
     };
     subCell.alignment = { horizontal: 'center', vertical: 'middle' };
-    for (let c = 1; c <= 8; c++) {
-      const cell = ws.getCell(3, c);
-      cell.fill = {
-        type: 'pattern',
-        pattern: 'solid',
-        fgColor: { argb: 'FF087E8B' },
-      };
-      cell.border = {
-        top: borderThin,
-        bottom: borderThin,
-        left: c === 1 ? borderOuter : undefined,
-        right: c === 8 ? borderOuter : undefined,
-      };
-    }
+    subCell.fill = {
+      type: 'pattern',
+      pattern: 'solid',
+      fgColor: { argb: 'FF087E8B' },
+    };
+    subCell.border = {
+      top: borderThin,
+      bottom: borderThin,
+      left: borderOuter,
+      right: borderOuter,
+    };
     ws.getRow(3).height = 30;
 
     // Spacer Row 4
@@ -781,7 +775,7 @@ export async function generatePhieuInWorkbook(
       };
       cell.alignment = { horizontal: 'left', vertical: 'middle' };
     });
-    [2, 3, 6].forEach((c) => {
+    [2, 6].forEach((c) => {
       const cell = r5.getCell(c);
       cell.font = {
         name: 'Aptos',
@@ -981,7 +975,7 @@ export async function generatePhieuInWorkbook(
     };
     chkCell.alignment = { vertical: 'middle' };
 
-    // 6. CARTON BREAKDOWN A14:H14 (viền trái/phải #000000 liền mạch)
+    // 6. CARTON BREAKDOWN A14:H14 (gán border trực tiếp trên ô gốc merge để giữ nguyên viền trái/phải)
     ws.mergeCells('A14:H14');
     const secCell = ws.getCell('A14');
     secCell.value = 'CARTON BREAKDOWN';
@@ -992,20 +986,17 @@ export async function generatePhieuInWorkbook(
       color: { argb: 'FFFFFFFF' },
     };
     secCell.alignment = { horizontal: 'center', vertical: 'middle' };
-    for (let c = 1; c <= 8; c++) {
-      const cell = ws.getCell(14, c);
-      cell.fill = {
-        type: 'pattern',
-        pattern: 'solid',
-        fgColor: { argb: 'FF14263D' },
-      };
-      cell.border = {
-        top: borderThin,
-        bottom: borderThin,
-        left: c === 1 ? borderOuter : undefined,
-        right: c === 8 ? borderOuter : undefined,
-      };
-    }
+    secCell.fill = {
+      type: 'pattern',
+      pattern: 'solid',
+      fgColor: { argb: 'FF14263D' },
+    };
+    secCell.border = {
+      top: borderThin,
+      bottom: borderThin,
+      left: borderOuter,
+      right: borderOuter,
+    };
     ws.getRow(14).height = 35;
 
     // 7. Table Header Row 15 (D15 giữ trắng/trống)
