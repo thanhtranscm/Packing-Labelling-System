@@ -637,10 +637,6 @@ export async function generatePhieuInWorkbook(
 
   const usedSheetNames = new Set<string>();
 
-  const blackThin: Partial<ExcelJS.Border> = {
-    style: 'thin',
-    color: { argb: 'FF14263D' },
-  };
   const blackMedium: Partial<ExcelJS.Border> = {
     style: 'medium',
     color: { argb: 'FF14263D' },
@@ -685,7 +681,7 @@ export async function generatePhieuInWorkbook(
       { width: 13.0 },
     ];
 
-    // 1. Title A1:H2
+    // 1. Title A1:H2 (viền ngoài khung trên nét medium đậm)
     ws.mergeCells('A1:H2');
     const titleCell = ws.getCell('A1');
     titleCell.value = 'PACKING LIST';
@@ -705,10 +701,9 @@ export async function generatePhieuInWorkbook(
           fgColor: { argb: 'FF14263D' },
         };
         cell.border = {
-          top: r === 1 ? blackThin : undefined,
-          bottom: r === 2 ? blackThin : undefined,
-          left: c === 1 ? blackThin : undefined,
-          right: c === 8 ? blackThin : undefined,
+          top: r === 1 ? blackMedium : undefined,
+          left: c === 1 ? blackMedium : undefined,
+          right: c === 8 ? blackMedium : undefined,
         };
       }
     }
@@ -734,16 +729,16 @@ export async function generatePhieuInWorkbook(
         fgColor: { argb: 'FF087E8B' },
       };
       cell.border = {
-        left: c === 1 ? blackThin : undefined,
-        right: c === 8 ? blackThin : undefined,
+        left: c === 1 ? blackMedium : undefined,
+        right: c === 8 ? blackMedium : undefined,
       };
     }
     ws.getRow(3).height = 29;
 
     // Spacer Row 4
     ws.getRow(4).height = 14.5;
-    ws.getCell(4, 1).border = { left: blackThin };
-    ws.getCell(4, 8).border = { right: blackThin };
+    ws.getCell(4, 1).border = { left: blackMedium };
+    ws.getCell(4, 8).border = { right: blackMedium };
 
     // 3. Row 5: CUSTOMER PO | FACTORY PO
     ws.mergeCells('B5:C5');
@@ -784,13 +779,13 @@ export async function generatePhieuInWorkbook(
       };
       cell.alignment = { vertical: 'middle' };
     });
-    r5.getCell(1).border = { left: blackThin };
-    r5.getCell(8).border = { right: blackThin };
+    r5.getCell(1).border = { left: blackMedium };
+    r5.getCell(8).border = { right: blackMedium };
 
     // Spacer Row 6
     ws.getRow(6).height = 14.5;
-    ws.getCell(6, 1).border = { left: blackThin };
-    ws.getCell(6, 8).border = { right: blackThin };
+    ws.getCell(6, 1).border = { left: blackMedium };
+    ws.getCell(6, 8).border = { right: blackMedium };
 
     // 4. Row 7: COLOR | BUYER ITEM
     const r7 = ws.getRow(7);
@@ -830,13 +825,13 @@ export async function generatePhieuInWorkbook(
       };
       cell.alignment = { vertical: 'middle' };
     });
-    r7.getCell(1).border = { left: blackThin };
-    r7.getCell(8).border = { right: blackThin };
+    r7.getCell(1).border = { left: blackMedium };
+    r7.getCell(8).border = { right: blackMedium };
 
     // Spacer Row 8
     ws.getRow(8).height = 14.5;
-    ws.getCell(8, 1).border = { left: blackThin };
-    ws.getCell(8, 8).border = { right: blackThin };
+    ws.getCell(8, 1).border = { left: blackMedium };
+    ws.getCell(8, 8).border = { right: blackMedium };
 
     // Gom nhóm thùng
     const byCarton = new Map<number, Map<string, number>>();
@@ -946,14 +941,14 @@ export async function generatePhieuInWorkbook(
       if (s.rowNum === 13) {
         for (let c = 1; c <= 8; c++) {
           row.getCell(c).border = {
-            bottom: blackThin,
-            left: c === 1 ? blackThin : undefined,
-            right: c === 8 ? blackThin : undefined,
+            bottom: blackMedium,
+            left: c === 1 ? blackMedium : undefined,
+            right: c === 8 ? blackMedium : undefined,
           };
         }
       } else {
-        row.getCell(1).border = { left: blackThin };
-        row.getCell(8).border = { right: blackThin };
+        row.getCell(1).border = { left: blackMedium };
+        row.getCell(8).border = { right: blackMedium };
       }
     }
 
@@ -985,6 +980,7 @@ export async function generatePhieuInWorkbook(
         fgColor: { argb: 'FF14263D' },
       };
       cell.border = {
+        top: blackMedium,
         left: c === 1 ? blackMedium : undefined,
         right: c === 8 ? blackMedium : undefined,
       };
@@ -1066,7 +1062,7 @@ export async function generatePhieuInWorkbook(
         };
         cell.border = {
           top: gridHair,
-          bottom: isLastRow ? blackThin : gridHair,
+          bottom: isLastRow ? blackMedium : gridHair,
           left: c === 1 ? blackMedium : gridHair,
           right: c === 8 ? blackMedium : gridHair,
         };
@@ -1076,3 +1072,4 @@ export async function generatePhieuInWorkbook(
 
   return await wb.xlsx.writeBuffer();
 }
+```[cite: 17]
