@@ -84,7 +84,9 @@ function compareSizes(a: string, b: string): number {
   return a.localeCompare(b);
 }
 
-function unwrapCellValue(val: ExcelJS.CellValue): string | number | boolean | null {
+function unwrapCellValue(
+  val: ExcelJS.CellValue
+): string | number | boolean | null {
   if (val === null || val === undefined) return null;
   if (typeof val === 'object') {
     if ('result' in val && val.result !== undefined) {
@@ -1066,4 +1068,3 @@ export async function generatePhieuInWorkbook(
 
   return await wb.xlsx.writeBuffer();
 }
-```[cite: 16]
