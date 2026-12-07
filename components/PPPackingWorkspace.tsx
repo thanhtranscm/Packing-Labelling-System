@@ -64,6 +64,13 @@ interface AggregatedPORow {
   hasPp: boolean;
 }
 
+interface GroupedModalCarton {
+  cartonNo: number;
+  sizeDisplay: string;
+  totalQty: number;
+  isMix: boolean;
+}
+
 type ColumnKey =
   | 'wsvPo'
   | 'factoryPo'
@@ -76,6 +83,18 @@ type ColumnKey =
 
 const normPoKey = (wsvPo: string, factoryPo: string) =>
   `${String(wsvPo || '').trim().toUpperCase()}__${String(factoryPo || '').trim().toUpperCase()}`;
+
+function compareSizes(a: string, b: string): number {
+  const ia = STANDARD_SIZES.indexOf(a);
+  const ib = STANDARD_SIZES.indexOf(b);
+  if (ia >= 0 && ib >= 0) return ia - ib;
+  if (ia >= 0) return -1;
+  if (ib >= 0) return 1;
+  const na = Number(a);
+  const nb = Number(b);
+  if (Number.isFinite(na) && Number.isFinite(nb)) return na - nb;
+  return a.localeCompare(b);
+}
 
 export default function PPPackingWorkspace({
   ppWorkspace,
@@ -116,7 +135,6 @@ export default function PPPackingWorkspace({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, []);
 
-  // Sync latest server data when opening or viewing as User
   useEffect(() => {
     if (!onRefreshWorkspace) return;
     Promise.resolve(onRefreshWorkspace()).catch(() => {});
@@ -152,7 +170,6 @@ export default function PPPackingWorkspace({
     }
   };
 
-  // ISOLATED: Only read Master records imported directly inside PP & Packing List workspace
   const masterLookup = useMemo(() => {
     const map = new Map<
       string,
@@ -184,7 +201,6 @@ export default function PPPackingWorkspace({
     return map;
   }, [ppWorkspace.masterRecords]);
 
-  // Normalized lookup for cartonRowsByPo
   const normalizedCartonsMap = useMemo(() => {
     const map = new Map<string, PPCartonRow[]>();
     const rawMap = ppWorkspace.cartonRowsByPo || {};
@@ -198,7 +214,6 @@ export default function PPPackingWorkspace({
     return map;
   }, [ppWorkspace.cartonRowsByPo]);
 
-  // Group PP database rows by PO and compare totals & carton sequence against isolated Master records
   const roleDatabaseRows = useMemo<AggregatedPORow[]>(() => {
     const poMap = new Map<string, AggregatedPORow>();
 
@@ -406,19 +421,62 @@ export default function PPPackingWorkspace({
   }, [normalizedCartonsMap, activeModalKey]);
 
   const activeModalSizeSummary = useMemo(() => {
-    if (!activeModalRow) return [];
-    const entries = Object.entries(activeModalRow.sizeQty || {}).filter(
-      ([, q]) => Number(q) > 0
+    const bySize = new Map<string, number>();
+    for (const c of activeModalCartons) {
+      const sz = String(c.size ?? '').trim();
+      const qty = Number(c.qty || 0);
+      if (sz && qty > 0) {
+        bySize.set(sz, (bySize.get(sz) || 0) + qty);
+      }
+    }
+    if (bySize.size === 0 && activeModalRow?.sizeQty) {
+      for (const [sz, qty] of Object.entries(activeModalRow.sizeQty)) {
+        if (Number(qty) > 0) bySize.set(sz, Number(qty));
+      }
+    }
+    return Array.from(bySize.entries()).sort(([a], [b]) =>
+      compareSizes(a, b)
     );
-    return entries.sort(([a], [b]) => {
-      const ia = STANDARD_SIZES.indexOf(a);
-      const ib = STANDARD_SIZES.indexOf(b);
-      if (ia >= 0 && ib >= 0) return ia - ib;
-      if (ia >= 0) return -1;
-      if (ib >= 0) return 1;
-      return a.localeCompare(b);
-    });
-  }, [activeModalRow]);
+  }, [activeModalCartons, activeModalRow]);
+
+  // Group mixed cartons into 1 row matching Phiếu in_2.xlsx ("10.5(3), 11(3)")
+  const groupedModalCartons = useMemo<GroupedModalCarton[]>(() => {
+    const byCarton = new Map<number, Map<string, number>>();
+
+    for (const c of activeModalCartons) {
+      const cNo = Number(c.cartonNo);
+      const sz = String(c.size ?? '').trim();
+      const qty = Number(c.qty || 0);
+      if (!Number.isFinite(cNo) || cNo <= 0 || qty <= 0) continue;
+
+      let szMap = byCarton.get(cNo);
+      if (!szMap) {
+        szMap = new Map<string, number>();
+        byCarton.set(cNo, szMap);
+      }
+      szMap.set(sz, (szMap.get(sz) || 0) + qty);
+    }
+
+    return Array.from(byCarton.keys())
+      .sort((a, b) => a - b)
+      .map((cNo) => {
+        const entries = Array.from(byCarton.get(cNo)!.entries()).sort(
+          ([a], [b]) => compareSizes(a, b)
+        );
+        const totalQty = entries.reduce((sum, [, q]) => sum + q, 0);
+        const isMix = entries.length > 1;
+        const sizeDisplay = isMix
+          ? entries.map(([sz, q]) => `${sz}(${q})`).join(', ')
+          : entries[0]?.[0] || '';
+
+        return {
+          cartonNo: cNo,
+          sizeDisplay,
+          totalQty,
+          isMix,
+        };
+      });
+  }, [activeModalCartons]);
 
   const handleImportMasterFiles = async (
     e: React.ChangeEvent<HTMLInputElement>
@@ -818,7 +876,6 @@ export default function PPPackingWorkspace({
           {errorMessage && <p className="error mt">{errorMessage}</p>}
         </div>
 
-        {/* Toolbar identical to PO Control */}
         <div className="toolbar">
           <span>
             {vi ? 'Tổng PO' : 'Total POs'}: <b>{roleDatabaseRows.length}</b> ·{' '}
@@ -864,7 +921,6 @@ export default function PPPackingWorkspace({
           </div>
         </div>
 
-        {/* Full PO list table — exact same structure & classes as PO Control (no inner scroll clipping) */}
         <div className="po-scroll full-po-list">
           <Table>
             <colgroup>
@@ -988,49 +1044,45 @@ export default function PPPackingWorkspace({
         </div>
       </section>
 
-      {/* Large Modal Window for Showing Selected PO Packing List */}
+      {/* Modal matching Phiếu in_2.xlsx layout */}
       {isShowModalOpen && activeModalRow && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-[1px]"
           onClick={() => setIsShowModalOpen(false)}
         >
           <div
-            className="flex max-h-[90vh] w-full max-w-6xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl"
+            className="flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-slate-50 px-5 py-3.5">
-              <div className="flex flex-wrap items-center gap-2.5">
-                <h2 className="text-base font-bold text-slate-900">
-                  PACKING LIST — {activeModalRow.wsvPo}
-                </h2>
-                <span className="badge">ON PO: {activeModalRow.factoryPo}</span>
-                {activeModalRow.buyerItem && (
-                  <span className="badge">SKU: {activeModalRow.buyerItem}</span>
-                )}
-                {activeModalRow.colorWay && (
-                  <span className="badge">{activeModalRow.colorWay}</span>
-                )}
-                {activeModalRow.checkStatus === 'CHECK' && (
-                  <span className="badge status-Cancelled">CHECK</span>
-                )}
-              </div>
-
-              <div className="row">
-                <button
-                  type="button"
-                  disabled={isExporting}
-                  onClick={() => handleExportPackingList([activeModalRow])}
-                >
-                  <Download size={14} />
-                  {vi ? 'Xuất PO này' : 'Export This PO'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setIsShowModalOpen(false)}
-                  aria-label="Close modal"
-                >
-                  <X size={16} />
-                </button>
+            {/* Header matching Phiếu in_2.xlsx */}
+            <div className="bg-[#14263D] px-5 py-3 text-center text-white">
+              <div className="flex items-center justify-between">
+                <div className="w-24" />
+                <div>
+                  <h2 className="text-lg font-bold tracking-wide">
+                    PACKING LIST
+                  </h2>
+                  <p className="mt-0.5 text-[11px] font-semibold tracking-wider text-[#7CE0EC]">
+                    CARTON DETAIL • SHIPMENT PACKING RECORD
+                  </p>
+                </div>
+                <div className="row">
+                  <button
+                    type="button"
+                    disabled={isExporting}
+                    onClick={() => handleExportPackingList([activeModalRow])}
+                  >
+                    <Download size={14} />
+                    {vi ? 'Xuất PO này' : 'Export'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setIsShowModalOpen(false)}
+                    aria-label="Close modal"
+                  >
+                    <X size={16} />
+                  </button>
+                </div>
               </div>
             </div>
 
@@ -1054,33 +1106,64 @@ export default function PPPackingWorkspace({
               </div>
             )}
 
-            <div className="border-b border-slate-200 bg-white px-5 py-3 space-y-2">
+            {/* Metadata & Summary block matching Phiếu in_2.xlsx */}
+            <div className="border-b border-slate-200 bg-white px-5 py-3 space-y-2.5 text-xs">
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                <div className="rounded bg-slate-100 px-2.5 py-1.5">
+                  <div className="text-[10px] font-bold text-slate-500">
+                    CUSTOMER PO
+                  </div>
+                  <div className="font-bold text-slate-900">
+                    {activeModalRow.factoryPo || '—'}
+                  </div>
+                </div>
+                <div className="rounded bg-slate-100 px-2.5 py-1.5">
+                  <div className="text-[10px] font-bold text-slate-500">
+                    FACTORY PO
+                  </div>
+                  <div className="font-bold text-slate-900">
+                    {activeModalRow.wsvPo || '—'}
+                  </div>
+                </div>
+                <div className="rounded bg-slate-100 px-2.5 py-1.5">
+                  <div className="text-[10px] font-bold text-slate-500">
+                    COLOR
+                  </div>
+                  <div className="font-bold text-slate-900">
+                    {activeModalRow.colorWay || '—'}
+                  </div>
+                </div>
+                <div className="rounded bg-slate-100 px-2.5 py-1.5">
+                  <div className="text-[10px] font-bold text-slate-500">
+                    BUYER ITEM
+                  </div>
+                  <div className="font-bold text-slate-900">
+                    {activeModalRow.buyerItem || '—'}
+                  </div>
+                </div>
+              </div>
+
               <div className="row spread wrap">
-                <span>
-                  Source File: <b>{activeModalRow.sourceFile || '—'}</b>
-                </span>
-                <div className="row">
-                  <span>
-                    CTNS:{' '}
-                    <b>
-                      {activeModalRow.totalCtns > 0
-                        ? activeModalRow.totalCtns.toLocaleString()
-                        : '—'}
-                    </b>
+                <div className="row wrap">
+                  <span className="rounded bg-[#DCEEF1] px-2.5 py-1 font-bold text-[#143A4B]">
+                    TOTAL SIZE: {activeModalSizeSummary.length}
                   </span>
-                  <span>
-                    PAIRS:{' '}
-                    <b>
-                      {activeModalRow.totalPairs > 0
-                        ? activeModalRow.totalPairs.toLocaleString()
-                        : '—'}
-                    </b>
+                  <span className="rounded bg-[#EAF3F7] px-2.5 py-1 font-bold text-[#183153]">
+                    TOTAL CARTONS: {groupedModalCartons.length.toLocaleString()}
                   </span>
-                  <span>
-                    EMPTY:{' '}
-                    <b>{Number(activeModalRow.emptyCount || 0).toLocaleString()}</b>
+                  <span className="rounded bg-[#EAF3F7] px-2.5 py-1 font-bold text-[#183153]">
+                    TOTAL PAIRS:{' '}
+                    {groupedModalCartons
+                      .reduce((s, r) => s + r.totalQty, 0)
+                      .toLocaleString()}
+                  </span>
+                  <span className="rounded bg-slate-100 px-2.5 py-1 font-semibold text-slate-700">
+                    EMPTY: {Number(activeModalRow.emptyCount || 0).toLocaleString()}
                   </span>
                 </div>
+                <span className="text-slate-500">
+                  Source: <b>{activeModalRow.sourceFile || '—'}</b>
+                </span>
               </div>
 
               {activeModalSizeSummary.length > 0 && (
@@ -1095,36 +1178,44 @@ export default function PPPackingWorkspace({
               )}
             </div>
 
+            {/* CARTON BREAKDOWN Table matching Phiếu in_2.xlsx */}
             <div className="flex-1 overflow-auto p-5">
-              <div className="overflow-x-auto rounded-xl border border-slate-300">
+              <div className="overflow-hidden rounded-xl border border-[#14263D]">
+                <div className="bg-[#14263D] py-2 text-center text-xs font-bold tracking-wider text-white">
+                  CARTON BREAKDOWN
+                </div>
                 <table className="w-full border-collapse text-xs">
                   <thead className="sticky top-0 z-10">
-                    <tr className="bg-slate-800 text-white">
-                      <th className="border border-slate-600 px-3 py-2 text-center">
+                    <tr className="bg-[#087E8B] text-white">
+                      <th className="border-r border-slate-300/30 px-3 py-2.5 text-center">
                         CARTON NO.
                       </th>
-                      <th className="border border-slate-600 px-3 py-2 text-center">
+                      <th className="border-r border-slate-300/30 px-3 py-2.5 text-center">
                         SIZE
                       </th>
-                      <th className="border border-slate-600 px-3 py-2 text-center">
-                        QTY (PRS)
-                      </th>
+                      <th className="px-3 py-2.5 text-center">QTY (PRS)</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {activeModalCartons.map((c: PPCartonRow, idx: number) => (
+                    {groupedModalCartons.map((row, idx) => (
                       <tr
-                        key={`${c.cartonNo}-${c.size}-${idx}`}
-                        className={idx % 2 === 1 ? 'bg-slate-100' : 'bg-white'}
+                        key={row.cartonNo}
+                        className={
+                          idx % 2 === 1 ? 'bg-[#F2F4F7]' : 'bg-white'
+                        }
                       >
-                        <td className="border border-slate-300 px-3 py-1.5 text-center font-medium">
-                          {c.cartonNo}
+                        <td className="border-t border-r border-slate-300 px-3 py-2 text-center font-medium text-[#24364B]">
+                          {row.cartonNo}
                         </td>
-                        <td className="border border-slate-300 px-3 py-1.5 text-center">
-                          {c.size}
+                        <td
+                          className={`border-t border-r border-slate-300 px-3 py-2 text-center text-[#24364B] ${
+                            row.isMix ? 'font-semibold' : ''
+                          }`}
+                        >
+                          {row.sizeDisplay}
                         </td>
-                        <td className="border border-slate-300 px-3 py-1.5 text-center font-semibold">
-                          {c.qty}
+                        <td className="border-t border-slate-300 px-3 py-2 text-center font-medium text-[#24364B]">
+                          {row.totalQty.toLocaleString()}
                         </td>
                       </tr>
                     ))}
