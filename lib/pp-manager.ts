@@ -681,7 +681,7 @@ export async function generatePhieuInWorkbook(
       { width: 13.0 },
     ];
 
-    // 1. Title A1:H2 (viền ngoài khung trên nét medium đậm)
+    // 1. Title A1:H2
     ws.mergeCells('A1:H2');
     const titleCell = ws.getCell('A1');
     titleCell.value = 'PACKING LIST';
@@ -1072,4 +1072,3 @@ export async function generatePhieuInWorkbook(
 
   return await wb.xlsx.writeBuffer();
 }
-```[cite: 17]
