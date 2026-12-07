@@ -39,9 +39,12 @@ function normalizeHeader(val: unknown): string {
 function parseNumeric(val: unknown): number {
   if (typeof val === 'number' && Number.isFinite(val)) return val;
   if (val === null || val === undefined) return 0;
-  const str = String(val).replace(/,/g, '').trim();
-  if (!str) return 0;
-  const num = Number(str);
+  const cleaned = String(val)
+    .replace(/,/g, '')
+    .replace(/[^\d.-]/g, '')
+    .trim();
+  if (!cleaned || cleaned === '-' || cleaned === '.') return 0;
+  const num = Number(cleaned);
   return Number.isFinite(num) ? num : 0;
 }
 
@@ -51,8 +54,7 @@ function normalizeSizeLabel(val: unknown): string {
     return Number.isInteger(val) ? String(val) : String(Number(val.toFixed(2)));
   }
   const raw = normalizeText(val)
-    .replace(/^size\s*[:\-]?\s*/i, '')
-    .replace(/^sz\s*[:\-]?\s*/i, '')
+    .replace(/^(size|sz|no\.?)\s*[:\-]?\s*/i, '')
     .trim();
   if (!raw) return '';
   const num = Number(raw);
@@ -98,7 +100,7 @@ function worksheetToMatrix(ws: ExcelJS.Worksheet): SheetMatrix {
   const matrix: SheetMatrix = [];
   ws.eachRow({ includeEmpty: true }, (row, rowNumber) => {
     const rowArr: (string | number | boolean | null)[] = [];
-    const maxCol = Math.max(row.cellCount, 30);
+    const maxCol = Math.max(row.cellCount, 40);
     for (let c = 1; c <= maxCol; c++) {
       rowArr.push(unwrapCellValue(row.getCell(c).value));
     }
@@ -110,9 +112,81 @@ function worksheetToMatrix(ws: ExcelJS.Worksheet): SheetMatrix {
   return matrix;
 }
 
+function extractPoFromFileName(fileName: string): {
+  wsvPo: string;
+  factoryPo: string;
+} {
+  const wsvMatch = fileName.match(/(WSV[A-Z0-9_-]+)/i);
+  const poMatch = fileName.match(/(PO[A-Z0-9_-]+)/i);
+  return {
+    wsvPo: wsvMatch ? wsvMatch[1].toUpperCase() : '',
+    factoryPo: poMatch ? poMatch[1].toUpperCase() : '',
+  };
+}
+
+function extractPoFromSheetMetadata(matrix: SheetMatrix): {
+  wsvPo: string;
+  factoryPo: string;
+  buyerItem: string;
+  colorWay: string;
+} {
+  let wsvPo = '';
+  let factoryPo = '';
+  let buyerItem = '';
+  let colorWay = '';
+
+  const limit = Math.min(matrix.length, 25);
+  for (let r = 0; r < limit; r++) {
+    const row = matrix[r] || [];
+    for (let c = 0; c < row.length; c++) {
+      const cellStr = normalizeText(row[c]);
+      if (!cellStr) continue;
+      const h = normalizeHeader(cellStr);
+      const nextVal = normalizeText(row[c + 1]);
+
+      if (!wsvPo && (h === 'wsvpo' || h.includes('wsvpo') || h === 'factorypo')) {
+        if (nextVal && normalizeHeader(nextVal) !== 'wsvpo') wsvPo = nextVal;
+      }
+      if (
+        !factoryPo &&
+        (h === 'onpo' ||
+          h === 'customerpo' ||
+          h === 'buyerpo' ||
+          h === 'pono' ||
+          h.includes('onpo'))
+      ) {
+        if (nextVal && normalizeHeader(nextVal) !== 'onpo') factoryPo = nextVal;
+      }
+      if (
+        !buyerItem &&
+        (h === 'buyeritem' || h === 'item' || h === 'style' || h === 'sku')
+      ) {
+        if (nextVal) buyerItem = nextVal;
+      }
+      if (
+        !colorWay &&
+        (h === 'colorway' || h === 'color' || h === 'colour')
+      ) {
+        if (nextVal) colorWay = nextVal;
+      }
+
+      if (!wsvPo) {
+        const mWsv = cellStr.match(/\b(WSV[A-Z0-9_-]{4,})\b/i);
+        if (mWsv) wsvPo = mWsv[1].toUpperCase();
+      }
+      if (!factoryPo) {
+        const mPo = cellStr.match(/\b(PO[0-9]{5,}[A-Z0-9_-]*)\b/i);
+        if (mPo) factoryPo = mPo[1].toUpperCase();
+      }
+    }
+  }
+
+  return { wsvPo, factoryPo, buyerItem, colorWay };
+}
+
 function detectHeaderRow(
   matrix: SheetMatrix,
-  maxScanRows = 45
+  maxScanRows = 50
 ): HeaderDetection | null {
   let bestScore = 0;
   let best: HeaderDetection | null = null;
@@ -120,6 +194,7 @@ function detectHeaderRow(
   const limit = Math.min(matrix.length, maxScanRows);
   for (let r = 0; r < limit; r++) {
     const row = matrix[r] || [];
+    const nextRow = matrix[r + 1] || [];
     let colWsvPo = -1;
     let colFactoryPo = -1;
     let colBuyerItem = -1;
@@ -128,7 +203,9 @@ function detectHeaderRow(
     let colPairs = -1;
 
     for (let c = 0; c < row.length; c++) {
-      const h = normalizeHeader(row[c]);
+      const h =
+        normalizeHeader(row[c]) ||
+        (row[c] ? '' : normalizeHeader(nextRow[c]));
       if (!h) continue;
 
       if (
@@ -186,21 +263,25 @@ function detectHeaderRow(
           h === 'totalcartons' ||
           h === 'box' ||
           h === 'boxes' ||
-          h.includes('totalctn') ||
+          h.includes('ctn') ||
           h.includes('carton'))
       ) {
         colCtns = c;
       } else if (
         colPairs < 0 &&
         (h === 'pairs' ||
+          h === 'pair' ||
           h === 'prs' ||
+          h === 'pr' ||
           h === 'qty' ||
           h === 'quantity' ||
           h === 'totalpairs' ||
           h === 'totalprs' ||
           h === 'totalqty' ||
-          h.includes('totalpair') ||
-          h.includes('totalprs'))
+          h === 'orderqty' ||
+          h.includes('pair') ||
+          h.includes('prs') ||
+          h.includes('qty'))
       ) {
         colPairs = c;
       }
@@ -212,7 +293,7 @@ function detectHeaderRow(
     if (colBuyerItem >= 0) score += 1;
     if (colColorWay >= 0) score += 1;
     if (colCtns >= 0) score += 2;
-    if (colPairs >= 0) score += 2;
+    if (colPairs >= 0) score += 3;
 
     if (score > bestScore && (colWsvPo >= 0 || colFactoryPo >= 0)) {
       bestScore = score;
@@ -228,7 +309,7 @@ function detectHeaderRow(
     }
   }
 
-  return bestScore >= 4 ? best : null;
+  return bestScore >= 3 ? best : null;
 }
 
 function isSummaryOrEmptyRow(textValues: string[]): boolean {
@@ -260,7 +341,7 @@ export async function parseMasterPlanBuffer(
   for (const ws of wb.worksheets) {
     if (ws.state === 'hidden' || ws.state === 'veryHidden') continue;
     const matrix = worksheetToMatrix(ws);
-    const header = detectHeaderRow(matrix, 45);
+    const header = detectHeaderRow(matrix, 50);
     if (!header) continue;
 
     for (let r = header.headerRowIdx + 1; r < matrix.length; r++) {
@@ -367,7 +448,7 @@ function parseCartonDetailSheet(
   let colQty = -1;
   let sizeColumns = new Map<number, string>();
 
-  const scanLimit = Math.min(matrix.length, 40);
+  const scanLimit = Math.min(matrix.length, 50);
   for (let r = 0; r < scanLimit; r++) {
     const row = matrix[r] || [];
     let cWsv = -1;
@@ -394,12 +475,15 @@ function parseCartonDetailSheet(
         cFrom < 0 &&
         (h === 'ctnno' ||
           h === 'cartonno' ||
+          h === 'ctn' ||
+          h === 'carton' ||
           h === 'from' ||
           h === 'start' ||
           h === 'ctnfrom' ||
           h === 'cartonfrom' ||
           h === 'no' ||
-          h === 'ctn')
+          h.includes('ctnno') ||
+          h.includes('cartonno'))
       ) {
         cFrom = c;
       } else if (
@@ -407,27 +491,37 @@ function parseCartonDetailSheet(
         (h === 'to' || h === 'end' || h === 'ctnto' || h === 'cartonto')
       ) {
         cTo = c;
-      } else if (cSize < 0 && (h === 'size' || h === 'sz')) {
+      } else if (
+        cSize < 0 &&
+        (h === 'size' || h === 'sz' || h.includes('size'))
+      ) {
         cSize = c;
       } else if (
         cQty < 0 &&
         (h === 'qty' ||
           h === 'pairs' ||
+          h === 'pair' ||
           h === 'prs' ||
           h === 'total' ||
           h === 'totalpairs' ||
-          h === 'qtyctn')
+          h === 'qtyctn' ||
+          h.includes('qty') ||
+          h.includes('pair') ||
+          h.includes('prs'))
       ) {
         cQty = c;
       }
     }
 
     const detectedSizes = detectSizeColumns(row);
-    if (cFrom >= 0 && (detectedSizes.size >= 2 || (cSize >= 0 && cQty >= 0))) {
+    if (
+      (cFrom >= 0 && (detectedSizes.size >= 1 || cSize >= 0 || cQty >= 0)) ||
+      (detectedSizes.size >= 2 && (cFrom >= 0 || cQty >= 0))
+    ) {
       headerIdx = r;
       colWsvPo = cWsv;
       colFactoryPo = cFac;
-      colCartonFrom = cFrom;
+      colCartonFrom = cFrom >= 0 ? cFrom : 0;
       colCartonTo = cTo;
       colSingleSize = cSize;
       colQty = cQty;
@@ -440,18 +534,16 @@ function parseCartonDetailSheet(
 
   let lastWsvPo = defaultWsvPo;
   let lastFactoryPo = defaultFactoryPo;
+  let sequentialCtn = 0;
 
   for (let r = headerIdx + 1; r < matrix.length; r++) {
     const row = matrix[r] || [];
-    const rowWsv =
-      colWsvPo >= 0 ? normalizeText(row[colWsvPo]) : '';
-    const rowFac =
-      colFactoryPo >= 0 ? normalizeText(row[colFactoryPo]) : '';
+    const rowWsv = colWsvPo >= 0 ? normalizeText(row[colWsvPo]) : '';
+    const rowFac = colFactoryPo >= 0 ? normalizeText(row[colFactoryPo]) : '';
     if (rowWsv) lastWsvPo = rowWsv;
     if (rowFac) lastFactoryPo = rowFac;
 
     const rawFrom = normalizeText(row[colCartonFrom]);
-    if (!rawFrom) continue;
     if (/^(total|grand|sub|tổng)/i.test(rawFrom)) continue;
 
     let startCtn = 0;
@@ -460,16 +552,12 @@ function parseCartonDetailSheet(
     if (rangeMatch) {
       startCtn = Number(rangeMatch[1]);
       endCtn = Number(rangeMatch[2]);
-    } else {
+    } else if (parseNumeric(rawFrom) > 0) {
       startCtn = Math.round(parseNumeric(rawFrom));
       endCtn =
         colCartonTo >= 0 && parseNumeric(row[colCartonTo]) > 0
           ? Math.round(parseNumeric(row[colCartonTo]))
           : startCtn;
-    }
-
-    if (startCtn <= 0 || endCtn < startCtn || endCtn - startCtn > 5000) {
-      continue;
     }
 
     const wsvPo = lastWsvPo || defaultWsvPo;
@@ -480,8 +568,7 @@ function parseCartonDetailSheet(
     if (!result.has(poKey)) result.set(poKey, []);
     const targetList = result.get(poKey)!;
 
-    if (sizeColumns.size >= 2) {
-      // Bảng ngang (14 cột Size hoặc nhiều cột Size trên cùng 1 dòng)
+    if (sizeColumns.size >= 1) {
       const activeSizes: { size: string; qtyPerCtn: number }[] = [];
       for (const [colIdx, szLabel] of sizeColumns.entries()) {
         const val = Math.round(parseNumeric(row[colIdx]));
@@ -490,6 +577,14 @@ function parseCartonDetailSheet(
         }
       }
       if (!activeSizes.length) continue;
+
+      if (startCtn <= 0) {
+        sequentialCtn += 1;
+        startCtn = sequentialCtn;
+        endCtn = sequentialCtn;
+      } else if (endCtn < startCtn || endCtn - startCtn > 5000) {
+        continue;
+      }
 
       const isMix = activeSizes.length > 1;
       for (let cNo = startCtn; cNo <= endCtn; cNo++) {
@@ -505,10 +600,17 @@ function parseCartonDetailSheet(
         }
       }
     } else if (colSingleSize >= 0 && colQty >= 0) {
-      // Bảng dọc (mỗi dòng 1 thùng / 1 size)
       const szLabel = normalizeSizeLabel(row[colSingleSize]);
       const qtyVal = Math.round(parseNumeric(row[colQty]));
       if (!szLabel || qtyVal <= 0) continue;
+
+      if (startCtn <= 0) {
+        sequentialCtn += 1;
+        startCtn = sequentialCtn;
+        endCtn = sequentialCtn;
+      } else if (endCtn < startCtn || endCtn - startCtn > 5000) {
+        continue;
+      }
 
       const ctnSpan = endCtn - startCtn + 1;
       const qtyPerCtn =
@@ -527,7 +629,6 @@ function parseCartonDetailSheet(
     }
   }
 
-  // Đánh dấu lại cờ isMix nếu 1 cartonNo có nhiều size khác nhau
   for (const rows of result.values()) {
     const sizesPerCarton = new Map<number, Set<string>>();
     for (const item of rows) {
@@ -577,7 +678,6 @@ function synthesizeCartonsFromSizeQty(
     return rows;
   }
 
-  // Phân bổ đều số thùng theo tỷ lệ số đôi từng size
   const avgPairsPerCtn = totalPairs / totalCtns;
   if (avgPairsPerCtn >= 1) {
     let currentCtn = 1;
@@ -633,6 +733,8 @@ export async function parseSinglePPBuffer(
   await wb.xlsx.load(buffer);
 
   const nowIso = new Date().toISOString();
+  const filePo = extractPoFromFileName(fileName);
+
   const poAggMap = new Map<
     string,
     {
@@ -649,11 +751,21 @@ export async function parseSinglePPBuffer(
   let generalCartonMap = new Map<string, PPCartonRow[]>();
   const sheetCartonMap = new Map<string, PPCartonRow[]>();
 
-  // Quét trước các sheet tổng hợp PO để lấy thông tin PO mặc định
+  let metaWsv = filePo.wsvPo;
+  let metaFactory = filePo.factoryPo;
+  let metaItem = '';
+  let metaColor = '';
+
   for (const ws of wb.worksheets) {
     if (ws.state === 'hidden' || ws.state === 'veryHidden') continue;
     const matrix = worksheetToMatrix(ws);
-    const header = detectHeaderRow(matrix, 45);
+    const sheetMeta = extractPoFromSheetMetadata(matrix);
+    if (!metaWsv && sheetMeta.wsvPo) metaWsv = sheetMeta.wsvPo;
+    if (!metaFactory && sheetMeta.factoryPo) metaFactory = sheetMeta.factoryPo;
+    if (!metaItem && sheetMeta.buyerItem) metaItem = sheetMeta.buyerItem;
+    if (!metaColor && sheetMeta.colorWay) metaColor = sheetMeta.colorWay;
+
+    const header = detectHeaderRow(matrix, 50);
     if (!header) continue;
 
     const headerRow = matrix[header.headerRowIdx] || [];
@@ -662,19 +774,20 @@ export async function parseSinglePPBuffer(
     for (let r = header.headerRowIdx + 1; r < matrix.length; r++) {
       const row = matrix[r] || [];
       const wsvPo =
-        header.colWsvPo >= 0 ? normalizeText(row[header.colWsvPo]) : '';
+        (header.colWsvPo >= 0 ? normalizeText(row[header.colWsvPo]) : '') ||
+        metaWsv;
       const factoryPo =
-        header.colFactoryPo >= 0
+        (header.colFactoryPo >= 0
           ? normalizeText(row[header.colFactoryPo])
-          : '';
+          : '') || metaFactory;
       const buyerItem =
-        header.colBuyerItem >= 0
+        (header.colBuyerItem >= 0
           ? normalizeText(row[header.colBuyerItem])
-          : '';
+          : '') || metaItem;
       const colorWay =
-        header.colColorWay >= 0
+        (header.colColorWay >= 0
           ? normalizeText(row[header.colColorWay])
-          : '';
+          : '') || metaColor;
 
       if (isSummaryOrEmptyRow([wsvPo, factoryPo, buyerItem, colorWay])) {
         continue;
@@ -730,10 +843,9 @@ export async function parseSinglePPBuffer(
   }
 
   const firstPoEntry = Array.from(poAggMap.values())[0];
-  const fallbackWsv = firstPoEntry?.wsvPo || '';
-  const fallbackFactory = firstPoEntry?.factoryPo || '';
+  const fallbackWsv = firstPoEntry?.wsvPo || metaWsv || '';
+  const fallbackFactory = firstPoEntry?.factoryPo || metaFactory || '';
 
-  // Quét chi tiết carton từ sheet General hoặc các sheet khác
   for (const ws of wb.worksheets) {
     if (ws.state === 'hidden' || ws.state === 'veryHidden') continue;
     const matrix = worksheetToMatrix(ws);
@@ -755,9 +867,11 @@ export async function parseSinglePPBuffer(
     }
   }
 
-  // Nếu file chỉ có sheet General mà chưa detect được header PO ở bước 1
-  if (poAggMap.size === 0 && generalCartonMap.size > 0) {
-    for (const [key, cartons] of generalCartonMap.entries()) {
+  const activeCartonSource =
+    generalCartonMap.size > 0 ? generalCartonMap : sheetCartonMap;
+
+  if (poAggMap.size === 0 && activeCartonSource.size > 0) {
+    for (const [key, cartons] of activeCartonSource.entries()) {
       if (!cartons.length) continue;
       const sample = cartons[0];
       const uniqueCtns = new Set(cartons.map((c) => c.cartonNo)).size;
@@ -767,10 +881,10 @@ export async function parseSinglePPBuffer(
         sizeQty[c.size] = (sizeQty[c.size] || 0) + c.qty;
       }
       poAggMap.set(key, {
-        wsvPo: sample.wsvPo,
-        factoryPo: sample.factoryPo,
-        buyerItem: '',
-        colorWay: '',
+        wsvPo: sample.wsvPo || fallbackWsv,
+        factoryPo: sample.factoryPo || fallbackFactory,
+        buyerItem: metaItem,
+        colorWay: metaColor,
         totalCtns: uniqueCtns,
         totalPairs: sumPairs,
         sizeQty,
@@ -795,14 +909,13 @@ export async function parseSinglePPBuffer(
       sheetCartonMap.get(key) ||
       [];
 
-    // Trường hợp file 1 PO duy nhất và sheet General không ghi lặp cột PO trên từng dòng
     if (
       cartons.length === 0 &&
       poAggMap.size === 1 &&
-      generalCartonMap.size === 1
+      activeCartonSource.size === 1
     ) {
-      const onlyGeneralRows = Array.from(generalCartonMap.values())[0] || [];
-      cartons = onlyGeneralRows.map((c) => ({
+      const onlyRows = Array.from(activeCartonSource.values())[0] || [];
+      cartons = onlyRows.map((c) => ({
         ...c,
         wsvPo: info.wsvPo,
         factoryPo: info.factoryPo,
@@ -818,7 +931,6 @@ export async function parseSinglePPBuffer(
       );
     }
 
-    // Kiểm tra thứ tự số thùng liên tục 1..N và tính thống kê
     const cartonNumbers = Array.from(
       new Set(cartons.map((c) => c.cartonNo))
     ).sort((a, b) => a - b);
@@ -960,7 +1072,7 @@ export async function generatePhieuInWorkbook(
 
     const ws = wb.addWorksheet(sheetName, {
       pageSetup: {
-        paperSize: 9, // A4
+        paperSize: 9,
         orientation: 'portrait',
         fitToPage: true,
         fitToWidth: 1,
@@ -975,7 +1087,6 @@ export async function generatePhieuInWorkbook(
       { width: 22 },
     ];
 
-    // Title Banner
     ws.mergeCells('A1:D1');
     const titleCell = ws.getCell('A1');
     titleCell.value = 'PACKING LIST';
@@ -1010,7 +1121,6 @@ export async function generatePhieuInWorkbook(
     };
     ws.getRow(2).height = 18;
 
-    // PO Metadata Block
     const metaRows: [string, string, string, string][] = [
       [
         'CUSTOMER PO:',
@@ -1056,7 +1166,6 @@ export async function generatePhieuInWorkbook(
       });
     });
 
-    // Gom nhóm carton
     const byCarton = new Map<number, Map<string, number>>();
     const sizeTotals = new Map<string, number>();
 
@@ -1104,7 +1213,6 @@ export async function generatePhieuInWorkbook(
       cell.alignment = { horizontal: 'center', vertical: 'middle' };
     }
 
-    // Table Header
     ws.mergeCells('A9:C9');
     const secHeader = ws.getCell('A9');
     secHeader.value = 'CARTON BREAKDOWN';
@@ -1147,7 +1255,6 @@ export async function generatePhieuInWorkbook(
       };
     }
 
-    // Carton Rows
     sortedCartonNos.forEach((cNo, idx) => {
       const entries = Array.from(byCarton.get(cNo)!.entries()).sort(([a], [b]) =>
         compareSizes(a, b)
