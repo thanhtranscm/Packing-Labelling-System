@@ -75,13 +75,13 @@ interface GroupedModalCarton {
 
 interface PpImportSummaryItem {
   id: string;
+  sourceFile: string;
   wsvPo: string;
   factoryPo: string;
-  poCount: number;
   totalCtns: number;
   totalPairs: number;
   linkedPoCount: number;
-  sourceFile: string;
+  linkedStatus: string;
 }
 
 type ColumnKey =
@@ -107,13 +107,32 @@ type PpColumnKey =
   | 'sourceFile'
   | 'wsvPo'
   | 'factoryPo'
-  | 'poCount'
   | 'totalCtns'
   | 'totalPairs'
   | 'linkedStatus';
 
-const normPoKey = (wsvPo: string, factoryPo: string) =>
-  `${String(wsvPo || '').trim().toUpperCase()}__${String(factoryPo || '').trim().toUpperCase()}`;
+function normalizePoText(val: unknown): string {
+  return String(val ?? '')
+    .replace(/[\r\n\t]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toUpperCase();
+}
+
+function cleanWsvPo(raw: unknown): string {
+  const s = normalizePoText(raw);
+  const m = s.match(/^(WSV\d+)/i);
+  return m ? m[1].toUpperCase() : s;
+}
+
+function cleanOnPo(raw: unknown): string {
+  const s = normalizePoText(raw);
+  const m = s.match(/^(PO\d+)/i);
+  return m ? m[1].toUpperCase() : s;
+}
+
+const normPoKey = (wsvPo: unknown, factoryPo: unknown) =>
+  `${cleanWsvPo(wsvPo)}__${cleanOnPo(factoryPo)}`;
 
 function compareSizes(a: string, b: string): number {
   const ia = STANDARD_SIZES.indexOf(a);
@@ -243,10 +262,12 @@ export default function PPPackingWorkspace({
     const list: (MasterPORecord & { key: string })[] = [];
     const seen = new Set<string>();
     for (const m of ppWorkspace.masterRecords || []) {
-      const key = normPoKey(m.wsvPo, m.factoryPo);
+      const w = cleanWsvPo(m.wsvPo);
+      const f = cleanOnPo(m.factoryPo);
+      const key = normPoKey(w, f);
       if (key === '__' || seen.has(key)) continue;
       seen.add(key);
-      list.push({ ...m, key });
+      list.push({ ...m, wsvPo: w, factoryPo: f, key });
     }
     return list;
   }, [ppWorkspace.masterRecords]);
@@ -255,9 +276,11 @@ export default function PPPackingWorkspace({
   const activeMasterList = useMemo(() => {
     const map = new Map<string, MasterPORecord & { key: string }>();
     for (const m of ppWorkspace.activeMasterRecords || []) {
-      const key = normPoKey(m.wsvPo, m.factoryPo);
+      const w = cleanWsvPo(m.wsvPo);
+      const f = cleanOnPo(m.factoryPo);
+      const key = normPoKey(w, f);
       if (key === '__') continue;
-      map.set(key, { ...m, key });
+      map.set(key, { ...m, wsvPo: w, factoryPo: f, key });
     }
     return Array.from(map.values());
   }, [ppWorkspace.activeMasterRecords]);
@@ -266,11 +289,13 @@ export default function PPPackingWorkspace({
   const ppDataByPoKey = useMemo(() => {
     const map = new Map<string, PPDatabaseRow>();
     for (const d of ppWorkspace.databaseRows || []) {
-      const key = normPoKey(d.wsvPo, d.factoryPo);
+      const w = cleanWsvPo(d.wsvPo);
+      const f = cleanOnPo(d.factoryPo);
+      const key = normPoKey(w, f);
       if (key === '__') continue;
       const existing = map.get(key);
       if (!existing) {
-        map.set(key, { ...d });
+        map.set(key, { ...d, wsvPo: w, factoryPo: f, sizeQty: { ...(d.sizeQty || {}) } });
       } else {
         existing.totalCtns += Number(d.totalCtns || 0);
         existing.totalPairs += Number(d.totalPairs || 0);
@@ -538,7 +563,9 @@ export default function PPPackingWorkspace({
     >();
 
     for (const d of ppWorkspace.databaseRows || []) {
-      const fileKey = d.sourceFile || `${d.wsvPo}__${d.factoryPo}`;
+      const cleanW = cleanWsvPo(d.wsvPo);
+      const cleanF = cleanOnPo(d.factoryPo);
+      const fileKey = d.sourceFile || `${cleanW}__${cleanF}`;
       let group = byFile.get(fileKey);
       if (!group) {
         group = {
@@ -553,9 +580,9 @@ export default function PPPackingWorkspace({
         byFile.set(fileKey, group);
       }
 
-      if (d.wsvPo) group.wsvPos.add(d.wsvPo);
-      if (d.factoryPo) group.factoryPos.add(d.factoryPo);
-      const poK = normPoKey(d.wsvPo, d.factoryPo);
+      if (cleanW) group.wsvPos.add(cleanW);
+      if (cleanF) group.factoryPos.add(cleanF);
+      const poK = normPoKey(cleanW, cleanF);
       if (poK !== '__') group.poKeys.add(poK);
       group.totalCtns += Number(d.totalCtns || 0);
       group.totalPairs += Number(d.totalPairs || 0);
@@ -565,31 +592,25 @@ export default function PPPackingWorkspace({
       const linkedCount = Array.from(g.poKeys).filter((k) =>
         activePoKeySet.has(k)
       ).length;
-      const totalPo = Math.max(1, g.poKeys.size);
       const linkedStatus =
-        linkedCount === 0
+        linkedCount > 0
           ? vi
-            ? 'Chưa link PO Tab 1'
-            : 'Not linked to Tab 1'
-          : linkedCount === totalPo
-          ? vi
-            ? `Đã link (${linkedCount}/${totalPo} PO)`
-            : `Linked (${linkedCount}/${totalPo} PO)`
+            ? 'Đã link'
+            : 'Linked'
           : vi
-          ? `Link một phần (${linkedCount}/${totalPo} PO)`
-          : `Partial (${linkedCount}/${totalPo} PO)`;
+          ? 'Chưa link'
+          : 'Not linked';
 
       return {
         id: g.id,
         sourceFile: g.sourceFile,
         wsvPo: Array.from(g.wsvPos).join(', ') || '—',
         factoryPo: Array.from(g.factoryPos).join(', ') || '—',
-        poCount: g.poKeys.size,
         totalCtns: g.totalCtns,
         totalPairs: g.totalPairs,
         linkedPoCount: linkedCount,
         linkedStatus,
-      } as PpImportSummaryItem & { linkedStatus: string };
+      };
     });
   }, [ppWorkspace.databaseRows, activePoKeySet, vi]);
 
@@ -597,17 +618,16 @@ export default function PPPackingWorkspace({
     ['sourceFile', 'PP FILE'],
     ['wsvPo', 'WSV PO'],
     ['factoryPo', 'ON PO'],
-    ['poCount', vi ? 'SỐ PO' : 'PO COUNT'],
     ['totalCtns', 'CTNS'],
     ['totalPairs', 'PAIRS'],
-    ['linkedStatus', vi ? 'LINK VỚI TAB 1' : 'TAB 1 LINK'],
+    ['linkedStatus', vi ? 'TRẠNG THÁI LINK' : 'LINK STATUS'],
   ];
 
   const ppCellDisplayValue = (
-    row: PpImportSummaryItem & { linkedStatus: string },
+    row: PpImportSummaryItem,
     key: PpColumnKey
   ): string => {
-    if (key === 'poCount' || key === 'totalCtns' || key === 'totalPairs') {
+    if (key === 'totalCtns' || key === 'totalPairs') {
       const num = Number(row[key] ?? 0);
       return num > 0 ? String(num) : '—';
     }
@@ -618,16 +638,9 @@ export default function PPPackingWorkspace({
     return Object.fromEntries(
       ppColumns.map(([key]) => {
         const distinct = Array.from(
-          new Set(
-            ppSummaryRows.map((row) =>
-              ppCellDisplayValue(
-                row as PpImportSummaryItem & { linkedStatus: string },
-                key
-              )
-            )
-          )
+          new Set(ppSummaryRows.map((row) => ppCellDisplayValue(row, key)))
         ).sort((a, b) =>
-          key === 'poCount' || key === 'totalCtns' || key === 'totalPairs'
+          key === 'totalCtns' || key === 'totalPairs'
             ? a === '—'
               ? -1
               : b === '—'
@@ -643,13 +656,12 @@ export default function PPPackingWorkspace({
   const filteredPpRows = useMemo(() => {
     const q = ppSearchQuery.trim().toLowerCase();
     return ppSummaryRows.filter((d) => {
-      const item = d as PpImportSummaryItem & { linkedStatus: string };
       if (q) {
         const matchSearch = [
-          item.sourceFile,
-          item.wsvPo,
-          item.factoryPo,
-          item.linkedStatus,
+          d.sourceFile,
+          d.wsvPo,
+          d.factoryPo,
+          d.linkedStatus,
         ]
           .join(' ')
           .toLowerCase()
@@ -660,7 +672,7 @@ export default function PPPackingWorkspace({
       return ppColumns.every(([k]) => {
         const sel = ppFilter[k];
         if (!sel || sel.length === 0) return true;
-        return sel.includes(ppCellDisplayValue(item, k));
+        return sel.includes(ppCellDisplayValue(d, k));
       });
     });
   }, [ppSummaryRows, ppSearchQuery, ppFilter]);
@@ -795,7 +807,13 @@ export default function PPPackingWorkspace({
           file.name,
           vi ? 'vi' : 'en'
         );
-        importedMasterRecords.push(...records);
+        for (const rec of records) {
+          importedMasterRecords.push({
+            ...rec,
+            wsvPo: cleanWsvPo(rec.wsvPo),
+            factoryPo: cleanOnPo(rec.factoryPo),
+          });
+        }
       }
 
       if (!importedMasterRecords.length) {
@@ -842,9 +860,11 @@ export default function PPPackingWorkspace({
       const remainingStaging: MasterPORecord[] = [];
 
       for (const m of ppWorkspace.masterRecords || []) {
-        const key = normPoKey(m.wsvPo, m.factoryPo);
+        const w = cleanWsvPo(m.wsvPo);
+        const f = cleanOnPo(m.factoryPo);
+        const key = normPoKey(w, f);
         if (moveSet.has(key)) {
-          recordsToMove.push(m);
+          recordsToMove.push({ ...m, wsvPo: w, factoryPo: f });
         } else {
           remainingStaging.push(m);
         }
@@ -852,7 +872,9 @@ export default function PPPackingWorkspace({
 
       const activeMap = new Map<string, MasterPORecord>();
       for (const existing of ppWorkspace.activeMasterRecords || []) {
-        activeMap.set(normPoKey(existing.wsvPo, existing.factoryPo), existing);
+        const w = cleanWsvPo(existing.wsvPo);
+        const f = cleanOnPo(existing.factoryPo);
+        activeMap.set(normPoKey(w, f), { ...existing, wsvPo: w, factoryPo: f });
       }
       for (const moved of recordsToMove) {
         activeMap.set(normPoKey(moved.wsvPo, moved.factoryPo), moved);
@@ -977,12 +999,31 @@ export default function PPPackingWorkspace({
           file.name,
           vi ? 'vi' : 'en'
         );
-        batchDbRows.push(...parsed.databaseRows);
+        for (const dbRow of parsed.databaseRows) {
+          const cleanW = cleanWsvPo(dbRow.wsvPo);
+          const cleanF = cleanOnPo(dbRow.factoryPo);
+          const cleanKey = normPoKey(cleanW, cleanF);
+          batchDbRows.push({
+            ...dbRow,
+            wsvPo: cleanW,
+            factoryPo: cleanF,
+            id: `${cleanKey}__${file.name}`,
+          });
+        }
         for (const [poKey, cartons] of Object.entries(parsed.cartonRowsByPo)) {
-          if (!batchCartonsByPo[poKey]) {
-            batchCartonsByPo[poKey] = [...cartons];
+          const [rawW = '', rawF = ''] = poKey.split('__');
+          const cleanW = cleanWsvPo(rawW);
+          const cleanF = cleanOnPo(rawF);
+          const cleanKey = normPoKey(cleanW, cleanF);
+          const normalizedCartons = (cartons || []).map((c) => ({
+            ...c,
+            wsvPo: cleanW,
+            factoryPo: cleanF,
+          }));
+          if (!batchCartonsByPo[cleanKey]) {
+            batchCartonsByPo[cleanKey] = normalizedCartons;
           } else {
-            batchCartonsByPo[poKey].push(...cartons);
+            batchCartonsByPo[cleanKey].push(...normalizedCartons);
           }
         }
       }
@@ -995,8 +1036,8 @@ export default function PPPackingWorkspace({
       await onSavePPWorkspace(merged);
       setStatusMessage(
         vi
-          ? `Đã nhập ${files.length} file PP. Hệ thống tự động link với các PO tương ứng ở Packing List.`
-          : `Imported ${files.length} PP file(s) and linked to matching POs in Packing List.`
+          ? `Đã nhập ${files.length} file PP và liên kết với các PO ở Packing List.`
+          : `Imported ${files.length} PP file(s) and linked to POs in Packing List.`
       );
     } catch (err) {
       setErrorMessage(
@@ -1024,9 +1065,11 @@ export default function PPPackingWorkspace({
       const remainingDbRows: PPDatabaseRow[] = [];
 
       for (const d of ppWorkspace.databaseRows || []) {
-        const fKey = d.sourceFile || `${d.wsvPo}__${d.factoryPo}`;
+        const cleanW = cleanWsvPo(d.wsvPo);
+        const cleanF = cleanOnPo(d.factoryPo);
+        const fKey = d.sourceFile || `${cleanW}__${cleanF}`;
         if (removeFileSet.has(fKey)) {
-          removedPoKeys.add(normPoKey(d.wsvPo, d.factoryPo));
+          removedPoKeys.add(normPoKey(cleanW, cleanF));
         } else {
           remainingDbRows.push(d);
         }
@@ -1858,7 +1901,7 @@ export default function PPPackingWorkspace({
       <div className="po-scroll full-po-list">
         <Table>
           <colgroup>
-            {[3, 24, 15, 15, 8, 8, 9, 18].map((width, i) => (
+            {[3, 28, 16, 16, 9, 9, 19].map((width, i) => (
               <col key={i} style={{ width: width + '%' }} />
             ))}
           </colgroup>
@@ -1869,8 +1912,7 @@ export default function PPPackingWorkspace({
                 <div className="po-filter-space" aria-hidden="true" />
               </TableHead>
               {ppColumns.map(([key, label]) => {
-                const isNumCol =
-                  key === 'poCount' || key === 'totalCtns' || key === 'totalPairs';
+                const isNumCol = key === 'totalCtns' || key === 'totalPairs';
                 return (
                   <TableHead key={key}>
                     <div
@@ -1920,10 +1962,7 @@ export default function PPPackingWorkspace({
                 </TableCell>
               </TableRow>
             )}
-            {filteredPpRows.map((rawItem) => {
-              const d = rawItem as PpImportSummaryItem & {
-                linkedStatus: string;
-              };
+            {filteredPpRows.map((d) => {
               const isChecked = ppSelectedSet.has(d.id);
 
               return (
@@ -1964,9 +2003,6 @@ export default function PPPackingWorkspace({
                   </TableCell>
                   <TableCell>{d.wsvPo}</TableCell>
                   <TableCell>{d.factoryPo}</TableCell>
-                  <TableCell>
-                    <CenteredLeftAlignedNumber value={d.poCount} minCh={3} />
-                  </TableCell>
                   <TableCell>
                     <CenteredLeftAlignedNumber value={d.totalCtns} minCh={4} />
                   </TableCell>
