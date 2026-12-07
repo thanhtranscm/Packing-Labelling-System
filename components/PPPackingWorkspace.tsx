@@ -427,14 +427,29 @@ export default function PPPackingWorkspace({
     [validSelectedKeys]
   );
 
+  const selectedRows = useMemo(
+    () => mainPackingRows.filter((d) => selectedKeySet.has(d.key)),
+    [mainPackingRows, selectedKeySet]
+  );
+
   const selectedRowsWithPp = useMemo(
     () =>
-      mainPackingRows.filter(
+      selectedRows.filter(
         (d) =>
-          selectedKeySet.has(d.key) &&
-          (normalizedCartonsMap.get(d.key) || []).length > 0
+          d.hasPp &&
+          (normalizedCartonsMap.get(d.key) || []).some(
+            (c) => Number(c.qty || 0) > 0
+          )
       ),
-    [mainPackingRows, selectedKeySet, normalizedCartonsMap]
+    [selectedRows, normalizedCartonsMap]
+  );
+
+  // Chỉ bật sáng Show & Export khi có ít nhất 1 PO được chọn VÀ tất cả PO được chọn đều có PP
+  const allSelectedHavePp = useMemo(
+    () =>
+      validSelectedKeys.length > 0 &&
+      selectedRowsWithPp.length === validSelectedKeys.length,
+    [validSelectedKeys.length, selectedRowsWithPp.length]
   );
 
   const masterColumns: [MasterColumnKey, string][] = [
@@ -668,9 +683,22 @@ export default function PPPackingWorkspace({
   };
 
   const handleOpenShowModal = (overrideKeys?: string[]) => {
+    if (!overrideKeys && !allSelectedHavePp) {
+      return;
+    }
+
     const keysToOpen =
       overrideKeys && overrideKeys.length > 0
-        ? overrideKeys
+        ? overrideKeys.filter((k) =>
+            mainPackingRows.some(
+              (r) =>
+                r.key === k &&
+                r.hasPp &&
+                (normalizedCartonsMap.get(r.key) || []).some(
+                  (c) => Number(c.qty || 0) > 0
+                )
+            )
+          )
         : selectedRowsWithPp.map((r) => r.key);
 
     if (!keysToOpen.length) {
@@ -1103,18 +1131,27 @@ export default function PPPackingWorkspace({
   };
 
   const handleExportPackingList = async (overrideRows?: MainPORow[]) => {
+    if (!overrideRows && !allSelectedHavePp) {
+      return;
+    }
+
     const candidateRows =
       overrideRows && overrideRows.length > 0
         ? overrideRows
-        : validSelectedKeys.length > 0
-        ? mainPackingRows.filter((d) => selectedKeySet.has(d.key))
-        : [];
+        : selectedRows;
 
     const targetRows = candidateRows.filter(
-      (d) => (normalizedCartonsMap.get(d.key) || []).length > 0
+      (d) =>
+        d.hasPp &&
+        (normalizedCartonsMap.get(d.key) || []).some(
+          (c) => Number(c.qty || 0) > 0
+        )
     );
 
-    if (!targetRows.length) {
+    if (
+      !targetRows.length ||
+      (!overrideRows && targetRows.length !== candidateRows.length)
+    ) {
       setErrorMessage(
         vi
           ? 'Vui lòng tích chọn ít nhất một PO đã được link PP để xuất Packing List.'
@@ -1192,23 +1229,23 @@ export default function PPPackingWorkspace({
           <button
             type="button"
             className="primary shrink-0 whitespace-nowrap"
-            disabled={selectedRowsWithPp.length === 0}
+            disabled={!allSelectedHavePp}
             onClick={() => handleOpenShowModal()}
           >
             <Eye size={16} />
             <span>Show</span>
-            <ButtonCountSlot count={selectedRowsWithPp.length} />
+            <ButtonCountSlot count={validSelectedKeys.length} />
           </button>
 
           <button
             type="button"
             className="export-usage shrink-0 whitespace-nowrap"
-            disabled={isExporting || selectedRowsWithPp.length === 0}
+            disabled={isExporting || !allSelectedHavePp}
             onClick={() => handleExportPackingList()}
           >
             <Download size={16} />
             <span>{vi ? 'Xuất Packing List' : 'Export Packing List'}</span>
-            <ButtonCountSlot count={selectedRowsWithPp.length} />
+            <ButtonCountSlot count={validSelectedKeys.length} />
           </button>
 
           <div className="row grow" style={{ minWidth: '220px' }}>
@@ -1344,7 +1381,10 @@ export default function PPPackingWorkspace({
             {filteredRows.map((d) => {
               const isChecked = selectedKeySet.has(d.key);
               const hasCartons =
-                (normalizedCartonsMap.get(d.key) || []).length > 0;
+                d.hasPp &&
+                (normalizedCartonsMap.get(d.key) || []).some(
+                  (c) => Number(c.qty || 0) > 0
+                );
 
               return (
                 <TableRow
