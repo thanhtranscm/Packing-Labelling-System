@@ -80,10 +80,13 @@ const handleSavePPWorkspace=async(nextState:PPWorkspaceState)=>{
  setPpWorkspace(nextState);
  try{setStored('pls-pp-'+company,JSON.stringify(nextState));}catch{}
  if(ws&&loadedCompany===company){
-  const ok=await save({...ws,ppWorkspace:nextState},'Updated PP & Packing List');
-  if(ok){
-   setWs((current:any)=>current?{...current,ppWorkspace:nextState}:current);
-  }
+  const res=await patchWorkspace(
+   'pp-workspace',
+   {ppWorkspace:nextState},
+   'Updated PP & Packing List',
+   (cur:any,j:any)=>cur?{...cur,ppWorkspace:j.ppWorkspace}:cur
+  );
+  if(!res)throw Error(language==='VI'?'Không thể đồng bộ dữ liệu lên server.':'Failed to sync data to server.');
  }
 };
 const ppMasterRows=useMemo(()=>{if(!ws?.months)return [];const list:Record<string,unknown>[]=[];for(const m of ws.months){const orders=(m.latest&&m.latest.length?m.latest:m.orders)||[];for(const o of orders){if(o.previousOnly)continue;list.push({c8:o.factoryPo||'',c9:o.onPo||'',c10:o.sku||'',c11:o.color||'',c12:o.country||'',c14:o.mos||'',c15:o.model||'',c22:Number(o.total??0),c23:Number(o.cartons??o.totalCartons??0)});}}return list;},[ws?.months]);

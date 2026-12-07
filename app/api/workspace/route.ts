@@ -189,7 +189,7 @@ export async function PATCH(req:Request){
  try{
  const user=await identity();if(user.role==='user')throw Error('Access denied');
  const input:any=await req.json(),{company,revision,monthId,operation}=input;
- const workspaceOps=['quantity-basis','po-month-notices','items','reuse','image-coverage','create-month','delete-month','default-settings-month','exgo-calendar','reuse-rules','information','balance-rule','rename-workspace'];
+ const workspaceOps=['quantity-basis','po-month-notices','items','reuse','image-coverage','create-month','delete-month','default-settings-month','exgo-calendar','reuse-rules','information','balance-rule','rename-workspace','pp-workspace'];
  const monthOps=['visibility','import','month-update'];
  if(!['WSV','CTC'].includes(company)||!Number.isSafeInteger(revision)||revision<0||(!workspaceOps.includes(operation)&&typeof monthId!=='string')||![...workspaceOps,...monthOps].includes(operation))throw Error('Invalid workspace update');
  const database=db(),storage=bucket(),record:any=await database.prepare('SELECT data FROM workspaces WHERE company = ? AND revision = ?').bind(company,revision).first();
@@ -445,6 +445,24 @@ export async function PATCH(req:Request){
   const nextItems=data.items;
   if(!changes.length)return timedJson({revision,items:nextItems},t0);
   return commitSlim('Image reuse updated',{changes},{items:nextItems});
+ }
+
+ if(operation==='pp-workspace'){
+  const nextPp=input.ppWorkspace;
+  if(!nextPp||typeof nextPp!=='object')throw Error('Invalid PP workspace data');
+  const prevPp=data.ppWorkspace||{};
+  const beforeSummary={
+   masterPOs:Array.isArray(prevPp.masterRecords)?prevPp.masterRecords.length:0,
+   ppRows:Array.isArray(prevPp.databaseRows)?prevPp.databaseRows.length:0,
+   cartonPOs:prevPp.cartonRowsByPo&&typeof prevPp.cartonRowsByPo==='object'?Object.keys(prevPp.cartonRowsByPo).length:0
+  };
+  const afterSummary={
+   masterPOs:Array.isArray(nextPp.masterRecords)?nextPp.masterRecords.length:0,
+   ppRows:Array.isArray(nextPp.databaseRows)?nextPp.databaseRows.length:0,
+   cartonPOs:nextPp.cartonRowsByPo&&typeof nextPp.cartonRowsByPo==='object'?Object.keys(nextPp.cartonRowsByPo).length:0
+  };
+  data.ppWorkspace=nextPp;
+  return commitSlim(input.action||'Updated PP & Packing List',{changes:[{path:'ppWorkspace',before:beforeSummary,after:afterSummary}]},{ppWorkspace:data.ppWorkspace});
  }
 
  const index=data.months.findIndex((m:any)=>m.id===monthId);if(index<0)throw Error('Month unavailable');
