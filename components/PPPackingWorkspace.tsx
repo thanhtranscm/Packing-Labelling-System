@@ -3,11 +3,9 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
-  CloudUpload,
   Download,
   Eye,
   FileSpreadsheet,
-  RefreshCw,
   Search,
   Trash2,
   Upload,
@@ -120,15 +118,11 @@ function normalizePoText(val: unknown): string {
 }
 
 function cleanWsvPo(raw: unknown): string {
-  const s = normalizePoText(raw);
-  const m = s.match(/^(WSV\d+)/i);
-  return m ? m[1].toUpperCase() : s;
+  return normalizePoText(raw);
 }
 
 function cleanOnPo(raw: unknown): string {
-  const s = normalizePoText(raw);
-  const m = s.match(/^(PO\d+)/i);
-  return m ? m[1].toUpperCase() : s;
+  return normalizePoText(raw);
 }
 
 const normPoKey = (wsvPo: unknown, factoryPo: unknown) =>
@@ -172,7 +166,6 @@ export default function PPPackingWorkspace({
   onRefreshWorkspace,
   isAdmin = false,
   language = 'EN',
-  hasUnsyncedLocalData = false,
 }: PPPackingWorkspaceProps) {
   const masterInputRef = useRef<HTMLInputElement | null>(null);
   const ppInputRef = useRef<HTMLInputElement | null>(null);
@@ -180,8 +173,6 @@ export default function PPPackingWorkspace({
   const [activeTab, setActiveTab] = useState<'main' | 'master' | 'pp'>('main');
   const [isImporting, setIsImporting] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
-  const [isRefreshing, setIsRefreshing] = useState(false);
-  const [statusMessage, setStatusMessage] = useState('');
   const [errorMessage, setErrorMessage] = useState('');
 
   // --- Tab 1: Packing List ---
@@ -235,28 +226,6 @@ export default function PPPackingWorkspace({
     return () => window.clearInterval(timer);
   }, [onRefreshWorkspace, isAdmin]);
 
-  const handleManualRefresh = async () => {
-    if (!onRefreshWorkspace) return;
-    setIsRefreshing(true);
-    setErrorMessage('');
-    try {
-      await onRefreshWorkspace();
-      setStatusMessage(
-        vi ? 'Đã đồng bộ dữ liệu mới nhất.' : 'Workspace synced.'
-      );
-    } catch (err) {
-      setErrorMessage(
-        err instanceof Error
-          ? err.message
-          : vi
-          ? 'Không thể tải lại dữ liệu.'
-          : 'Failed to refresh workspace.'
-      );
-    } finally {
-      setIsRefreshing(false);
-    }
-  };
-
   // Danh sách Master PO đang chờ ở Tab 2
   const stagingMasterRecords = useMemo(() => {
     const list: (MasterPORecord & { key: string })[] = [];
@@ -295,7 +264,12 @@ export default function PPPackingWorkspace({
       if (key === '__') continue;
       const existing = map.get(key);
       if (!existing) {
-        map.set(key, { ...d, wsvPo: w, factoryPo: f, sizeQty: { ...(d.sizeQty || {}) } });
+        map.set(key, {
+          ...d,
+          wsvPo: w,
+          factoryPo: f,
+          sizeQty: { ...(d.sizeQty || {}) },
+        });
       } else {
         existing.totalCtns += Number(d.totalCtns || 0);
         existing.totalPairs += Number(d.totalPairs || 0);
@@ -796,7 +770,6 @@ export default function PPPackingWorkspace({
 
     setIsImporting(true);
     setErrorMessage('');
-    setStatusMessage('');
 
     try {
       const importedMasterRecords: MasterPORecord[] = [];
@@ -829,11 +802,6 @@ export default function PPPackingWorkspace({
       });
 
       await onSavePPWorkspace(merged);
-      setStatusMessage(
-        vi
-          ? `Đã nhập ${importedMasterRecords.length} PO vào Master File.`
-          : `Imported ${importedMasterRecords.length} PO(s) into Master File.`
-      );
     } catch (err) {
       setErrorMessage(
         err instanceof Error
@@ -852,7 +820,6 @@ export default function PPPackingWorkspace({
 
     setIsImporting(true);
     setErrorMessage('');
-    setStatusMessage('');
 
     try {
       const moveSet = new Set(validMasterSelectedKeys);
@@ -887,13 +854,7 @@ export default function PPPackingWorkspace({
         updatedAt: new Date().toISOString(),
       });
 
-      const movedCount = recordsToMove.length;
       setMasterSelectedKeys([]);
-      setStatusMessage(
-        vi
-          ? `Đã chuyển ${movedCount} PO sang Packing List.`
-          : `Moved ${movedCount} PO(s) to Packing List.`
-      );
     } catch (err) {
       setErrorMessage(
         err instanceof Error
@@ -912,7 +873,6 @@ export default function PPPackingWorkspace({
 
     setIsImporting(true);
     setErrorMessage('');
-    setStatusMessage('');
 
     try {
       const removeSet = new Set(validMasterSelectedKeys);
@@ -926,13 +886,7 @@ export default function PPPackingWorkspace({
         updatedAt: new Date().toISOString(),
       });
 
-      const deletedCount = validMasterSelectedKeys.length;
       setMasterSelectedKeys([]);
-      setStatusMessage(
-        vi
-          ? `Đã xóa ${deletedCount} PO khỏi Master File.`
-          : `Deleted ${deletedCount} PO(s) from Master File.`
-      );
     } catch (err) {
       setErrorMessage(
         err instanceof Error
@@ -950,7 +904,6 @@ export default function PPPackingWorkspace({
     if (!isAdmin) return;
     setIsImporting(true);
     setErrorMessage('');
-    setStatusMessage('');
     setMasterSelectedKeys([]);
     try {
       await onSavePPWorkspace({
@@ -958,11 +911,6 @@ export default function PPPackingWorkspace({
         masterRecords: [],
         updatedAt: new Date().toISOString(),
       });
-      setStatusMessage(
-        vi
-          ? 'Đã xóa toàn bộ PO trong Master File.'
-          : 'Cleared all Master File POs.'
-      );
     } catch (err) {
       setErrorMessage(
         err instanceof Error
@@ -986,7 +934,6 @@ export default function PPPackingWorkspace({
 
     setIsImporting(true);
     setErrorMessage('');
-    setStatusMessage('');
 
     try {
       const batchDbRows: PPDatabaseRow[] = [];
@@ -1034,11 +981,6 @@ export default function PPPackingWorkspace({
       });
 
       await onSavePPWorkspace(merged);
-      setStatusMessage(
-        vi
-          ? `Đã nhập ${files.length} file PP và liên kết với các PO ở Packing List.`
-          : `Imported ${files.length} PP file(s) and linked to POs in Packing List.`
-      );
     } catch (err) {
       setErrorMessage(
         err instanceof Error
@@ -1057,7 +999,6 @@ export default function PPPackingWorkspace({
 
     setIsImporting(true);
     setErrorMessage('');
-    setStatusMessage('');
 
     try {
       const removeFileSet = new Set(validPpSelectedIds);
@@ -1097,13 +1038,7 @@ export default function PPPackingWorkspace({
         updatedAt: new Date().toISOString(),
       });
 
-      const count = validPpSelectedIds.length;
       setPpSelectedIds([]);
-      setStatusMessage(
-        vi
-          ? `Đã xóa ${count} file PP đã chọn.`
-          : `Deleted ${count} selected PP file(s).`
-      );
     } catch (err) {
       setErrorMessage(
         err instanceof Error
@@ -1125,7 +1060,6 @@ export default function PPPackingWorkspace({
 
     setIsImporting(true);
     setErrorMessage('');
-    setStatusMessage('');
 
     try {
       const removeSet = new Set(validSelectedKeys);
@@ -1139,13 +1073,7 @@ export default function PPPackingWorkspace({
         updatedAt: new Date().toISOString(),
       });
 
-      const deletedCount = validSelectedKeys.length;
       setSelectedKeys([]);
-      setStatusMessage(
-        vi
-          ? `Đã xóa ${deletedCount} PO khỏi Packing List.`
-          : `Deleted ${deletedCount} PO(s) from Packing List.`
-      );
     } catch (err) {
       setErrorMessage(
         err instanceof Error
@@ -1163,7 +1091,6 @@ export default function PPPackingWorkspace({
     if (!isAdmin) return;
     setIsImporting(true);
     setErrorMessage('');
-    setStatusMessage('');
     setSelectedKeys([]);
     try {
       await onSavePPWorkspace({
@@ -1174,11 +1101,6 @@ export default function PPPackingWorkspace({
         cartonRowsByPo: ppWorkspace.cartonRowsByPo || {},
         updatedAt: new Date().toISOString(),
       });
-      setStatusMessage(
-        vi
-          ? 'Đã xóa toàn bộ PO trong Packing List.'
-          : 'Cleared all POs in Packing List.'
-      );
     } catch (err) {
       setErrorMessage(
         err instanceof Error
@@ -1282,35 +1204,7 @@ export default function PPPackingWorkspace({
                 <Trash2 size={16} />
                 {vi ? 'Xóa toàn bộ' : 'Clear All'}
               </button>
-
-              {hasUnsyncedLocalData && (
-                <button
-                  type="button"
-                  className="orange"
-                  disabled={isImporting}
-                  onClick={() => onSavePPWorkspace(ppWorkspace)}
-                >
-                  <CloudUpload size={16} />
-                  {vi
-                    ? `Sync lên Server (${(ppWorkspace.databaseRows || []).length} PP)`
-                    : `Sync to Server (${(ppWorkspace.databaseRows || []).length} PP)`}
-                </button>
-              )}
             </>
-          )}
-
-          {onRefreshWorkspace && (
-            <button
-              type="button"
-              disabled={isRefreshing}
-              onClick={handleManualRefresh}
-            >
-              <RefreshCw
-                size={16}
-                className={isRefreshing ? 'animate-spin' : ''}
-              />
-              {vi ? 'Đồng bộ' : 'Sync'}
-            </button>
           )}
 
           <button
@@ -1355,11 +1249,6 @@ export default function PPPackingWorkspace({
           </div>
         </div>
 
-        {statusMessage && (
-          <p className="mt" style={{ color: '#15803d', fontWeight: 600 }}>
-            {statusMessage}
-          </p>
-        )}
         {errorMessage && <p className="error mt">{errorMessage}</p>}
       </div>
 
@@ -1616,11 +1505,6 @@ export default function PPPackingWorkspace({
           </div>
         </div>
 
-        {statusMessage && (
-          <p className="mt" style={{ color: '#15803d', fontWeight: 600 }}>
-            {statusMessage}
-          </p>
-        )}
         {errorMessage && <p className="error mt">{errorMessage}</p>}
       </div>
 
@@ -1846,11 +1730,6 @@ export default function PPPackingWorkspace({
           </div>
         </div>
 
-        {statusMessage && (
-          <p className="mt" style={{ color: '#15803d', fontWeight: 600 }}>
-            {statusMessage}
-          </p>
-        )}
         {errorMessage && <p className="error mt">{errorMessage}</p>}
       </div>
 
@@ -2034,7 +1913,6 @@ export default function PPPackingWorkspace({
           value={activeTab}
           onValueChange={(v) => {
             setErrorMessage('');
-            setStatusMessage('');
             setActiveTab(v as 'main' | 'master' | 'pp');
           }}
         >

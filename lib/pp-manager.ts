@@ -19,9 +19,6 @@ interface HeaderDetection {
   colPairs: number;
 }
 
-const normPoKey = (wsvPo: string, factoryPo: string) =>
-  `${String(wsvPo || '').trim().toUpperCase()}__${String(factoryPo || '').trim().toUpperCase()}`;
-
 function normalizeText(val: unknown): string {
   if (val === null || val === undefined) return '';
   return String(val)
@@ -29,6 +26,17 @@ function normalizeText(val: unknown): string {
     .replace(/\s+/g, ' ')
     .trim();
 }
+
+export function cleanWsvPo(raw: unknown): string {
+  return normalizeText(raw).toUpperCase();
+}
+
+export function cleanOnPo(raw: unknown): string {
+  return normalizeText(raw).toUpperCase();
+}
+
+export const normPoKey = (wsvPo: unknown, factoryPo: unknown) =>
+  `${cleanWsvPo(wsvPo)}__${cleanOnPo(factoryPo)}`;
 
 function normalizeHeader(val: unknown): string {
   return normalizeText(val)
@@ -128,8 +136,8 @@ function extractPoFromFileName(fileName: string): {
   factoryPo: string;
   ctnsFromName: number;
 } {
-  const wsvMatch = fileName.match(/(WSV\d+)/i);
-  const poMatch = fileName.match(/(PO\d+)/i);
+  const wsvMatch = fileName.match(/(WSV[A-Z0-9]+)/i);
+  const poMatch = fileName.match(/(PO[A-Z0-9]+)/i);
   const ctnMatch = fileName.match(/(\d+)\s*ctns?/i);
   return {
     wsvPo: wsvMatch ? wsvMatch[1].toUpperCase() : '',
@@ -276,9 +284,6 @@ function isInvalidPoRow(wsvPo: string, factoryPo: string): boolean {
   return false;
 }
 
-/**
- * Đọc file Master Plan Excel (.xlsx)
- */
 export async function parseMasterPlanBuffer(
   buffer: ArrayBuffer,
   fileName: string,
@@ -287,7 +292,8 @@ export async function parseMasterPlanBuffer(
   const wb = new ExcelJS.Workbook();
   await wb.xlsx.load(buffer);
 
-  const recordMap = new Map<string, MasterPORecord>();
+  const results: MasterPORecord[] = [];
+  const seenKeys = new Set<string>();
 
   for (const ws of wb.worksheets) {
     if (ws.state === 'hidden' || ws.state === 'veryHidden') continue;
@@ -300,11 +306,9 @@ export async function parseMasterPlanBuffer(
     for (let r = header.headerRowIdx + 1; r < matrix.length; r++) {
       const row = matrix[r] || [];
       const wsvPo =
-        header.colWsvPo >= 0 ? normalizeText(row[header.colWsvPo]) : '';
+        header.colWsvPo >= 0 ? cleanWsvPo(row[header.colWsvPo]) : '';
       const factoryPo =
-        header.colFactoryPo >= 0
-          ? normalizeText(row[header.colFactoryPo])
-          : '';
+        header.colFactoryPo >= 0 ? cleanOnPo(row[header.colFactoryPo]) : '';
       if (isInvalidPoRow(wsvPo, factoryPo)) continue;
 
       const buyerItem =
@@ -323,27 +327,21 @@ export async function parseMasterPlanBuffer(
           : 0;
 
       const key = normPoKey(wsvPo, factoryPo);
-      const existing = recordMap.get(key);
-      if (existing) {
-        existing.totalCtns += totalCtns;
-        existing.totalPairs += totalPairs;
-        if (!existing.buyerItem && buyerItem) existing.buyerItem = buyerItem;
-        if (!existing.colorWay && colorWay) existing.colorWay = colorWay;
-      } else {
-        recordMap.set(key, {
-          wsvPo,
-          factoryPo,
-          buyerItem,
-          colorWay,
-          totalCtns,
-          totalPairs,
-          sourceFile: fileName,
-        });
-      }
+      if (seenKeys.has(key)) continue;
+      seenKeys.add(key);
+
+      results.push({
+        wsvPo,
+        factoryPo,
+        buyerItem,
+        colorWay,
+        totalCtns,
+        totalPairs,
+        sourceFile: fileName,
+      });
     }
   }
 
-  const results = Array.from(recordMap.values());
   if (!results.length) {
     throw new Error(
       lang === 'vi'
@@ -354,10 +352,6 @@ export async function parseMasterPlanBuffer(
   return results;
 }
 
-/**
- * Parse chi tiết thùng từ sheet General (hỗ trợ dải thùng First carton # / Last carton #,
- * Shoes size, Quantity (pair), và các dòng thùng mix size kế thừa số thùng).
- */
 function parseGeneralCartonSheet(
   matrix: SheetMatrix,
   wsvPo: string,
@@ -484,9 +478,6 @@ function parseGeneralCartonSheet(
   return rowsOut;
 }
 
-/**
- * Đọc một file PP Excel (.xlsx) và trả về dữ liệu Database + Carton chi tiết theo từng PO
- */
 export async function parseSinglePPBuffer(
   buffer: ArrayBuffer,
   fileName: string,
@@ -578,9 +569,6 @@ export async function parseSinglePPBuffer(
   };
 }
 
-/**
- * Hợp nhất dữ liệu mới import vào state hiện tại của PPWorkspace
- */
 export function mergePPWorkspace(
   current: PPWorkspaceState,
   incoming: Partial<PPWorkspaceState>
@@ -630,7 +618,7 @@ export function mergePPWorkspace(
 }
 
 /**
- * Xuất workbook Excel Packing List theo định dạng Phiếu in_2.xlsx
+ * Xuất workbook Excel Packing List theo chuẩn Phiếu in.xlsx
  */
 export async function generatePhieuInWorkbook(
   items: {
@@ -648,13 +636,16 @@ export async function generatePhieuInWorkbook(
   const usedSheetNames = new Set<string>();
 
   for (const item of items) {
-    const rawName = `${item.wsvPo || 'PO'}_${item.factoryPo || ''}`
-      .replace(/[\\/*?:[\]]/g, '_')
-      .slice(0, 28);
-    let sheetName = rawName || 'PackingList';
+    const baseName =
+      items.length === 1
+        ? 'PACKING LIST'
+        : `${item.wsvPo || 'PO'}_${item.factoryPo || ''}`
+            .replace(/[\\/*?:[\]]/g, '_')
+            .slice(0, 28) || 'PACKING LIST';
+    let sheetName = baseName;
     let suffix = 2;
     while (usedSheetNames.has(sheetName)) {
-      sheetName = `${rawName.slice(0, 25)}_${suffix++}`;
+      sheetName = `${baseName.slice(0, 25)}_${suffix++}`;
     }
     usedSheetNames.add(sheetName);
 
@@ -669,91 +660,101 @@ export async function generatePhieuInWorkbook(
     });
 
     ws.columns = [
-      { width: 16 },
-      { width: 34 },
-      { width: 18 },
-      { width: 22 },
+      { width: 15.5 },
+      { width: 21 },
+      { width: 11 },
+      { width: 3.5 },
+      { width: 15 },
+      { width: 15 },
+      { width: 13 },
+      { width: 13 },
     ];
 
-    ws.mergeCells('A1:D1');
+    // Title A1:H2
+    ws.mergeCells('A1:H2');
     const titleCell = ws.getCell('A1');
     titleCell.value = 'PACKING LIST';
     titleCell.font = {
-      name: 'Arial',
-      size: 16,
+      name: 'Aptos',
+      size: 20,
       bold: true,
       color: { argb: 'FFFFFFFF' },
     };
     titleCell.alignment = { horizontal: 'center', vertical: 'middle' };
-    titleCell.fill = {
-      type: 'pattern',
-      pattern: 'solid',
-      fgColor: { argb: 'FF14263D' },
-    };
-    ws.getRow(1).height = 28;
-
-    ws.mergeCells('A2:D2');
-    const subCell = ws.getCell('A2');
-    subCell.value = 'CARTON DETAIL • SHIPMENT PACKING RECORD';
-    subCell.font = {
-      name: 'Arial',
-      size: 9,
-      bold: true,
-      color: { argb: 'FF7CE0EC' },
-    };
-    subCell.alignment = { horizontal: 'center', vertical: 'middle' };
-    subCell.fill = {
-      type: 'pattern',
-      pattern: 'solid',
-      fgColor: { argb: 'FF14263D' },
-    };
-    ws.getRow(2).height = 18;
-
-    const metaRows: [string, string, string, string][] = [
-      [
-        'CUSTOMER PO:',
-        item.factoryPo || '—',
-        'FACTORY PO:',
-        item.wsvPo || '—',
-      ],
-      [
-        'COLOR:',
-        item.colorWay || '—',
-        'BUYER ITEM:',
-        item.buyerItem || '—',
-      ],
-    ];
-
-    metaRows.forEach((mr, idx) => {
-      const rIdx = 4 + idx;
-      const row = ws.getRow(rIdx);
-      row.height = 20;
-      row.values = mr;
-      [1, 3].forEach((c) => {
-        const cell = row.getCell(c);
-        cell.font = {
-          name: 'Arial',
-          size: 10,
-          bold: true,
-          color: { argb: 'FF475569' },
-        };
-        cell.fill = {
+    for (let r = 1; r <= 2; r++) {
+      for (let c = 1; c <= 8; c++) {
+        ws.getCell(r, c).fill = {
           type: 'pattern',
           pattern: 'solid',
-          fgColor: { argb: 'FFF1F5F9' },
+          fgColor: { argb: 'FF14263D' },
         };
-      });
-      [2, 4].forEach((c) => {
-        const cell = row.getCell(c);
-        cell.font = {
-          name: 'Arial',
-          size: 10,
-          bold: true,
-          color: { argb: 'FF0F172A' },
-        };
-      });
+      }
+    }
+    ws.getRow(1).height = 18;
+    ws.getRow(2).height = 18;
+
+    // Subtitle A3:H3
+    ws.mergeCells('A3:H3');
+    const subCell = ws.getCell('A3');
+    subCell.value = 'CARTON DETAIL  •  SHIPMENT PACKING RECORD';
+    subCell.font = {
+      name: 'Aptos',
+      size: 12,
+      bold: true,
+      color: { argb: 'FFFFFFFF' },
+    };
+    subCell.alignment = { horizontal: 'center', vertical: 'middle' };
+    for (let c = 1; c <= 8; c++) {
+      ws.getCell(3, c).fill = {
+        type: 'pattern',
+        pattern: 'solid',
+        fgColor: { argb: 'FF087E8B' },
+      };
+    }
+    ws.getRow(3).height = 28;
+
+    // Row 5: CUSTOMER PO | FACTORY PO
+    ws.mergeCells('B5:C5');
+    const r5 = ws.getRow(5);
+    r5.height = 20;
+    r5.getCell(1).value = 'CUSTOMER PO';
+    r5.getCell(2).value = item.factoryPo || '—';
+    r5.getCell(5).value = 'FACTORY PO';
+    r5.getCell(6).value = item.wsvPo || '—';
+    [1, 5].forEach((c) => {
+      const cell = r5.getCell(c);
+      cell.font = { name: 'Aptos', size: 11, bold: true, color: { argb: 'FF334155' } };
+      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF1F5F9' } };
+      cell.alignment = { horizontal: 'left', vertical: 'middle' };
+    });
+    [2, 3, 6].forEach((c) => {
+      const cell = r5.getCell(c);
+      cell.font = { name: 'Aptos', size: 12, bold: true, color: { argb: 'FF0F172A' } };
+      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF8FAFC' } };
+      cell.alignment = { horizontal: 'left', vertical: 'middle' };
     });
 
+    // Row 7: COLOR | BUYER ITEM
+    const r7 = ws.getRow(7);
+    r7.height = 20;
+    r7.getCell(1).value = 'COLOR';
+    r7.getCell(2).value = item.colorWay || '—';
+    r7.getCell(5).value = 'BUYER ITEM';
+    r7.getCell(6).value = item.buyerItem || '—';
+    [1, 5].forEach((c) => {
+      const cell = r7.getCell(c);
+      cell.font = { name: 'Aptos', size: 11, bold: true, color: { argb: 'FF334155' } };
+      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF1F5F9' } };
+      cell.alignment = { horizontal: 'left', vertical: 'middle' };
+    });
+    [2, 6].forEach((c) => {
+      const cell = r7.getCell(c);
+      cell.font = { name: 'Aptos', size: 12, bold: true, color: { argb: 'FF0F172A' } };
+      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF8FAFC' } };
+      cell.alignment = { horizontal: 'left', vertical: 'middle' };
+    });
+
+    // Gom nhóm thùng
     const byCarton = new Map<number, Map<string, number>>();
     const sizeTotals = new Map<string, number>();
 
@@ -762,107 +763,119 @@ export async function generatePhieuInWorkbook(
       const sz = String(c.size || '').trim();
       const qty = Number(c.qty || 0);
       if (!Number.isFinite(cNo) || cNo <= 0 || qty <= 0) continue;
-
       if (!byCarton.has(cNo)) byCarton.set(cNo, new Map());
       const szMap = byCarton.get(cNo)!;
       szMap.set(sz, (szMap.get(sz) || 0) + qty);
-
       sizeTotals.set(sz, (sizeTotals.get(sz) || 0) + qty);
     }
 
     const sortedCartonNos = Array.from(byCarton.keys()).sort((a, b) => a - b);
-    const totalCartons = sortedCartonNos.length;
-    const totalPairs = Array.from(sizeTotals.values()).reduce(
-      (s, q) => s + q,
-      0
+    const startDataRow = 16;
+    const endDataRow = Math.max(
+      startDataRow,
+      startDataRow + sortedCartonNos.length - 1
     );
 
-    const sumRow = ws.getRow(7);
-    sumRow.height = 22;
-    sumRow.values = [
-      `TOTAL SIZE: ${sizeTotals.size}`,
-      `TOTAL CARTONS: ${totalCartons}`,
-      `TOTAL PAIRS: ${totalPairs}`,
-      '',
-    ];
-    for (let c = 1; c <= 3; c++) {
-      const cell = sumRow.getCell(c);
-      cell.font = {
-        name: 'Arial',
-        size: 10,
-        bold: true,
-        color: { argb: 'FF143A4B' },
-      };
-      cell.fill = {
-        type: 'pattern',
-        pattern: 'solid',
-        fgColor: { argb: 'FFDCEEF1' },
-      };
-      cell.alignment = { horizontal: 'center', vertical: 'middle' };
+    // Summary Rows 9..13
+    const r9 = ws.getRow(9);
+    r9.height = 19;
+    r9.getCell(1).value = 'TOTAL SIZE';
+    r9.getCell(3).value = sizeTotals.size;
+    [1, 2, 3].forEach((c) => {
+      r9.getCell(c).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFDCEEF1' } };
+      r9.getCell(c).font = { name: 'Times New Roman', size: 12, bold: true };
+    });
+
+    const r10 = ws.getRow(10);
+    r10.height = 19;
+    r10.getCell(1).value = 'TOTAL CARTONS';
+    r10.getCell(3).value = { formula: `COUNT(A${startDataRow}:A${endDataRow})` };
+    [1, 2, 3].forEach((c) => {
+      r10.getCell(c).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFEAF3F7' } };
+      r10.getCell(c).font = { name: 'Times New Roman', size: 12, bold: true };
+    });
+
+    const r11 = ws.getRow(11);
+    r11.height = 19;
+    r11.getCell(1).value = 'TOTAL PAIRS';
+    r11.getCell(3).value = { formula: `SUM(C${startDataRow}:C${endDataRow})` };
+    r11.getCell(5).value = 'CHECKED BY: __________________';
+    r11.getCell(5).font = { name: 'Times New Roman', size: 12, bold: false };
+    [1, 2, 3].forEach((c) => {
+      r11.getCell(c).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFEAF3F7' } };
+      r11.getCell(c).font = { name: 'Times New Roman', size: 12, bold: true };
+    });
+
+    const r12 = ws.getRow(12);
+    r12.height = 19;
+    r12.getCell(1).value = 'CHECK CARTONS';
+    [1, 2, 3].forEach((c) => {
+      r12.getCell(c).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFEAF3F7' } };
+      r12.getCell(c).font = { name: 'Times New Roman', size: 12, bold: true };
+    });
+
+    const r13 = ws.getRow(13);
+    r13.height = 19;
+    r13.getCell(1).value = 'CHECK PAIRS';
+    [1, 2, 3].forEach((c) => {
+      r13.getCell(c).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFEAF3F7' } };
+      r13.getCell(c).font = { name: 'Times New Roman', size: 12, bold: true };
+    });
+
+    // CARTON BREAKDOWN A14:H14
+    ws.mergeCells('A14:H14');
+    const secCell = ws.getCell('A14');
+    secCell.value = 'CARTON BREAKDOWN';
+    secCell.font = { name: 'Aptos', size: 11, bold: true, color: { argb: 'FFFFFFFF' } };
+    secCell.alignment = { horizontal: 'center', vertical: 'middle' };
+    for (let c = 1; c <= 8; c++) {
+      ws.getCell(14, c).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF14263D' } };
     }
+    ws.getRow(14).height = 28;
 
-    ws.mergeCells('A9:C9');
-    const secHeader = ws.getCell('A9');
-    secHeader.value = 'CARTON BREAKDOWN';
-    secHeader.font = {
-      name: 'Arial',
-      size: 11,
-      bold: true,
-      color: { argb: 'FFFFFFFF' },
-    };
-    secHeader.alignment = { horizontal: 'center', vertical: 'middle' };
-    secHeader.fill = {
-      type: 'pattern',
-      pattern: 'solid',
-      fgColor: { argb: 'FF14263D' },
-    };
-    ws.getRow(9).height = 22;
-
-    const tblHeadRow = ws.getRow(10);
-    tblHeadRow.height = 22;
-    tblHeadRow.values = ['CARTON NO.', 'SIZE', 'QTY (PRS)'];
-    for (let c = 1; c <= 3; c++) {
-      const cell = tblHeadRow.getCell(c);
-      cell.font = {
-        name: 'Arial',
-        size: 10,
-        bold: true,
-        color: { argb: 'FFFFFFFF' },
-      };
+    // Table Header Row 15
+    const r15 = ws.getRow(15);
+    r15.height = 26;
+    const headLabels = ['CARTON NO.', 'SIZE', 'QTY (PRS)'];
+    headLabels.forEach((lbl, idx) => {
+      const cell = r15.getCell(idx + 1);
+      cell.value = lbl;
+      cell.font = { name: 'Aptos', size: 12, bold: true, color: { argb: 'FFFFFFFF' } };
       cell.alignment = { horizontal: 'center', vertical: 'middle' };
-      cell.fill = {
-        type: 'pattern',
-        pattern: 'solid',
-        fgColor: { argb: 'FF087E8B' },
-      };
+      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF087E8B' } };
       cell.border = {
         top: { style: 'thin', color: { argb: 'FFCBD5E1' } },
         bottom: { style: 'thin', color: { argb: 'FFCBD5E1' } },
         left: { style: 'thin', color: { argb: 'FFCBD5E1' } },
         right: { style: 'thin', color: { argb: 'FFCBD5E1' } },
       };
-    }
+    });
 
+    // Data Rows starting Row 16
     sortedCartonNos.forEach((cNo, idx) => {
       const entries = Array.from(byCarton.get(cNo)!.entries()).sort(([a], [b]) =>
         compareSizes(a, b)
       );
       const qtySum = entries.reduce((s, [, q]) => s + q, 0);
       const isMix = entries.length > 1;
-      const sizeText = isMix
+      const sizeCellValue: string | number = isMix
         ? entries.map(([sz, q]) => `${sz}(${q})`).join(', ')
+        : Number.isFinite(Number(entries[0]?.[0]))
+        ? Number(entries[0][0])
         : entries[0]?.[0] || '';
 
-      const rIdx = 11 + idx;
+      const rIdx = startDataRow + idx;
       const row = ws.getRow(rIdx);
-      row.height = 19;
-      row.values = [cNo, sizeText, qtySum];
+      row.height = 22;
+      row.getCell(1).value = cNo;
+      row.getCell(2).value = sizeCellValue;
+      row.getCell(3).value = qtySum;
 
       for (let c = 1; c <= 3; c++) {
         const cell = row.getCell(c);
         cell.font = {
-          name: 'Arial',
-          size: 10,
+          name: 'Aptos',
+          size: 12,
           bold: c === 2 && isMix,
           color: { argb: 'FF24364B' },
         };
