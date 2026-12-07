@@ -2,6 +2,7 @@
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ArrowRight,
   CloudUpload,
   Download,
   Eye,
@@ -12,6 +13,7 @@ import {
   Upload,
   X,
 } from 'lucide-react';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import {
   Table,
   TableBody,
@@ -81,6 +83,25 @@ type ColumnKey =
   | 'checkStatus'
   | 'sourceFile';
 
+type MasterColumnKey =
+  | 'wsvPo'
+  | 'factoryPo'
+  | 'buyerItem'
+  | 'colorWay'
+  | 'totalCtns'
+  | 'totalPairs'
+  | 'sourceFile';
+
+type PpColumnKey =
+  | 'wsvPo'
+  | 'factoryPo'
+  | 'buyerItem'
+  | 'colorWay'
+  | 'totalCtns'
+  | 'totalPairs'
+  | 'linkedStatus'
+  | 'sourceFile';
+
 const normPoKey = (wsvPo: string, factoryPo: string) =>
   `${String(wsvPo || '').trim().toUpperCase()}__${String(factoryPo || '').trim().toUpperCase()}`;
 
@@ -96,6 +117,29 @@ function compareSizes(a: string, b: string): number {
   return a.localeCompare(b);
 }
 
+/**
+ * Hiển thị số ở chính giữa cột nhưng các chữ số thẳng lề trái với nhau
+ */
+function CenteredLeftAlignedNumber({
+  value,
+  minCh = 4,
+}: {
+  value: number;
+  minCh?: number;
+}) {
+  const text = Number(value || 0) > 0 ? Number(value).toLocaleString() : '—';
+  return (
+    <div className="flex w-full justify-center">
+      <span
+        className="inline-block text-left tabular-nums"
+        style={{ minWidth: `${minCh}ch` }}
+      >
+        {text}
+      </span>
+    </div>
+  );
+}
+
 export default function PPPackingWorkspace({
   ppWorkspace,
   onSavePPWorkspace,
@@ -107,23 +151,40 @@ export default function PPPackingWorkspace({
   const masterInputRef = useRef<HTMLInputElement | null>(null);
   const ppInputRef = useRef<HTMLInputElement | null>(null);
 
+  const [activeTab, setActiveTab] = useState<'main' | 'master' | 'pp'>('main');
   const [isImporting, setIsImporting] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
-  const [searchQuery, setSearchQuery] = useState('');
-  const [selectedKeys, setSelectedKeys] = useState<string[]>([]);
   const [statusMessage, setStatusMessage] = useState('');
   const [errorMessage, setErrorMessage] = useState('');
+
+  // --- State Tab 1: Packing List (Màn hình chính) ---
+  const [searchQuery, setSearchQuery] = useState('');
+  const [selectedKeys, setSelectedKeys] = useState<string[]>([]);
+  const [filter, setFilter] = useState<Record<string, string[]>>({});
+
+  // --- State Tab 2: Master File (Kho chờ chọn chuyển PO) ---
+  const [masterSearchQuery, setMasterSearchQuery] = useState('');
+  const [masterSelectedKeys, setMasterSelectedKeys] = useState<string[]>([]);
+  const [masterFilter, setMasterFilter] = useState<Record<string, string[]>>({});
+
+  // --- State Tab 3: Import PP ---
+  const [ppSearchQuery, setPpSearchQuery] = useState('');
+  const [ppSelectedKeys, setPpSelectedKeys] = useState<string[]>([]);
+  const [ppFilter, setPpFilter] = useState<Record<string, string[]>>({});
 
   // Modal state for "Show" button
   const [isShowModalOpen, setIsShowModalOpen] = useState(false);
   const [modalPoKeys, setModalPoKeys] = useState<string[]>([]);
   const [activeModalKey, setActiveModalKey] = useState<string>('');
 
-  // Column filter state matching PO Control
-  const [filter, setFilter] = useState<Record<string, string[]>>({});
-
   const vi = language === 'VI';
+
+  useEffect(() => {
+    if (!isAdmin && activeTab !== 'main') {
+      setActiveTab('main');
+    }
+  }, [isAdmin, activeTab]);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -170,7 +231,21 @@ export default function PPPackingWorkspace({
     }
   };
 
-  const masterLookup = useMemo(() => {
+  // Danh sách Master PO đang nằm chờ ở Tab 2 (chưa chuyển sang Tab 1)
+  const stagingMasterRecords = useMemo(() => {
+    const list: (MasterPORecord & { key: string })[] = [];
+    const seen = new Set<string>();
+    for (const m of ppWorkspace.masterRecords || []) {
+      const key = normPoKey(m.wsvPo, m.factoryPo);
+      if (key === '__' || seen.has(key)) continue;
+      seen.add(key);
+      list.push({ ...m, key });
+    }
+    return list;
+  }, [ppWorkspace.masterRecords]);
+
+  // Danh sách Master PO đã được chuyển sang Tab 1 (Packing List chính)
+  const activeMasterLookup = useMemo(() => {
     const map = new Map<
       string,
       {
@@ -184,7 +259,7 @@ export default function PPPackingWorkspace({
       }
     >();
 
-    for (const m of ppWorkspace.masterRecords || []) {
+    for (const m of ppWorkspace.activeMasterRecords || []) {
       const key = normPoKey(m.wsvPo, m.factoryPo);
       if (key === '__') continue;
       map.set(key, {
@@ -199,7 +274,7 @@ export default function PPPackingWorkspace({
     }
 
     return map;
-  }, [ppWorkspace.masterRecords]);
+  }, [ppWorkspace.activeMasterRecords]);
 
   const normalizedCartonsMap = useMemo(() => {
     const map = new Map<string, PPCartonRow[]>();
@@ -214,6 +289,8 @@ export default function PPPackingWorkspace({
     return map;
   }, [ppWorkspace.cartonRowsByPo]);
 
+  // Dữ liệu hiển thị tại Tab 1 (Packing List chính):
+  // - Kết hợp các PO đã chuyển từ Master File sang (activeMasterLookup) + dữ liệu PP đã import
   const roleDatabaseRows = useMemo<AggregatedPORow[]>(() => {
     const poMap = new Map<string, AggregatedPORow>();
 
@@ -258,7 +335,7 @@ export default function PPPackingWorkspace({
     }
 
     for (const [key, row] of poMap.entries()) {
-      const master = masterLookup.get(key);
+      const master = activeMasterLookup.get(key);
       if (master) {
         if (!row.buyerItem && master.buyerItem) row.buyerItem = master.buyerItem;
         if (!row.colorWay && master.colorWay) row.colorWay = master.colorWay;
@@ -273,7 +350,7 @@ export default function PPPackingWorkspace({
     }
 
     if (isAdmin) {
-      for (const [key, master] of masterLookup.entries()) {
+      for (const [key, master] of activeMasterLookup.entries()) {
         if (!poMap.has(key)) {
           poMap.set(key, {
             key,
@@ -296,8 +373,11 @@ export default function PPPackingWorkspace({
     }
 
     return Array.from(poMap.values());
-  }, [ppWorkspace.databaseRows, masterLookup, isAdmin]);
+  }, [ppWorkspace.databaseRows, activeMasterLookup, isAdmin]);
 
+  // ============================================================================
+  // CẤU HÌNH CỘT & FILTER CHO TAB 1 (PACKING LIST CHÍNH)
+  // ============================================================================
   const columns: [ColumnKey, string][] = [
     ['wsvPo', 'WSV PO'],
     ['factoryPo', 'ON PO'],
@@ -309,7 +389,10 @@ export default function PPPackingWorkspace({
     ['sourceFile', 'SOURCE FILE'],
   ];
 
-  const cellFilterDisplayValue = (row: AggregatedPORow, key: ColumnKey): string => {
+  const cellFilterDisplayValue = (
+    row: AggregatedPORow,
+    key: ColumnKey
+  ): string => {
     if (key === 'totalCtns' || key === 'totalPairs') {
       const num = Number(row[key] ?? 0);
       return num > 0 ? String(num) : '—';
@@ -321,7 +404,9 @@ export default function PPPackingWorkspace({
     return Object.fromEntries(
       columns.map(([key]) => {
         const distinct = Array.from(
-          new Set(roleDatabaseRows.map((row) => cellFilterDisplayValue(row, key)))
+          new Set(
+            roleDatabaseRows.map((row) => cellFilterDisplayValue(row, key))
+          )
         ).sort((a, b) =>
           key === 'totalCtns' || key === 'totalPairs'
             ? a === '—'
@@ -383,6 +468,230 @@ export default function PPPackingWorkspace({
     [roleDatabaseRows, selectedKeySet, normalizedCartonsMap]
   );
 
+  // ============================================================================
+  // CẤU HÌNH CỘT & FILTER CHO TAB 2 (MASTER FILE)
+  // ============================================================================
+  const masterColumns: [MasterColumnKey, string][] = [
+    ['wsvPo', 'WSV PO'],
+    ['factoryPo', 'ON PO'],
+    ['buyerItem', 'BUYER ITEM'],
+    ['colorWay', 'COLOR WAY'],
+    ['totalCtns', 'CTNS'],
+    ['totalPairs', 'PAIRS'],
+    ['sourceFile', 'SOURCE FILE'],
+  ];
+
+  const masterCellDisplayValue = (
+    row: MasterPORecord & { key: string },
+    key: MasterColumnKey
+  ): string => {
+    if (key === 'totalCtns' || key === 'totalPairs') {
+      const num = Number(row[key] ?? 0);
+      return num > 0 ? String(num) : '—';
+    }
+    return String(row[key] || '—');
+  };
+
+  const masterFilterOptions = useMemo(() => {
+    return Object.fromEntries(
+      masterColumns.map(([key]) => {
+        const distinct = Array.from(
+          new Set(
+            stagingMasterRecords.map((row) => masterCellDisplayValue(row, key))
+          )
+        ).sort((a, b) =>
+          key === 'totalCtns' || key === 'totalPairs'
+            ? a === '—'
+              ? -1
+              : b === '—'
+              ? 1
+              : Number(a) - Number(b)
+            : a.localeCompare(b)
+        );
+        return [key, distinct];
+      })
+    ) as Record<MasterColumnKey, string[]>;
+  }, [stagingMasterRecords]);
+
+  const filteredMasterRows = useMemo(() => {
+    const q = masterSearchQuery.trim().toLowerCase();
+    return stagingMasterRecords.filter((m) => {
+      if (q) {
+        const matchSearch = [
+          m.wsvPo,
+          m.factoryPo,
+          m.buyerItem,
+          m.colorWay,
+          m.sourceFile,
+        ]
+          .join(' ')
+          .toLowerCase()
+          .includes(q);
+        if (!matchSearch) return false;
+      }
+
+      return masterColumns.every(([k]) => {
+        const sel = masterFilter[k];
+        if (!sel || sel.length === 0) return true;
+        return sel.includes(masterCellDisplayValue(m, k));
+      });
+    });
+  }, [stagingMasterRecords, masterSearchQuery, masterFilter]);
+
+  const validMasterSelectedKeys = useMemo(
+    () =>
+      masterSelectedKeys.filter((k) =>
+        stagingMasterRecords.some((m) => m.key === k)
+      ),
+    [masterSelectedKeys, stagingMasterRecords]
+  );
+
+  const masterSelectedSet = useMemo(
+    () => new Set(validMasterSelectedKeys),
+    [validMasterSelectedKeys]
+  );
+
+  // ============================================================================
+  // CẤU HÌNH CỘT & FILTER CHO TAB 3 (IMPORT PP)
+  // ============================================================================
+  const ppAggregatedRows = useMemo(() => {
+    const map = new Map<
+      string,
+      {
+        key: string;
+        wsvPo: string;
+        factoryPo: string;
+        buyerItem: string;
+        colorWay: string;
+        totalCtns: number;
+        totalPairs: number;
+        linkedStatus: string;
+        sourceFile: string;
+      }
+    >();
+
+    for (const d of ppWorkspace.databaseRows || []) {
+      const key = normPoKey(d.wsvPo, d.factoryPo);
+      if (key === '__') continue;
+      const inTab1 = activeMasterLookup.has(key);
+      const linkedLabel = inTab1
+        ? vi
+          ? 'Đã link PO'
+          : 'Linked'
+        : vi
+        ? 'Chưa có PO ở Tab 1'
+        : 'Unlinked';
+
+      const existing = map.get(key);
+      if (existing) {
+        existing.totalCtns += Number(d.totalCtns || 0);
+        existing.totalPairs += Number(d.totalPairs || 0);
+        if (!existing.buyerItem && d.buyerItem) existing.buyerItem = d.buyerItem;
+        if (!existing.colorWay && d.colorWay) existing.colorWay = d.colorWay;
+        if (d.sourceFile && !existing.sourceFile.includes(d.sourceFile)) {
+          existing.sourceFile = existing.sourceFile
+            ? `${existing.sourceFile}, ${d.sourceFile}`
+            : d.sourceFile;
+        }
+      } else {
+        map.set(key, {
+          key,
+          wsvPo: d.wsvPo,
+          factoryPo: d.factoryPo,
+          buyerItem: d.buyerItem || '',
+          colorWay: d.colorWay || '',
+          totalCtns: Number(d.totalCtns || 0),
+          totalPairs: Number(d.totalPairs || 0),
+          linkedStatus: linkedLabel,
+          sourceFile: d.sourceFile || '',
+        });
+      }
+    }
+
+    return Array.from(map.values());
+  }, [ppWorkspace.databaseRows, activeMasterLookup, vi]);
+
+  const ppColumns: [PpColumnKey, string][] = [
+    ['wsvPo', 'WSV PO'],
+    ['factoryPo', 'ON PO'],
+    ['buyerItem', 'BUYER ITEM'],
+    ['colorWay', 'COLOR WAY'],
+    ['totalCtns', 'CTNS'],
+    ['totalPairs', 'PAIRS'],
+    ['linkedStatus', vi ? 'TRẠNG THÁI LINK' : 'LINK STATUS'],
+    ['sourceFile', 'SOURCE FILE'],
+  ];
+
+  const ppCellDisplayValue = (
+    row: (typeof ppAggregatedRows)[number],
+    key: PpColumnKey
+  ): string => {
+    if (key === 'totalCtns' || key === 'totalPairs') {
+      const num = Number(row[key] ?? 0);
+      return num > 0 ? String(num) : '—';
+    }
+    return String(row[key] || '—');
+  };
+
+  const ppFilterOptions = useMemo(() => {
+    return Object.fromEntries(
+      ppColumns.map(([key]) => {
+        const distinct = Array.from(
+          new Set(ppAggregatedRows.map((row) => ppCellDisplayValue(row, key)))
+        ).sort((a, b) =>
+          key === 'totalCtns' || key === 'totalPairs'
+            ? a === '—'
+              ? -1
+              : b === '—'
+              ? 1
+              : Number(a) - Number(b)
+            : a.localeCompare(b)
+        );
+        return [key, distinct];
+      })
+    ) as Record<PpColumnKey, string[]>;
+  }, [ppAggregatedRows]);
+
+  const filteredPpRows = useMemo(() => {
+    const q = ppSearchQuery.trim().toLowerCase();
+    return ppAggregatedRows.filter((d) => {
+      if (q) {
+        const matchSearch = [
+          d.wsvPo,
+          d.factoryPo,
+          d.buyerItem,
+          d.colorWay,
+          d.linkedStatus,
+          d.sourceFile,
+        ]
+          .join(' ')
+          .toLowerCase()
+          .includes(q);
+        if (!matchSearch) return false;
+      }
+
+      return ppColumns.every(([k]) => {
+        const sel = ppFilter[k];
+        if (!sel || sel.length === 0) return true;
+        return sel.includes(ppCellDisplayValue(d, k));
+      });
+    });
+  }, [ppAggregatedRows, ppSearchQuery, ppFilter]);
+
+  const validPpSelectedKeys = useMemo(
+    () =>
+      ppSelectedKeys.filter((k) => ppAggregatedRows.some((d) => d.key === k)),
+    [ppSelectedKeys, ppAggregatedRows]
+  );
+
+  const ppSelectedSet = useMemo(
+    () => new Set(validPpSelectedKeys),
+    [validPpSelectedKeys]
+  );
+
+  // ============================================================================
+  // HANDLERS: MODAL SHOW
+  // ============================================================================
   const toggleSelectRow = (key: string) => {
     setSelectedKeys((prev) =>
       prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key]
@@ -439,7 +748,6 @@ export default function PPPackingWorkspace({
     );
   }, [activeModalCartons, activeModalRow]);
 
-  // Group mixed cartons into 1 row matching Phiếu in_2.xlsx ("10.5(3), 11(3)")
   const groupedModalCartons = useMemo<GroupedModalCarton[]>(() => {
     const byCarton = new Map<number, Map<string, number>>();
 
@@ -478,6 +786,9 @@ export default function PPPackingWorkspace({
       });
   }, [activeModalCartons]);
 
+  // ============================================================================
+  // HANDLERS: TAB 2 (MASTER FILE — IMPORT, CHUYỂN SANG TAB 1, XÓA)
+  // ============================================================================
   const handleImportMasterFiles = async (
     e: React.ChangeEvent<HTMLInputElement>
   ) => {
@@ -516,15 +827,15 @@ export default function PPPackingWorkspace({
       await onSavePPWorkspace(merged);
       setStatusMessage(
         vi
-          ? `Đã nhập ${importedMasterRecords.length} PO từ file gốc và đồng bộ lên hệ thống.`
-          : `Imported ${importedMasterRecords.length} PO(s) from Master file and synced to server.`
+          ? `Đã nhập ${importedMasterRecords.length} PO vào danh sách Master File.`
+          : `Imported ${importedMasterRecords.length} PO(s) into Master File.`
       );
     } catch (err) {
       setErrorMessage(
         err instanceof Error
           ? err.message
           : vi
-          ? 'Lỗi khi nhập file gốc.'
+          ? 'Lỗi khi nhập file Master.'
           : 'Failed to import Master file.'
       );
     } finally {
@@ -532,6 +843,135 @@ export default function PPPackingWorkspace({
     }
   };
 
+  // Chuyển các PO được chọn từ Tab 2 (Master File) sang Tab 1 (Packing List chính) và xóa khỏi Tab 2
+  const handleTransferSelectedToMain = async () => {
+    if (!isAdmin || validMasterSelectedKeys.length === 0) return;
+
+    setIsImporting(true);
+    setErrorMessage('');
+    setStatusMessage('');
+
+    try {
+      const moveSet = new Set(validMasterSelectedKeys);
+      const recordsToMove: MasterPORecord[] = [];
+      const remainingStaging: MasterPORecord[] = [];
+
+      for (const m of ppWorkspace.masterRecords || []) {
+        const key = normPoKey(m.wsvPo, m.factoryPo);
+        if (moveSet.has(key)) {
+          recordsToMove.push(m);
+        } else {
+          remainingStaging.push(m);
+        }
+      }
+
+      const activeMap = new Map<string, MasterPORecord>();
+      for (const existing of ppWorkspace.activeMasterRecords || []) {
+        activeMap.set(normPoKey(existing.wsvPo, existing.factoryPo), existing);
+      }
+      for (const moved of recordsToMove) {
+        activeMap.set(normPoKey(moved.wsvPo, moved.factoryPo), moved);
+      }
+
+      await onSavePPWorkspace({
+        ...ppWorkspace,
+        masterRecords: remainingStaging,
+        activeMasterRecords: Array.from(activeMap.values()),
+        updatedAt: new Date().toISOString(),
+      });
+
+      const movedCount = recordsToMove.length;
+      setMasterSelectedKeys([]);
+      setStatusMessage(
+        vi
+          ? `Đã chuyển ${movedCount} PO sang Packing List.`
+          : `Moved ${movedCount} PO(s) to Packing List.`
+      );
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error
+          ? err.message
+          : vi
+          ? 'Lỗi khi chuyển PO.'
+          : 'Failed to transfer selected POs.'
+      );
+    } finally {
+      setIsImporting(false);
+    }
+  };
+
+  const handleDeleteSelectedMasterPOs = async () => {
+    if (!isAdmin || validMasterSelectedKeys.length === 0) return;
+
+    setIsImporting(true);
+    setErrorMessage('');
+    setStatusMessage('');
+
+    try {
+      const removeSet = new Set(validMasterSelectedKeys);
+      const nextMasterRecords = (ppWorkspace.masterRecords || []).filter(
+        (m) => !removeSet.has(normPoKey(m.wsvPo, m.factoryPo))
+      );
+
+      await onSavePPWorkspace({
+        ...ppWorkspace,
+        masterRecords: nextMasterRecords,
+        updatedAt: new Date().toISOString(),
+      });
+
+      const deletedCount = validMasterSelectedKeys.length;
+      setMasterSelectedKeys([]);
+      setStatusMessage(
+        vi
+          ? `Đã xóa ${deletedCount} PO khỏi Master File.`
+          : `Deleted ${deletedCount} PO(s) from Master File.`
+      );
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error
+          ? err.message
+          : vi
+          ? 'Lỗi khi xóa PO.'
+          : 'Failed to delete selected Master POs.'
+      );
+    } finally {
+      setIsImporting(false);
+    }
+  };
+
+  const handleClearMasterData = async () => {
+    if (!isAdmin) return;
+    setIsImporting(true);
+    setErrorMessage('');
+    setStatusMessage('');
+    setMasterSelectedKeys([]);
+    try {
+      await onSavePPWorkspace({
+        ...ppWorkspace,
+        masterRecords: [],
+        updatedAt: new Date().toISOString(),
+      });
+      setStatusMessage(
+        vi
+          ? 'Đã xóa toàn bộ PO trong Master File.'
+          : 'Cleared all Master File POs.'
+      );
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error
+          ? err.message
+          : vi
+          ? 'Lỗi khi xóa dữ liệu Master.'
+          : 'Failed to clear Master File data.'
+      );
+    } finally {
+      setIsImporting(false);
+    }
+  };
+
+  // ============================================================================
+  // HANDLERS: TAB 3 (IMPORT PP)
+  // ============================================================================
   const handleImportPPFiles = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files || []);
     e.target.value = '';
@@ -570,7 +1010,7 @@ export default function PPPackingWorkspace({
       await onSavePPWorkspace(merged);
       setStatusMessage(
         vi
-          ? `Đã nhập ${files.length} file PP và lưu lên hệ thống.`
+          ? `Đã nhập ${files.length} file PP và đồng bộ lên hệ thống.`
           : `Imported ${files.length} PP file(s) and synced to server.`
       );
     } catch (err) {
@@ -586,6 +1026,59 @@ export default function PPPackingWorkspace({
     }
   };
 
+  const handleDeleteSelectedPpRows = async () => {
+    if (!isAdmin || validPpSelectedKeys.length === 0) return;
+
+    setIsImporting(true);
+    setErrorMessage('');
+    setStatusMessage('');
+
+    try {
+      const removeSet = new Set(validPpSelectedKeys);
+      const nextDbRows = (ppWorkspace.databaseRows || []).filter(
+        (d) => !removeSet.has(normPoKey(d.wsvPo, d.factoryPo))
+      );
+
+      const nextCartonRowsByPo: Record<string, PPCartonRow[]> = {};
+      for (const [rawKey, rows] of Object.entries(
+        ppWorkspace.cartonRowsByPo || {}
+      )) {
+        const [w = '', f = ''] = rawKey.split('__');
+        if (!removeSet.has(normPoKey(w, f))) {
+          nextCartonRowsByPo[rawKey] = rows;
+        }
+      }
+
+      await onSavePPWorkspace({
+        ...ppWorkspace,
+        databaseRows: nextDbRows,
+        cartonRowsByPo: nextCartonRowsByPo,
+        updatedAt: new Date().toISOString(),
+      });
+
+      const count = validPpSelectedKeys.length;
+      setPpSelectedKeys([]);
+      setStatusMessage(
+        vi
+          ? `Đã xóa ${count} mục PP đã chọn.`
+          : `Deleted ${count} selected PP record(s).`
+      );
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error
+          ? err.message
+          : vi
+          ? 'Lỗi khi xóa dữ liệu PP.'
+          : 'Failed to delete selected PP rows.'
+      );
+    } finally {
+      setIsImporting(false);
+    }
+  };
+
+  // ============================================================================
+  // HANDLERS: TAB 1 (XÓA / EXPORT)
+  // ============================================================================
   const handleDeleteSelectedPOs = async () => {
     if (!isAdmin || validSelectedKeys.length === 0) return;
 
@@ -600,7 +1093,7 @@ export default function PPPackingWorkspace({
         (d) => !removeSet.has(normPoKey(d.wsvPo, d.factoryPo))
       );
 
-      const nextMasterRecords = (ppWorkspace.masterRecords || []).filter(
+      const nextActiveMaster = (ppWorkspace.activeMasterRecords || []).filter(
         (m) => !removeSet.has(normPoKey(m.wsvPo, m.factoryPo))
       );
 
@@ -617,7 +1110,7 @@ export default function PPPackingWorkspace({
       await onSavePPWorkspace({
         ...ppWorkspace,
         databaseRows: nextDbRows,
-        masterRecords: nextMasterRecords,
+        activeMasterRecords: nextActiveMaster,
         cartonRowsByPo: nextCartonRowsByPo,
         updatedAt: new Date().toISOString(),
       });
@@ -651,13 +1144,16 @@ export default function PPPackingWorkspace({
     try {
       await onSavePPWorkspace({
         ...EMPTY_PP_WORKSPACE,
-        masterRecords: [],
+        masterRecords: ppWorkspace.masterRecords || [],
+        activeMasterRecords: [],
         databaseRows: [],
         cartonRowsByPo: {},
         updatedAt: new Date().toISOString(),
       });
       setStatusMessage(
-        vi ? 'Đã xóa toàn bộ PO và PP.' : 'Cleared all PO & PP data.'
+        vi
+          ? 'Đã xóa toàn bộ dữ liệu Packing List.'
+          : 'Cleared all Packing List data.'
       );
     } catch (err) {
       setErrorMessage(
@@ -730,221 +1226,198 @@ export default function PPPackingWorkspace({
     }
   };
 
-  return (
-    <>
-      <section className="panel">
-        <div className="panel-body">
-          <div className="row wrap">
-            {isAdmin && (
-              <>
-                <input
-                  ref={masterInputRef}
-                  type="file"
-                  accept=".xlsx,.xls"
-                  multiple
-                  hidden
-                  onChange={handleImportMasterFiles}
-                />
-                <button
-                  type="button"
-                  className="primary"
-                  disabled={isImporting}
-                  onClick={() => masterInputRef.current?.click()}
-                >
-                  <Upload size={16} />
-                  Master File
-                </button>
-
-                <input
-                  ref={ppInputRef}
-                  type="file"
-                  accept=".xlsx,.xls"
-                  multiple
-                  hidden
-                  onChange={handleImportPPFiles}
-                />
-                <button
-                  type="button"
-                  disabled={isImporting}
-                  onClick={() => ppInputRef.current?.click()}
-                >
-                  <FileSpreadsheet size={16} />
-                  {vi ? 'Nhập PP' : 'Import PP'}
-                </button>
-
-                <button
-                  type="button"
-                  className="danger"
-                  disabled={isImporting || validSelectedKeys.length === 0}
-                  onClick={handleDeleteSelectedPOs}
-                >
-                  <Trash2 size={16} />
-                  {validSelectedKeys.length > 0
-                    ? `${vi ? 'Xóa mục đã chọn' : 'Delete selected'} (${validSelectedKeys.length})`
-                    : vi
-                    ? 'Xóa mục đã chọn'
-                    : 'Delete selected'}
-                </button>
-
-                <button
-                  type="button"
-                  className="danger"
-                  disabled={isImporting || roleDatabaseRows.length === 0}
-                  onClick={handleClearData}
-                >
-                  <Trash2 size={16} />
-                  {vi ? 'Xóa toàn bộ' : 'Clear All'}
-                </button>
-
-                {hasUnsyncedLocalData && (
-                  <button
-                    type="button"
-                    className="orange"
-                    disabled={isImporting}
-                    onClick={() => onSavePPWorkspace(ppWorkspace)}
-                  >
-                    <CloudUpload size={16} />
-                    {vi
-                      ? `Sync lên Server (${(ppWorkspace.databaseRows || []).length} PO)`
-                      : `Sync to Server (${(ppWorkspace.databaseRows || []).length} POs)`}
-                  </button>
-                )}
-              </>
-            )}
-
-            {onRefreshWorkspace && (
+  // ============================================================================
+  // RENDER PHẦN TAB 1 (PACKING LIST CHÍNH) — DÙNG CHUNG CHO ADMIN & USER
+  // ============================================================================
+  const renderMainPackingListPanel = () => (
+    <section className="panel">
+      <div className="panel-body">
+        <div className="row wrap">
+          {isAdmin && (
+            <>
               <button
                 type="button"
-                disabled={isRefreshing}
-                onClick={handleManualRefresh}
+                className="danger"
+                disabled={isImporting || validSelectedKeys.length === 0}
+                onClick={handleDeleteSelectedPOs}
               >
-                <RefreshCw
-                  size={16}
-                  className={isRefreshing ? 'animate-spin' : ''}
-                />
-                {vi ? 'Đồng bộ' : 'Sync'}
+                <Trash2 size={16} />
+                {validSelectedKeys.length > 0
+                  ? `${vi ? 'Xóa mục đã chọn' : 'Delete selected'} (${validSelectedKeys.length})`
+                  : vi
+                  ? 'Xóa mục đã chọn'
+                  : 'Delete selected'}
               </button>
-            )}
 
-            <button
-              type="button"
-              className="primary"
-              disabled={selectedRowsWithPp.length === 0}
-              onClick={() => handleOpenShowModal()}
-            >
-              <Eye size={16} />
-              Show
-              {selectedRowsWithPp.length > 0
-                ? ` (${selectedRowsWithPp.length})`
-                : ''}
-            </button>
+              <button
+                type="button"
+                className="danger"
+                disabled={isImporting || roleDatabaseRows.length === 0}
+                onClick={handleClearData}
+              >
+                <Trash2 size={16} />
+                {vi ? 'Xóa toàn bộ' : 'Clear All'}
+              </button>
 
-            <button
-              type="button"
-              className="export-usage"
-              disabled={isExporting || selectedRowsWithPp.length === 0}
-              onClick={() => handleExportPackingList()}
-            >
-              <Download size={16} />
-              {vi ? 'Xuất Packing List' : 'Export Packing List'}
-              {selectedRowsWithPp.length > 0
-                ? ` (${selectedRowsWithPp.length})`
-                : ''}
-            </button>
-
-            <div className="row grow" style={{ minWidth: '220px' }}>
-              <Search size={16} />
-              <input
-                className="grow"
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder={
-                  vi
-                    ? 'Tìm WSV PO, ON PO, Buyer Item, Color...'
-                    : 'Search WSV PO, ON PO, Buyer Item, Color...'
-                }
-              />
-            </div>
-          </div>
-
-          {statusMessage && (
-            <p className="mt" style={{ color: '#15803d', fontWeight: 600 }}>
-              {statusMessage}
-            </p>
+              {hasUnsyncedLocalData && (
+                <button
+                  type="button"
+                  className="orange"
+                  disabled={isImporting}
+                  onClick={() => onSavePPWorkspace(ppWorkspace)}
+                >
+                  <CloudUpload size={16} />
+                  {vi
+                    ? `Sync lên Server (${(ppWorkspace.databaseRows || []).length} PO)`
+                    : `Sync to Server (${(ppWorkspace.databaseRows || []).length} POs)`}
+                </button>
+              )}
+            </>
           )}
-          {errorMessage && <p className="error mt">{errorMessage}</p>}
-        </div>
 
-        <div className="toolbar">
-          <span>
-            {vi ? 'Tổng PO' : 'Total POs'}: <b>{roleDatabaseRows.length}</b> ·{' '}
-            {vi ? 'PO đã chọn' : 'Selected POs'}:{' '}
-            <b>{validSelectedKeys.length}</b> ·{' '}
-            {vi ? 'PO đang hiện' : 'Visible POs'}: <b>{filteredRows.length}</b>
-          </span>
-          <div className="row">
+          {onRefreshWorkspace && (
             <button
               type="button"
-              onClick={() =>
-                setSelectedKeys([
-                  ...new Set([
-                    ...validSelectedKeys,
-                    ...filteredRows.map((o) => o.key),
-                  ]),
-                ])
+              disabled={isRefreshing}
+              onClick={handleManualRefresh}
+            >
+              <RefreshCw
+                size={16}
+                className={isRefreshing ? 'animate-spin' : ''}
+              />
+              {vi ? 'Đồng bộ' : 'Sync'}
+            </button>
+          )}
+
+          <button
+            type="button"
+            className="primary"
+            disabled={selectedRowsWithPp.length === 0}
+            onClick={() => handleOpenShowModal()}
+          >
+            <Eye size={16} />
+            Show
+            {selectedRowsWithPp.length > 0
+              ? ` (${selectedRowsWithPp.length})`
+              : ''}
+          </button>
+
+          <button
+            type="button"
+            className="export-usage"
+            disabled={isExporting || selectedRowsWithPp.length === 0}
+            onClick={() => handleExportPackingList()}
+          >
+            <Download size={16} />
+            {vi ? 'Xuất Packing List' : 'Export Packing List'}
+            {selectedRowsWithPp.length > 0
+              ? ` (${selectedRowsWithPp.length})`
+              : ''}
+          </button>
+
+          <div className="row grow" style={{ minWidth: '220px' }}>
+            <Search size={16} />
+            <input
+              className="grow"
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder={
+                vi
+                  ? 'Tìm WSV PO, ON PO, Buyer Item, Color...'
+                  : 'Search WSV PO, ON PO, Buyer Item, Color...'
               }
-            >
-              {vi ? 'Chọn tất cả đang hiện' : 'Select all shown'}
-            </button>
-            <button
-              type="button"
-              onClick={() =>
-                setSelectedKeys(
-                  validSelectedKeys.filter(
-                    (id) => !filteredRows.some((o) => o.key === id)
-                  )
-                )
-              }
-            >
-              {vi ? 'Bỏ chọn tất cả' : 'Unselect all shown'}
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setFilter({});
-                setSearchQuery('');
-              }}
-            >
-              {vi ? 'Xóa bộ lọc' : 'Clear Filter'}
-            </button>
+            />
           </div>
         </div>
 
-        <div className="po-scroll full-po-list">
-          <Table>
-            <colgroup>
-              {[3, 12, 12, 13, 13, 8, 8, 8, 23].map((width, i) => (
-                <col key={i} style={{ width: width + '%' }} />
-              ))}
-            </colgroup>
-            <TableHeader>
-              <TableRow>
-                <TableHead>
-                  <div className="po-column-heading po-select-heading">✓</div>
-                  <div className="po-filter-space" aria-hidden="true" />
-                </TableHead>
-                {columns.map(([key, label]) => (
+        {statusMessage && (
+          <p className="mt" style={{ color: '#15803d', fontWeight: 600 }}>
+            {statusMessage}
+          </p>
+        )}
+        {errorMessage && <p className="error mt">{errorMessage}</p>}
+      </div>
+
+      <div className="toolbar">
+        <span>
+          {vi ? 'Tổng PO' : 'Total POs'}: <b>{roleDatabaseRows.length}</b> ·{' '}
+          {vi ? 'PO đã chọn' : 'Selected POs'}:{' '}
+          <b>{validSelectedKeys.length}</b> ·{' '}
+          {vi ? 'PO đang hiện' : 'Visible POs'}: <b>{filteredRows.length}</b>
+        </span>
+        <div className="row">
+          <button
+            type="button"
+            onClick={() =>
+              setSelectedKeys([
+                ...new Set([
+                  ...validSelectedKeys,
+                  ...filteredRows.map((o) => o.key),
+                ]),
+              ])
+            }
+          >
+            {vi ? 'Chọn tất cả đang hiện' : 'Select all shown'}
+          </button>
+          <button
+            type="button"
+            onClick={() =>
+              setSelectedKeys(
+                validSelectedKeys.filter(
+                  (id) => !filteredRows.some((o) => o.key === id)
+                )
+              )
+            }
+          >
+            {vi ? 'Bỏ chọn tất cả' : 'Unselect all shown'}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setFilter({});
+              setSearchQuery('');
+            }}
+          >
+            {vi ? 'Xóa bộ lọc' : 'Clear Filter'}
+          </button>
+        </div>
+      </div>
+
+      <div className="po-scroll full-po-list">
+        <Table>
+          <colgroup>
+            {[3, 12, 12, 13, 13, 8, 8, 8, 23].map((width, i) => (
+              <col key={i} style={{ width: width + '%' }} />
+            ))}
+          </colgroup>
+          <TableHeader>
+            <TableRow>
+              <TableHead>
+                <div className="po-column-heading po-select-heading">✓</div>
+                <div className="po-filter-space" aria-hidden="true" />
+              </TableHead>
+              {columns.map(([key, label]) => {
+                const isNumCol = key === 'totalCtns' || key === 'totalPairs';
+                return (
                   <TableHead key={key}>
-                    <div className="po-column-heading">{label}</div>
+                    <div
+                      className={
+                        isNumCol
+                          ? 'po-column-heading text-center'
+                          : 'po-column-heading'
+                      }
+                    >
+                      {label}
+                    </div>
                     <ColumnFilter
                       label={label}
                       values={filterOptions[key] || []}
-                      numeric={key === 'totalCtns' || key === 'totalPairs'}
+                      numeric={isNumCol}
                       selected={filter[key] || []}
                       language={language}
                       display={(value) =>
-                        key === 'totalCtns' || key === 'totalPairs'
+                        isNumCol
                           ? value === '—'
                             ? '—'
                             : Number(value).toLocaleString()
@@ -955,94 +1428,617 @@ export default function PPPackingWorkspace({
                       }
                     />
                   </TableHead>
-                ))}
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {!filteredRows.length && (
-                <TableRow>
-                  <TableCell
-                    colSpan={columns.length + 1}
-                    className="po-empty-result"
-                  >
-                    {vi
-                      ? 'Không có PO phù hợp.'
-                      : 'No POs match the filters.'}
-                  </TableCell>
-                </TableRow>
-              )}
-              {filteredRows.map((d) => {
-                const isChecked = selectedKeySet.has(d.key);
-                const hasCartons =
-                  (normalizedCartonsMap.get(d.key) || []).length > 0;
-
-                return (
-                  <TableRow
-                    key={d.key}
-                    className="selectable-po-row"
-                    data-selected={isChecked}
-                    onClick={(e) => {
-                      if (
-                        (e.target as HTMLElement).closest(
-                          'button,a,input,[role=checkbox]'
-                        )
-                      ) {
-                        return;
-                      }
-                      toggleSelectRow(d.key);
-                    }}
-                    onDoubleClick={() => {
-                      if (hasCartons) {
-                        handleOpenShowModal([d.key]);
-                      }
-                    }}
-                  >
-                    <TableCell>
-                      <Checkbox
-                        aria-label={'Select ' + d.wsvPo}
-                        checked={isChecked}
-                        onCheckedChange={(c) =>
-                          setSelectedKeys((prev) =>
-                            c
-                              ? [...new Set([...prev, d.key])]
-                              : prev.filter((k) => k !== d.key)
-                          )
-                        }
-                      />
-                    </TableCell>
-                    <TableCell>
-                      <b className="po-number">{d.wsvPo || '—'}</b>
-                    </TableCell>
-                    <TableCell>{d.factoryPo || '—'}</TableCell>
-                    <TableCell>{d.buyerItem || '—'}</TableCell>
-                    <TableCell>{d.colorWay || '—'}</TableCell>
-                    <TableCell>
-                      {Number(d.totalCtns || 0) > 0
-                        ? Number(d.totalCtns).toLocaleString()
-                        : '—'}
-                    </TableCell>
-                    <TableCell>
-                      {Number(d.totalPairs || 0) > 0
-                        ? Number(d.totalPairs).toLocaleString()
-                        : '—'}
-                    </TableCell>
-                    <TableCell>
-                      {d.checkStatus === 'CHECK' ? (
-                        <span className="badge status-Cancelled">CHECK</span>
-                      ) : d.checkStatus === 'Master only' ? (
-                        <span className="badge">Master only</span>
-                      ) : (
-                        ''
-                      )}
-                    </TableCell>
-                    <TableCell>{d.sourceFile || '—'}</TableCell>
-                  </TableRow>
                 );
               })}
-            </TableBody>
-          </Table>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {!filteredRows.length && (
+              <TableRow>
+                <TableCell
+                  colSpan={columns.length + 1}
+                  className="po-empty-result"
+                >
+                  {vi ? 'Không có PO phù hợp.' : 'No POs match the filters.'}
+                </TableCell>
+              </TableRow>
+            )}
+            {filteredRows.map((d) => {
+              const isChecked = selectedKeySet.has(d.key);
+              const hasCartons =
+                (normalizedCartonsMap.get(d.key) || []).length > 0;
+
+              return (
+                <TableRow
+                  key={d.key}
+                  className="selectable-po-row"
+                  data-selected={isChecked}
+                  onClick={(e) => {
+                    if (
+                      (e.target as HTMLElement).closest(
+                        'button,a,input,[role=checkbox]'
+                      )
+                    ) {
+                      return;
+                    }
+                    toggleSelectRow(d.key);
+                  }}
+                  onDoubleClick={() => {
+                    if (hasCartons) {
+                      handleOpenShowModal([d.key]);
+                    }
+                  }}
+                >
+                  <TableCell>
+                    <Checkbox
+                      aria-label={'Select ' + d.wsvPo}
+                      checked={isChecked}
+                      onCheckedChange={(c) =>
+                        setSelectedKeys((prev) =>
+                          c
+                            ? [...new Set([...prev, d.key])]
+                            : prev.filter((k) => k !== d.key)
+                        )
+                      }
+                    />
+                  </TableCell>
+                  <TableCell>
+                    <b className="po-number">{d.wsvPo || '—'}</b>
+                  </TableCell>
+                  <TableCell>{d.factoryPo || '—'}</TableCell>
+                  <TableCell>{d.buyerItem || '—'}</TableCell>
+                  <TableCell>{d.colorWay || '—'}</TableCell>
+                  <TableCell>
+                    <CenteredLeftAlignedNumber value={d.totalCtns} minCh={4} />
+                  </TableCell>
+                  <TableCell>
+                    <CenteredLeftAlignedNumber value={d.totalPairs} minCh={5} />
+                  </TableCell>
+                  <TableCell>
+                    {d.checkStatus === 'CHECK' ? (
+                      <span className="badge status-Cancelled">CHECK</span>
+                    ) : d.checkStatus === 'Master only' ? (
+                      <span className="badge">Master only</span>
+                    ) : (
+                      ''
+                    )}
+                  </TableCell>
+                  <TableCell>{d.sourceFile || '—'}</TableCell>
+                </TableRow>
+              );
+            })}
+          </TableBody>
+        </Table>
+      </div>
+    </section>
+  );
+
+  // ============================================================================
+  // RENDER PHẦN TAB 2 (MASTER FILE — CHỌN PO CHUYỂN QUA TAB 1)
+  // ============================================================================
+  const renderMasterFilePanel = () => (
+    <section className="panel">
+      <div className="panel-body">
+        <div className="row wrap">
+          <input
+            ref={masterInputRef}
+            type="file"
+            accept=".xlsx,.xls"
+            multiple
+            hidden
+            onChange={handleImportMasterFiles}
+          />
+          <button
+            type="button"
+            className="primary"
+            disabled={isImporting}
+            onClick={() => masterInputRef.current?.click()}
+          >
+            <Upload size={16} />
+            {vi ? 'Nhập Master File' : 'Import Master File'}
+          </button>
+
+          <button
+            type="button"
+            className="orange"
+            disabled={isImporting || validMasterSelectedKeys.length === 0}
+            onClick={handleTransferSelectedToMain}
+          >
+            <ArrowRight size={16} />
+            {validMasterSelectedKeys.length > 0
+              ? `${
+                  vi ? 'Chuyển sang Packing List' : 'Move to Packing List'
+                } (${validMasterSelectedKeys.length})`
+              : vi
+              ? 'Chuyển sang Packing List'
+              : 'Move to Packing List'}
+          </button>
+
+          <button
+            type="button"
+            className="danger"
+            disabled={isImporting || validMasterSelectedKeys.length === 0}
+            onClick={handleDeleteSelectedMasterPOs}
+          >
+            <Trash2 size={16} />
+            {validMasterSelectedKeys.length > 0
+              ? `${vi ? 'Xóa mục đã chọn' : 'Delete selected'} (${validMasterSelectedKeys.length})`
+              : vi
+              ? 'Xóa mục đã chọn'
+              : 'Delete selected'}
+          </button>
+
+          <button
+            type="button"
+            className="danger"
+            disabled={isImporting || stagingMasterRecords.length === 0}
+            onClick={handleClearMasterData}
+          >
+            <Trash2 size={16} />
+            {vi ? 'Xóa toàn bộ' : 'Clear All'}
+          </button>
+
+          <div className="row grow" style={{ minWidth: '220px' }}>
+            <Search size={16} />
+            <input
+              className="grow"
+              type="text"
+              value={masterSearchQuery}
+              onChange={(e) => setMasterSearchQuery(e.target.value)}
+              placeholder={
+                vi
+                  ? 'Tìm WSV PO, ON PO, Buyer Item, Color...'
+                  : 'Search WSV PO, ON PO, Buyer Item, Color...'
+              }
+            />
+          </div>
         </div>
-      </section>
+
+        {statusMessage && (
+          <p className="mt" style={{ color: '#15803d', fontWeight: 600 }}>
+            {statusMessage}
+          </p>
+        )}
+        {errorMessage && <p className="error mt">{errorMessage}</p>}
+      </div>
+
+      <div className="toolbar">
+        <span>
+          {vi ? 'Tổng PO' : 'Total POs'}: <b>{stagingMasterRecords.length}</b> ·{' '}
+          {vi ? 'PO đã chọn' : 'Selected POs'}:{' '}
+          <b>{validMasterSelectedKeys.length}</b> ·{' '}
+          {vi ? 'PO đang hiện' : 'Visible POs'}:{' '}
+          <b>{filteredMasterRows.length}</b>
+        </span>
+        <div className="row">
+          <button
+            type="button"
+            onClick={() =>
+              setMasterSelectedKeys([
+                ...new Set([
+                  ...validMasterSelectedKeys,
+                  ...filteredMasterRows.map((o) => o.key),
+                ]),
+              ])
+            }
+          >
+            {vi ? 'Chọn tất cả đang hiện' : 'Select all shown'}
+          </button>
+          <button
+            type="button"
+            onClick={() =>
+              setMasterSelectedKeys(
+                validMasterSelectedKeys.filter(
+                  (id) => !filteredMasterRows.some((o) => o.key === id)
+                )
+              )
+            }
+          >
+            {vi ? 'Bỏ chọn tất cả' : 'Unselect all shown'}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setMasterFilter({});
+              setMasterSearchQuery('');
+            }}
+          >
+            {vi ? 'Xóa bộ lọc' : 'Clear Filter'}
+          </button>
+        </div>
+      </div>
+
+      <div className="po-scroll full-po-list">
+        <Table>
+          <colgroup>
+            {[3, 13, 13, 14, 15, 9, 9, 24].map((width, i) => (
+              <col key={i} style={{ width: width + '%' }} />
+            ))}
+          </colgroup>
+          <TableHeader>
+            <TableRow>
+              <TableHead>
+                <div className="po-column-heading po-select-heading">✓</div>
+                <div className="po-filter-space" aria-hidden="true" />
+              </TableHead>
+              {masterColumns.map(([key, label]) => {
+                const isNumCol = key === 'totalCtns' || key === 'totalPairs';
+                return (
+                  <TableHead key={key}>
+                    <div
+                      className={
+                        isNumCol
+                          ? 'po-column-heading text-center'
+                          : 'po-column-heading'
+                      }
+                    >
+                      {label}
+                    </div>
+                    <ColumnFilter
+                      label={label}
+                      values={masterFilterOptions[key] || []}
+                      numeric={isNumCol}
+                      selected={masterFilter[key] || []}
+                      language={language}
+                      display={(value) =>
+                        isNumCol
+                          ? value === '—'
+                            ? '—'
+                            : Number(value).toLocaleString()
+                          : value
+                      }
+                      onChange={(values) =>
+                        setMasterFilter((current) => ({
+                          ...current,
+                          [key]: values,
+                        }))
+                      }
+                    />
+                  </TableHead>
+                );
+              })}
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {!filteredMasterRows.length && (
+              <TableRow>
+                <TableCell
+                  colSpan={masterColumns.length + 1}
+                  className="po-empty-result"
+                >
+                  {vi
+                    ? 'Chưa có PO nào trong Master File (hoặc đã chuyển hết sang Packing List).'
+                    : 'No POs in Master File.'}
+                </TableCell>
+              </TableRow>
+            )}
+            {filteredMasterRows.map((m) => {
+              const isChecked = masterSelectedSet.has(m.key);
+              return (
+                <TableRow
+                  key={m.key}
+                  className="selectable-po-row"
+                  data-selected={isChecked}
+                  onClick={(e) => {
+                    if (
+                      (e.target as HTMLElement).closest(
+                        'button,a,input,[role=checkbox]'
+                      )
+                    ) {
+                      return;
+                    }
+                    setMasterSelectedKeys((prev) =>
+                      prev.includes(m.key)
+                        ? prev.filter((k) => k !== m.key)
+                        : [...prev, m.key]
+                    );
+                  }}
+                >
+                  <TableCell>
+                    <Checkbox
+                      aria-label={'Select ' + m.wsvPo}
+                      checked={isChecked}
+                      onCheckedChange={(c) =>
+                        setMasterSelectedKeys((prev) =>
+                          c
+                            ? [...new Set([...prev, m.key])]
+                            : prev.filter((k) => k !== m.key)
+                        )
+                      }
+                    />
+                  </TableCell>
+                  <TableCell>
+                    <b className="po-number">{m.wsvPo || '—'}</b>
+                  </TableCell>
+                  <TableCell>{m.factoryPo || '—'}</TableCell>
+                  <TableCell>{m.buyerItem || '—'}</TableCell>
+                  <TableCell>{m.colorWay || '—'}</TableCell>
+                  <TableCell>
+                    <CenteredLeftAlignedNumber value={m.totalCtns} minCh={4} />
+                  </TableCell>
+                  <TableCell>
+                    <CenteredLeftAlignedNumber value={m.totalPairs} minCh={5} />
+                  </TableCell>
+                  <TableCell>{m.sourceFile || '—'}</TableCell>
+                </TableRow>
+              );
+            })}
+          </TableBody>
+        </Table>
+      </div>
+    </section>
+  );
+
+  // ============================================================================
+  // RENDER PHẦN TAB 3 (IMPORT PP — LINK VỚI PO Ở TAB 1)
+  // ============================================================================
+  const renderImportPpPanel = () => (
+    <section className="panel">
+      <div className="panel-body">
+        <div className="row wrap">
+          <input
+            ref={ppInputRef}
+            type="file"
+            accept=".xlsx,.xls"
+            multiple
+            hidden
+            onChange={handleImportPPFiles}
+          />
+          <button
+            type="button"
+            className="primary"
+            disabled={isImporting}
+            onClick={() => ppInputRef.current?.click()}
+          >
+            <FileSpreadsheet size={16} />
+            {vi ? 'Nhập PP' : 'Import PP'}
+          </button>
+
+          <button
+            type="button"
+            className="danger"
+            disabled={isImporting || validPpSelectedKeys.length === 0}
+            onClick={handleDeleteSelectedPpRows}
+          >
+            <Trash2 size={16} />
+            {validPpSelectedKeys.length > 0
+              ? `${vi ? 'Xóa PP đã chọn' : 'Delete selected'} (${validPpSelectedKeys.length})`
+              : vi
+              ? 'Xóa PP đã chọn'
+              : 'Delete selected'}
+          </button>
+
+          <div className="row grow" style={{ minWidth: '220px' }}>
+            <Search size={16} />
+            <input
+              className="grow"
+              type="text"
+              value={ppSearchQuery}
+              onChange={(e) => setPpSearchQuery(e.target.value)}
+              placeholder={
+                vi
+                  ? 'Tìm WSV PO, ON PO, Source File...'
+                  : 'Search WSV PO, ON PO, Source File...'
+              }
+            />
+          </div>
+        </div>
+
+        {statusMessage && (
+          <p className="mt" style={{ color: '#15803d', fontWeight: 600 }}>
+            {statusMessage}
+          </p>
+        )}
+        {errorMessage && <p className="error mt">{errorMessage}</p>}
+      </div>
+
+      <div className="toolbar">
+        <span>
+          {vi ? 'Tổng PP đã nhập' : 'Total PP POs'}:{' '}
+          <b>{ppAggregatedRows.length}</b> ·{' '}
+          {vi ? 'Đã chọn' : 'Selected'}: <b>{validPpSelectedKeys.length}</b> ·{' '}
+          {vi ? 'Đang hiện' : 'Visible'}: <b>{filteredPpRows.length}</b>
+        </span>
+        <div className="row">
+          <button
+            type="button"
+            onClick={() =>
+              setPpSelectedKeys([
+                ...new Set([
+                  ...validPpSelectedKeys,
+                  ...filteredPpRows.map((o) => o.key),
+                ]),
+              ])
+            }
+          >
+            {vi ? 'Chọn tất cả đang hiện' : 'Select all shown'}
+          </button>
+          <button
+            type="button"
+            onClick={() =>
+              setPpSelectedKeys(
+                validPpSelectedKeys.filter(
+                  (id) => !filteredPpRows.some((o) => o.key === id)
+                )
+              )
+            }
+          >
+            {vi ? 'Bỏ chọn tất cả' : 'Unselect all shown'}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setPpFilter({});
+              setPpSearchQuery('');
+            }}
+          >
+            {vi ? 'Xóa bộ lọc' : 'Clear Filter'}
+          </button>
+        </div>
+      </div>
+
+      <div className="po-scroll full-po-list">
+        <Table>
+          <colgroup>
+            {[3, 12, 12, 13, 13, 8, 8, 11, 20].map((width, i) => (
+              <col key={i} style={{ width: width + '%' }} />
+            ))}
+          </colgroup>
+          <TableHeader>
+            <TableRow>
+              <TableHead>
+                <div className="po-column-heading po-select-heading">✓</div>
+                <div className="po-filter-space" aria-hidden="true" />
+              </TableHead>
+              {ppColumns.map(([key, label]) => {
+                const isNumCol = key === 'totalCtns' || key === 'totalPairs';
+                return (
+                  <TableHead key={key}>
+                    <div
+                      className={
+                        isNumCol
+                          ? 'po-column-heading text-center'
+                          : 'po-column-heading'
+                      }
+                    >
+                      {label}
+                    </div>
+                    <ColumnFilter
+                      label={label}
+                      values={ppFilterOptions[key] || []}
+                      numeric={isNumCol}
+                      selected={ppFilter[key] || []}
+                      language={language}
+                      display={(value) =>
+                        isNumCol
+                          ? value === '—'
+                            ? '—'
+                            : Number(value).toLocaleString()
+                          : value
+                      }
+                      onChange={(values) =>
+                        setPpFilter((current) => ({
+                          ...current,
+                          [key]: values,
+                        }))
+                      }
+                    />
+                  </TableHead>
+                );
+              })}
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {!filteredPpRows.length && (
+              <TableRow>
+                <TableCell
+                  colSpan={ppColumns.length + 1}
+                  className="po-empty-result"
+                >
+                  {vi
+                    ? 'Chưa có file PP nào được nhập.'
+                    : 'No PP files imported yet.'}
+                </TableCell>
+              </TableRow>
+            )}
+            {filteredPpRows.map((d) => {
+              const isChecked = ppSelectedSet.has(d.key);
+              const isLinked = activeMasterLookup.has(d.key);
+
+              return (
+                <TableRow
+                  key={d.key}
+                  className="selectable-po-row"
+                  data-selected={isChecked}
+                  onClick={(e) => {
+                    if (
+                      (e.target as HTMLElement).closest(
+                        'button,a,input,[role=checkbox]'
+                      )
+                    ) {
+                      return;
+                    }
+                    setPpSelectedKeys((prev) =>
+                      prev.includes(d.key)
+                        ? prev.filter((k) => k !== d.key)
+                        : [...prev, d.key]
+                    );
+                  }}
+                >
+                  <TableCell>
+                    <Checkbox
+                      aria-label={'Select ' + d.wsvPo}
+                      checked={isChecked}
+                      onCheckedChange={(c) =>
+                        setPpSelectedKeys((prev) =>
+                          c
+                            ? [...new Set([...prev, d.key])]
+                            : prev.filter((k) => k !== d.key)
+                        )
+                      }
+                    />
+                  </TableCell>
+                  <TableCell>
+                    <b className="po-number">{d.wsvPo || '—'}</b>
+                  </TableCell>
+                  <TableCell>{d.factoryPo || '—'}</TableCell>
+                  <TableCell>{d.buyerItem || '—'}</TableCell>
+                  <TableCell>{d.colorWay || '—'}</TableCell>
+                  <TableCell>
+                    <CenteredLeftAlignedNumber value={d.totalCtns} minCh={4} />
+                  </TableCell>
+                  <TableCell>
+                    <CenteredLeftAlignedNumber value={d.totalPairs} minCh={5} />
+                  </TableCell>
+                  <TableCell>
+                    {isLinked ? (
+                      <span className="badge status-Active">
+                        {d.linkedStatus}
+                      </span>
+                    ) : (
+                      <span className="badge">{d.linkedStatus}</span>
+                    )}
+                  </TableCell>
+                  <TableCell>{d.sourceFile || '—'}</TableCell>
+                </TableRow>
+              );
+            })}
+          </TableBody>
+        </Table>
+      </div>
+    </section>
+  );
+
+  return (
+    <>
+      {isAdmin ? (
+        <Tabs
+          value={activeTab}
+          onValueChange={(v) => {
+            setErrorMessage('');
+            setStatusMessage('');
+            setActiveTab(v as 'main' | 'master' | 'pp');
+          }}
+        >
+          <TabsList className="workspace-tabs">
+            <TabsTrigger value="main">
+              {vi ? 'Packing List' : 'Packing List'} ({roleDatabaseRows.length})
+            </TabsTrigger>
+            <TabsTrigger value="master">
+              Master File ({stagingMasterRecords.length})
+            </TabsTrigger>
+            <TabsTrigger value="pp">
+              {vi ? 'Nhập PP' : 'Import PP'} ({ppAggregatedRows.length})
+            </TabsTrigger>
+          </TabsList>
+
+          <TabsContent value="main">{renderMainPackingListPanel()}</TabsContent>
+          <TabsContent value="master">{renderMasterFilePanel()}</TabsContent>
+          <TabsContent value="pp">{renderImportPpPanel()}</TabsContent>
+        </Tabs>
+      ) : (
+        renderMainPackingListPanel()
+      )}
 
       {/* Modal matching Phiếu in_2.xlsx layout */}
       {isShowModalOpen && activeModalRow && (
@@ -1158,7 +2154,8 @@ export default function PPPackingWorkspace({
                       .toLocaleString()}
                   </span>
                   <span className="rounded bg-slate-100 px-2.5 py-1 font-semibold text-slate-700">
-                    EMPTY: {Number(activeModalRow.emptyCount || 0).toLocaleString()}
+                    EMPTY:{' '}
+                    {Number(activeModalRow.emptyCount || 0).toLocaleString()}
                   </span>
                 </div>
                 <span className="text-slate-500">

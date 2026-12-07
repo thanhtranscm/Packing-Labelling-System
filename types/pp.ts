@@ -3,12 +3,9 @@ export interface MasterPORecord {
   factoryPo: string;
   buyerItem: string;
   colorWay: string;
-  model?: string;
-  etd?: string;
-  reroute?: string;
-  totalPairs: number;
   totalCtns: number;
-  sourceFile?: string;
+  totalPairs: number;
+  sourceFile: string;
 }
 
 export interface PPDatabaseRow {
@@ -17,32 +14,39 @@ export interface PPDatabaseRow {
   factoryPo: string;
   buyerItem: string;
   colorWay: string;
-  sizeQty: Record<string, number>;
-  totalPairs: number;
   totalCtns: number;
+  totalPairs: number;
   emptyCount: number;
   sequenceValid: boolean;
-  firstCarton: number;
-  lastCarton: number;
+  sizeQty: Record<string, number>;
   sourceFile: string;
+  importedAt: string;
 }
 
 export interface PPCartonRow {
+  wsvPo: string;
+  factoryPo: string;
   cartonNo: number;
   size: string;
   qty: number;
+  isMix: boolean;
 }
 
 export interface PPWorkspaceState {
   masterRecords: MasterPORecord[];
+  activeMasterRecords?: MasterPORecord[];
   databaseRows: PPDatabaseRow[];
   cartonRowsByPo: Record<string, PPCartonRow[]>;
-  selectedWsvPo?: string;
-  selectedFactoryPo?: string;
-  updatedAt?: string;
+  selectedWsvPo: string;
+  selectedFactoryPo: string;
+  updatedAt: string;
 }
 
 export const STANDARD_SIZES: string[] = [
+  '1',
+  '1.5',
+  '2',
+  '2.5',
   '3',
   '3.5',
   '4',
@@ -64,12 +68,11 @@ export const STANDARD_SIZES: string[] = [
   '12',
   '12.5',
   '13',
-  '13.5',
-  '14',
 ];
 
 export const EMPTY_PP_WORKSPACE: PPWorkspaceState = {
   masterRecords: [],
+  activeMasterRecords: [],
   databaseRows: [],
   cartonRowsByPo: {},
   selectedWsvPo: '',
