@@ -13,6 +13,16 @@ import {
   X,
 } from 'lucide-react';
 import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table';
+import { Checkbox } from '@/components/ui/checkbox';
+import ColumnFilter from '@/app/column-filter';
+import {
   generatePhieuInWorkbook,
   mergePPWorkspace,
   parseMasterPlanBuffer,
@@ -77,7 +87,6 @@ export default function PPPackingWorkspace({
 }: PPPackingWorkspaceProps) {
   const masterInputRef = useRef<HTMLInputElement | null>(null);
   const ppInputRef = useRef<HTMLInputElement | null>(null);
-  const tableWrapRef = useRef<HTMLDivElement | null>(null);
 
   const [isImporting, setIsImporting] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
@@ -92,16 +101,8 @@ export default function PPPackingWorkspace({
   const [modalPoKeys, setModalPoKeys] = useState<string[]>([]);
   const [activeModalKey, setActiveModalKey] = useState<string>('');
 
-  // Column filter state
-  const [openFilterCol, setOpenFilterCol] = useState<ColumnKey | null>(null);
-  const [popoverQuery, setPopoverQuery] = useState('');
-  const [columnFilters, setColumnFilters] = useState<
-    Partial<Record<ColumnKey, string[]>>
-  >({});
-  const [sortConfig, setSortConfig] = useState<{
-    key: ColumnKey;
-    dir: 'asc' | 'desc';
-  } | null>(null);
+  // Column filter state matching PO Control
+  const [filter, setFilter] = useState<Record<string, string[]>>({});
 
   const vi = language === 'VI';
 
@@ -109,38 +110,23 @@ export default function PPPackingWorkspace({
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setIsShowModalOpen(false);
-        setOpenFilterCol(null);
-      }
-    };
-    const handleClickOutside = (e: MouseEvent) => {
-      if (
-        tableWrapRef.current &&
-        !tableWrapRef.current.contains(e.target as Node)
-      ) {
-        setOpenFilterCol(null);
       }
     };
     window.addEventListener('keydown', handleKeyDown);
-    document.addEventListener('mousedown', handleClickOutside);
-    return () => {
-      window.removeEventListener('keydown', handleKeyDown);
-      document.removeEventListener('mousedown', handleClickOutside);
-    };
+    return () => window.removeEventListener('keydown', handleKeyDown);
   }, []);
 
-  // Refresh when switching to User view or periodically while in User view
+  // Sync latest server data when opening or viewing as User
   useEffect(() => {
     if (!onRefreshWorkspace) return;
-    if (!isAdmin) {
-      Promise.resolve(onRefreshWorkspace()).catch(() => {});
-    }
-  }, [isAdmin, onRefreshWorkspace]);
+    Promise.resolve(onRefreshWorkspace()).catch(() => {});
+  }, [isAdmin]);
 
   useEffect(() => {
     if (!onRefreshWorkspace || isAdmin) return;
     const timer = window.setInterval(() => {
       Promise.resolve(onRefreshWorkspace()).catch(() => {});
-    }, 4000);
+    }, 5000);
     return () => window.clearInterval(timer);
   }, [onRefreshWorkspace, isAdmin]);
 
@@ -297,29 +283,42 @@ export default function PPPackingWorkspace({
     return Array.from(poMap.values());
   }, [ppWorkspace.databaseRows, masterLookup, isAdmin]);
 
-  const getColumnValue = (row: AggregatedPORow, key: ColumnKey): string => {
+  const columns: [ColumnKey, string][] = [
+    ['wsvPo', 'WSV PO'],
+    ['factoryPo', 'ON PO'],
+    ['buyerItem', 'BUYER ITEM'],
+    ['colorWay', 'COLOR WAY'],
+    ['totalCtns', 'CTNS'],
+    ['totalPairs', 'PAIRS'],
+    ['checkStatus', 'CHECK'],
+    ['sourceFile', 'SOURCE FILE'],
+  ];
+
+  const cellFilterDisplayValue = (row: AggregatedPORow, key: ColumnKey): string => {
     if (key === 'totalCtns' || key === 'totalPairs') {
-      return String(Number(row[key] || 0));
+      return String(Number(row[key] ?? 0));
     }
-    return String(row[key] || '');
+    return String(row[key] || '—');
   };
 
-  const getDistinctValues = (key: ColumnKey): string[] => {
-    const set = new Set<string>();
-    for (const r of roleDatabaseRows) {
-      set.add(getColumnValue(r, key));
-    }
-    return Array.from(set).sort((a, b) => a.localeCompare(b));
-  };
-
-  const hasActiveFilters = useMemo(() => {
-    if (searchQuery.trim() || sortConfig) return true;
-    return Object.values(columnFilters).some((arr) => arr && arr.length > 0);
-  }, [searchQuery, sortConfig, columnFilters]);
+  const filterOptions = useMemo(() => {
+    return Object.fromEntries(
+      columns.map(([key]) => {
+        const distinct = Array.from(
+          new Set(roleDatabaseRows.map((row) => cellFilterDisplayValue(row, key)))
+        ).sort((a, b) =>
+          key === 'totalCtns' || key === 'totalPairs'
+            ? Number(a) - Number(b)
+            : a.localeCompare(b)
+        );
+        return [key, distinct];
+      })
+    ) as Record<ColumnKey, string[]>;
+  }, [roleDatabaseRows]);
 
   const filteredRows = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    let list = roleDatabaseRows.filter((d) => {
+    return roleDatabaseRows.filter((d) => {
       if (q) {
         const matchSearch = [
           d.wsvPo,
@@ -335,65 +334,13 @@ export default function PPPackingWorkspace({
         if (!matchSearch) return false;
       }
 
-      for (const [colKey, selectedVals] of Object.entries(columnFilters)) {
-        if (selectedVals && selectedVals.length > 0) {
-          const val = getColumnValue(d, colKey as ColumnKey);
-          if (!selectedVals.includes(val)) return false;
-        }
-      }
-
-      return true;
-    });
-
-    if (sortConfig) {
-      const { key, dir } = sortConfig;
-      list = [...list].sort((a, b) => {
-        let cmp = 0;
-        if (key === 'totalCtns' || key === 'totalPairs') {
-          cmp = Number(a[key] || 0) - Number(b[key] || 0);
-        } else {
-          cmp = String(a[key] || '').localeCompare(String(b[key] || ''));
-        }
-        return dir === 'asc' ? cmp : -cmp;
+      return columns.every(([k]) => {
+        const sel = filter[k];
+        if (!sel || sel.length === 0) return true;
+        return sel.includes(cellFilterDisplayValue(d, k));
       });
-    }
-
-    return list;
-  }, [roleDatabaseRows, searchQuery, columnFilters, sortConfig]);
-
-  const toggleColumnFilterValue = (col: ColumnKey, value: string) => {
-    setColumnFilters((prev) => {
-      const current = prev[col] || [];
-      const nextVals = current.includes(value)
-        ? current.filter((v) => v !== value)
-        : [...current, value];
-      return { ...prev, [col]: nextVals };
     });
-  };
-
-  const clearColumnFilter = (col: ColumnKey) => {
-    setColumnFilters((prev) => {
-      const next = { ...prev };
-      delete next[col];
-      return next;
-    });
-    if (sortConfig?.key === col) {
-      setSortConfig(null);
-    }
-  };
-
-  const resetAllFilters = () => {
-    setSearchQuery('');
-    setColumnFilters({});
-    setSortConfig(null);
-    setOpenFilterCol(null);
-    setPopoverQuery('');
-  };
-
-  const visibleKeySet = useMemo(
-    () => new Set(filteredRows.map((d) => d.key)),
-    [filteredRows]
-  );
+  }, [roleDatabaseRows, searchQuery, filter]);
 
   const validSelectedKeys = useMemo(
     () =>
@@ -401,31 +348,20 @@ export default function PPPackingWorkspace({
     [selectedKeys, roleDatabaseRows]
   );
 
+  const selectedKeySet = useMemo(
+    () => new Set(validSelectedKeys),
+    [validSelectedKeys]
+  );
+
   const selectedRowsWithPp = useMemo(
     () =>
       roleDatabaseRows.filter(
         (d) =>
-          validSelectedKeys.includes(d.key) &&
+          selectedKeySet.has(d.key) &&
           (normalizedCartonsMap.get(d.key) || []).length > 0
       ),
-    [roleDatabaseRows, validSelectedKeys, normalizedCartonsMap]
+    [roleDatabaseRows, selectedKeySet, normalizedCartonsMap]
   );
-
-  const allVisibleChecked =
-    filteredRows.length > 0 &&
-    filteredRows.every((d) => validSelectedKeys.includes(d.key));
-
-  const toggleSelectAllVisible = () => {
-    if (allVisibleChecked) {
-      setSelectedKeys((prev) => prev.filter((k) => !visibleKeySet.has(k)));
-    } else {
-      const next = new Set(validSelectedKeys);
-      for (const d of filteredRows) {
-        next.add(d.key);
-      }
-      setSelectedKeys(Array.from(next));
-    }
-  };
 
   const toggleSelectRow = (key: string) => {
     setSelectedKeys((prev) =>
@@ -515,7 +451,6 @@ export default function PPPackingWorkspace({
       });
 
       await onSavePPWorkspace(merged);
-      if (onRefreshWorkspace) await Promise.resolve(onRefreshWorkspace());
       setStatusMessage(
         vi
           ? `Đã nhập ${importedMasterRecords.length} PO từ file gốc và đồng bộ lên hệ thống.`
@@ -570,7 +505,6 @@ export default function PPPackingWorkspace({
       });
 
       await onSavePPWorkspace(merged);
-      if (onRefreshWorkspace) await Promise.resolve(onRefreshWorkspace());
       setStatusMessage(
         vi
           ? `Đã nhập ${files.length} file PP và lưu lên hệ thống.`
@@ -624,7 +558,6 @@ export default function PPPackingWorkspace({
         cartonRowsByPo: nextCartonRowsByPo,
         updatedAt: new Date().toISOString(),
       });
-      if (onRefreshWorkspace) await Promise.resolve(onRefreshWorkspace());
 
       const deletedCount = validSelectedKeys.length;
       setSelectedKeys([]);
@@ -660,7 +593,6 @@ export default function PPPackingWorkspace({
         cartonRowsByPo: {},
         updatedAt: new Date().toISOString(),
       });
-      if (onRefreshWorkspace) await Promise.resolve(onRefreshWorkspace());
       setStatusMessage(
         vi ? 'Đã xóa toàn bộ PO và PP.' : 'Cleared all PO & PP data.'
       );
@@ -682,7 +614,7 @@ export default function PPPackingWorkspace({
       overrideRows && overrideRows.length > 0
         ? overrideRows
         : validSelectedKeys.length > 0
-        ? roleDatabaseRows.filter((d) => validSelectedKeys.includes(d.key))
+        ? roleDatabaseRows.filter((d) => selectedKeySet.has(d.key))
         : [];
 
     const targetRows = candidateRows.filter(
@@ -735,447 +667,313 @@ export default function PPPackingWorkspace({
     }
   };
 
-  const columns: { key: ColumnKey; label: string }[] = [
-    { key: 'wsvPo', label: 'WSV PO' },
-    { key: 'factoryPo', label: 'ON PO' },
-    { key: 'buyerItem', label: 'BUYER ITEM' },
-    { key: 'colorWay', label: 'COLOR WAY' },
-    { key: 'totalCtns', label: 'CTNS' },
-    { key: 'totalPairs', label: 'PAIRS' },
-    { key: 'checkStatus', label: 'CHECK' },
-    { key: 'sourceFile', label: 'SOURCE FILE' },
-  ];
-
-  const matchingPopoverValues = useMemo(() => {
-    if (!openFilterCol) return [];
-    const all = getDistinctValues(openFilterCol);
-    const q = popoverQuery.trim().toLowerCase();
-    if (!q) return all;
-    return all.filter((v) => v.toLowerCase().includes(q));
-  }, [openFilterCol, popoverQuery, roleDatabaseRows]);
-
   return (
-    <div className="space-y-4">
-      {/* Toolbar */}
+    <>
       <section className="panel">
-        <div className="panel-body space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2.5">
-            <div className="flex flex-wrap items-center gap-2 flex-1 min-w-[260px]">
-              {isAdmin && (
-                <>
-                  <input
-                    ref={masterInputRef}
-                    type="file"
-                    accept=".xlsx,.xls"
-                    multiple
-                    className="hidden"
-                    onChange={handleImportMasterFiles}
-                  />
-                  <button
-                    type="button"
-                    disabled={isImporting}
-                    onClick={() => masterInputRef.current?.click()}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
-                  >
-                    <Upload size={15} />
-                    {vi ? '+ Nhập Master' : '+ Import'}
-                  </button>
-
-                  <input
-                    ref={ppInputRef}
-                    type="file"
-                    accept=".xlsx,.xls"
-                    multiple
-                    className="hidden"
-                    onChange={handleImportPPFiles}
-                  />
-                  <button
-                    type="button"
-                    disabled={isImporting}
-                    onClick={() => ppInputRef.current?.click()}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
-                  >
-                    <FileSpreadsheet size={15} />
-                    {vi ? '+ Nhập PP' : '+ Import PP'}
-                  </button>
-                </>
-              )}
-
-              <div className="relative flex-1 min-w-[240px] max-w-sm">
-                <Search
-                  size={15}
-                  className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
-                />
+        <div className="panel-body">
+          <div className="row wrap">
+            {isAdmin && (
+              <>
                 <input
-                  type="text"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  style={{ paddingLeft: '36px' }}
-                  placeholder={
-                    vi
-                      ? 'Tìm WSV PO, ON PO, Buyer Item, Color...'
-                      : 'Search WSV PO, ON PO, Buyer Item, Color...'
-                  }
-                  className="w-full rounded-lg border border-slate-300 bg-white py-1.5 pr-3 text-sm text-slate-800 placeholder:text-slate-400 focus:border-blue-500 focus:outline-none"
+                  ref={masterInputRef}
+                  type="file"
+                  accept=".xlsx,.xls"
+                  multiple
+                  hidden
+                  onChange={handleImportMasterFiles}
                 />
-              </div>
-
-              {hasActiveFilters && (
                 <button
                   type="button"
-                  onClick={resetAllFilters}
-                  className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-slate-100 px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-200"
+                  className="primary"
+                  disabled={isImporting}
+                  onClick={() => masterInputRef.current?.click()}
                 >
-                  <X size={13} />
-                  {vi ? 'Clear Filter' : 'Clear Filter'}
+                  <Upload size={16} />
+                  {vi ? 'Nhập Master' : 'Import'}
                 </button>
-              )}
-            </div>
 
-            <div className="flex flex-wrap items-center gap-2">
-              {onRefreshWorkspace && (
-                <button
-                  type="button"
-                  disabled={isRefreshing}
-                  onClick={handleManualRefresh}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
-                >
-                  <RefreshCw
-                    size={15}
-                    className={isRefreshing ? 'animate-spin' : ''}
-                  />
-                  {vi ? 'Sync' : 'Sync'}
-                </button>
-              )}
-
-              <button
-                type="button"
-                disabled={selectedRowsWithPp.length === 0}
-                onClick={() => handleOpenShowModal()}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-1.5 text-sm font-semibold text-white shadow-sm hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-400"
-              >
-                <Eye size={15} />
-                Show
-                {selectedRowsWithPp.length > 0
-                  ? ` (${selectedRowsWithPp.length})`
-                  : ''}
-              </button>
-
-              {isAdmin && hasUnsyncedLocalData && (
+                <input
+                  ref={ppInputRef}
+                  type="file"
+                  accept=".xlsx,.xls"
+                  multiple
+                  hidden
+                  onChange={handleImportPPFiles}
+                />
                 <button
                   type="button"
                   disabled={isImporting}
-                  onClick={() => onSavePPWorkspace(ppWorkspace)}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-amber-600 px-3 py-1.5 text-sm font-semibold text-white shadow-sm hover:bg-amber-700 disabled:opacity-50"
+                  onClick={() => ppInputRef.current?.click()}
                 >
-                  <CloudUpload size={15} />
-                  {vi
-                    ? `Sync to Server (${(ppWorkspace.databaseRows || []).length} PO)`
-                    : `Sync to Server (${(ppWorkspace.databaseRows || []).length} POs)`}
+                  <FileSpreadsheet size={16} />
+                  {vi ? 'Nhập PP' : 'Import PP'}
                 </button>
-              )}
 
-              {/* Always visible: dimmed when none selected, bright when selected */}
-              {isAdmin && (
                 <button
                   type="button"
+                  className="danger"
                   disabled={isImporting || validSelectedKeys.length === 0}
                   onClick={handleDeleteSelectedPOs}
-                  className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-sm font-semibold transition-all ${
-                    validSelectedKeys.length > 0
-                      ? 'border-red-300 bg-red-50 text-red-700 hover:bg-red-100 cursor-pointer'
-                      : 'border-slate-200 bg-slate-100 text-slate-400 opacity-60 cursor-not-allowed'
-                  }`}
                 >
-                  <Trash2 size={15} />
+                  <Trash2 size={16} />
                   {validSelectedKeys.length > 0
-                    ? `Selected (${validSelectedKeys.length})`
-                    : 'Selected'}
+                    ? `${vi ? 'Xóa mục đã chọn' : 'Delete selected'} (${validSelectedKeys.length})`
+                    : vi
+                    ? 'Xóa mục đã chọn'
+                    : 'Delete selected'}
                 </button>
-              )}
 
-              {isAdmin && (
                 <button
                   type="button"
+                  className="danger"
                   disabled={isImporting || roleDatabaseRows.length === 0}
                   onClick={handleClearData}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-red-50 hover:text-red-700 hover:border-red-300 disabled:opacity-50"
                 >
-                  <Trash2 size={15} />
-                  {vi ? 'Clear All' : 'Clear All'}
+                  <Trash2 size={16} />
+                  {vi ? 'Xóa toàn bộ' : 'Clear All'}
                 </button>
-              )}
 
+                {hasUnsyncedLocalData && (
+                  <button
+                    type="button"
+                    className="orange"
+                    disabled={isImporting}
+                    onClick={() => onSavePPWorkspace(ppWorkspace)}
+                  >
+                    <CloudUpload size={16} />
+                    {vi
+                      ? `Sync lên Server (${(ppWorkspace.databaseRows || []).length} PO)`
+                      : `Sync to Server (${(ppWorkspace.databaseRows || []).length} POs)`}
+                  </button>
+                )}
+              </>
+            )}
+
+            {onRefreshWorkspace && (
               <button
                 type="button"
-                disabled={isExporting || selectedRowsWithPp.length === 0}
-                onClick={() => handleExportPackingList()}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-800 hover:bg-slate-50 disabled:opacity-50"
+                disabled={isRefreshing}
+                onClick={handleManualRefresh}
               >
-                <Download size={15} />
-                {vi ? 'Export Packing List' : 'Export Packing List'}
-                {selectedRowsWithPp.length > 0
-                  ? ` (${selectedRowsWithPp.length})`
-                  : ''}
+                <RefreshCw
+                  size={16}
+                  className={isRefreshing ? 'animate-spin' : ''}
+                />
+                {vi ? 'Đồng bộ' : 'Sync'}
               </button>
+            )}
+
+            <button
+              type="button"
+              className="primary"
+              disabled={selectedRowsWithPp.length === 0}
+              onClick={() => handleOpenShowModal()}
+            >
+              <Eye size={16} />
+              Show
+              {selectedRowsWithPp.length > 0
+                ? ` (${selectedRowsWithPp.length})`
+                : ''}
+            </button>
+
+            <button
+              type="button"
+              className="export-usage"
+              disabled={isExporting || selectedRowsWithPp.length === 0}
+              onClick={() => handleExportPackingList()}
+            >
+              <Download size={16} />
+              {vi ? 'Xuất Packing List' : 'Export Packing List'}
+              {selectedRowsWithPp.length > 0
+                ? ` (${selectedRowsWithPp.length})`
+                : ''}
+            </button>
+
+            <div className="row grow" style={{ minWidth: '220px' }}>
+              <Search size={16} />
+              <input
+                className="grow"
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder={
+                  vi
+                    ? 'Tìm WSV PO, ON PO, Buyer Item, Color...'
+                    : 'Search WSV PO, ON PO, Buyer Item, Color...'
+                }
+              />
             </div>
           </div>
 
-          {(statusMessage || errorMessage) && (
-            <div className="pt-1">
-              {statusMessage && (
-                <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-800">
-                  {statusMessage}
-                </div>
-              )}
-              {errorMessage && (
-                <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-red-700">
-                  {errorMessage}
-                </div>
-              )}
-            </div>
+          {statusMessage && (
+            <p className="mt" style={{ color: '#15803d', fontWeight: 600 }}>
+              {statusMessage}
+            </p>
           )}
+          {errorMessage && <p className="error mt">{errorMessage}</p>}
         </div>
-      </section>
 
-      {/* PO & PP Database Table — Full list shown without inner vertical scroll clipping */}
-      <section className="panel" ref={tableWrapRef}>
-        <div className="panel-body">
-          <div className="mb-3 flex items-center justify-between">
-            <h3 className="text-base font-bold text-slate-900">
-              {vi
-                ? `PO & PP Database (${roleDatabaseRows.length})`
-                : `PO & PP Database (${roleDatabaseRows.length})`}
-            </h3>
-            <span className="text-xs text-slate-500">
-              {vi
-                ? `Showing ${filteredRows.length} / ${roleDatabaseRows.length} POs`
-                : `Showing ${filteredRows.length} / ${roleDatabaseRows.length} POs`}
-            </span>
+        {/* Toolbar identical to PO Control */}
+        <div className="toolbar">
+          <span>
+            {vi ? 'Tổng PO' : 'Total POs'}: <b>{roleDatabaseRows.length}</b> ·{' '}
+            {vi ? 'PO đã chọn' : 'Selected POs'}:{' '}
+            <b>{validSelectedKeys.length}</b> ·{' '}
+            {vi ? 'PO đang hiện' : 'Visible POs'}: <b>{filteredRows.length}</b>
+          </span>
+          <div className="row">
+            <button
+              type="button"
+              onClick={() =>
+                setSelectedKeys([
+                  ...new Set([
+                    ...validSelectedKeys,
+                    ...filteredRows.map((o) => o.key),
+                  ]),
+                ])
+              }
+            >
+              {vi ? 'Chọn tất cả đang hiện' : 'Select all shown'}
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                setSelectedKeys(
+                  validSelectedKeys.filter(
+                    (id) => !filteredRows.some((o) => o.key === id)
+                  )
+                )
+              }
+            >
+              {vi ? 'Bỏ chọn tất cả' : 'Unselect all shown'}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setFilter({});
+                setSearchQuery('');
+              }}
+            >
+              {vi ? 'Xóa bộ lọc' : 'Clear Filter'}
+            </button>
           </div>
+        </div>
 
-          <div className="overflow-x-auto rounded-xl border border-slate-200">
-            <table className="w-full border-collapse text-left text-xs">
-              <thead>
-                <tr className="border-b border-slate-200 bg-slate-50/90 text-slate-800">
-                  <th className="w-11 px-3 py-2.5 text-center align-middle">
-                    <div className="flex items-center justify-center">
-                      <input
-                        type="checkbox"
-                        checked={allVisibleChecked}
-                        onChange={toggleSelectAllVisible}
-                        aria-label="Select all visible POs"
-                        style={{ width: '14px', height: '14px' }}
-                        className="rounded border-slate-300 cursor-pointer"
+        {/* Full PO list table — exact same structure & classes as PO Control (no inner scroll clipping) */}
+        <div className="po-scroll full-po-list">
+          <Table>
+            <colgroup>
+              {[3, 12, 12, 13, 13, 8, 8, 8, 23].map((width, i) => (
+                <col key={i} style={{ width: width + '%' }} />
+              ))}
+            </colgroup>
+            <TableHeader>
+              <TableRow>
+                <TableHead>
+                  <div className="po-column-heading po-select-heading">✓</div>
+                  <div className="po-filter-space" aria-hidden="true" />
+                </TableHead>
+                {columns.map(([key, label]) => (
+                  <TableHead key={key}>
+                    <div className="po-column-heading">{label}</div>
+                    <ColumnFilter
+                      label={label}
+                      values={filterOptions[key] || []}
+                      numeric={key === 'totalCtns' || key === 'totalPairs'}
+                      selected={filter[key] || []}
+                      language={language}
+                      display={(value) =>
+                        key === 'totalCtns' || key === 'totalPairs'
+                          ? Number(value).toLocaleString()
+                          : value
+                      }
+                      onChange={(values) =>
+                        setFilter((current) => ({ ...current, [key]: values }))
+                      }
+                    />
+                  </TableHead>
+                ))}
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {!filteredRows.length && (
+                <TableRow>
+                  <TableCell
+                    colSpan={columns.length + 1}
+                    className="po-empty-result"
+                  >
+                    {vi
+                      ? 'Không có PO phù hợp.'
+                      : 'No POs match the filters.'}
+                  </TableCell>
+                </TableRow>
+              )}
+              {filteredRows.map((d) => {
+                const isChecked = selectedKeySet.has(d.key);
+                const hasCartons =
+                  (normalizedCartonsMap.get(d.key) || []).length > 0;
+
+                return (
+                  <TableRow
+                    key={d.key}
+                    className="selectable-po-row"
+                    data-selected={isChecked}
+                    onClick={(e) => {
+                      if (
+                        (e.target as HTMLElement).closest(
+                          'button,a,input,[role=checkbox]'
+                        )
+                      ) {
+                        return;
+                      }
+                      toggleSelectRow(d.key);
+                    }}
+                    onDoubleClick={() => {
+                      if (hasCartons) {
+                        handleOpenShowModal([d.key]);
+                      }
+                    }}
+                  >
+                    <TableCell>
+                      <Checkbox
+                        aria-label={'Select ' + d.wsvPo}
+                        checked={isChecked}
+                        onCheckedChange={(c) =>
+                          setSelectedKeys((prev) =>
+                            c
+                              ? [...new Set([...prev, d.key])]
+                              : prev.filter((k) => k !== d.key)
+                          )
+                        }
                       />
-                    </div>
-                  </th>
-
-                  {columns.map((col) => {
-                    const activeVals = columnFilters[col.key] || [];
-                    const isOpen = openFilterCol === col.key;
-                    const summaryText =
-                      activeVals.length === 0
-                        ? 'ALL'
-                        : activeVals.length === 1
-                        ? activeVals[0] || '(Blank)'
-                        : `${activeVals.length} sel`;
-
-                    return (
-                      <th
-                        key={col.key}
-                        className="relative px-3 py-2 text-left align-top font-normal normal-case whitespace-nowrap"
-                      >
-                        <div className="text-[12px] font-bold uppercase tracking-wide text-slate-800">
-                          {col.label}
-                        </div>
-
-                        <div className="mt-1.5">
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setPopoverQuery('');
-                              setOpenFilterCol(isOpen ? null : col.key);
-                            }}
-                            className={`inline-flex h-5 max-w-[74px] items-center justify-between gap-1 rounded border bg-white px-1.5 text-[10px] leading-none transition-colors ${
-                              activeVals.length > 0 || isOpen
-                                ? 'border-blue-400 font-semibold text-blue-700'
-                                : 'border-slate-200 font-medium text-slate-400 hover:border-slate-300'
-                            }`}
-                          >
-                            <span className="truncate">{summaryText}</span>
-                            <span className="text-[8px] text-slate-400">▼</span>
-                          </button>
-                        </div>
-
-                        {isOpen && (
-                          <div
-                            onClick={(e) => e.stopPropagation()}
-                            className="fixed z-50 mt-1.5 w-64 rounded-lg border border-slate-200 bg-white p-2.5 text-xs text-slate-700 shadow-xl"
-                          >
-                            <input
-                              type="text"
-                              value={popoverQuery}
-                              onChange={(e) => setPopoverQuery(e.target.value)}
-                              placeholder="Type or paste to search..."
-                              className="mb-2 w-full rounded-md border border-blue-400 px-2 py-1 text-xs text-slate-800 focus:outline-none"
-                            />
-
-                            <div className="mb-2 flex items-center justify-between gap-1.5 text-[10px]">
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setColumnFilters((prev) => ({
-                                    ...prev,
-                                    [col.key]: matchingPopoverValues,
-                                  }))
-                                }
-                                className="rounded border border-slate-200 bg-white px-2 py-0.5 font-medium text-slate-700 hover:bg-slate-50"
-                              >
-                                Select results ({matchingPopoverValues.length})
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => clearColumnFilter(col.key)}
-                                className="rounded border border-slate-200 bg-white px-2 py-0.5 font-medium text-slate-500 hover:bg-slate-50"
-                              >
-                                Clear selection
-                              </button>
-                            </div>
-
-                            <div className="max-h-48 overflow-y-auto divide-y divide-slate-50">
-                              {matchingPopoverValues.length === 0 ? (
-                                <div className="py-3 text-center text-[11px] text-slate-400">
-                                  No matches
-                                </div>
-                              ) : (
-                                matchingPopoverValues.map((val) => {
-                                  const checked = activeVals.includes(val);
-                                  return (
-                                    <label
-                                      key={val || '(blank)'}
-                                      onClick={() =>
-                                        toggleColumnFilterValue(col.key, val)
-                                      }
-                                      className="flex cursor-pointer items-center gap-2 py-1.5 px-1 hover:bg-slate-50"
-                                    >
-                                      <input
-                                        type="checkbox"
-                                        checked={checked}
-                                        onChange={() => {}}
-                                        style={{
-                                          width: '13px',
-                                          height: '13px',
-                                          minWidth: '13px',
-                                        }}
-                                        className="rounded border-slate-300 cursor-pointer"
-                                      />
-                                      <span className="truncate text-[11px] text-slate-700">
-                                        {val || '(Blank)'}
-                                      </span>
-                                    </label>
-                                  );
-                                })
-                              )}
-                            </div>
-                          </div>
-                        )}
-                      </th>
-                    );
-                  })}
-                </tr>
-              </thead>
-
-              <tbody className="divide-y divide-slate-100 bg-white">
-                {filteredRows.length === 0 ? (
-                  <tr>
-                    <td
-                      colSpan={9}
-                      className="px-4 py-10 text-center text-sm text-slate-500"
-                    >
-                      {isAdmin
-                        ? vi
-                          ? 'Chưa có dữ liệu PO phù hợp. Hãy bấm "+ Nhập Master" hoặc "+ Nhập PP" để tải file lên.'
-                          : 'No matching PO data found. Click "+ Import" or "+ Import PP" to upload files.'
-                        : vi
-                        ? 'Chưa có PO nào có dữ liệu PP phù hợp.'
-                        : 'No matching POs with PP data available.'}
-                    </td>
-                  </tr>
-                ) : (
-                  filteredRows.map((d) => {
-                    const isChecked = validSelectedKeys.includes(d.key);
-                    const hasCartons =
-                      (normalizedCartonsMap.get(d.key) || []).length > 0;
-
-                    return (
-                      <tr
-                        key={d.key}
-                        onClick={() => toggleSelectRow(d.key)}
-                        onDoubleClick={() => {
-                          if (hasCartons) {
-                            handleOpenShowModal([d.key]);
-                          }
-                        }}
-                        className={`cursor-pointer transition-colors ${
-                          isChecked ? 'bg-blue-50/70' : 'hover:bg-slate-50'
-                        }`}
-                      >
-                        <td className="w-11 px-3 py-2.5 text-center align-middle">
-                          <div
-                            className="flex items-center justify-center"
-                            onClick={(e) => e.stopPropagation()}
-                          >
-                            <input
-                              type="checkbox"
-                              checked={isChecked}
-                              onChange={() => toggleSelectRow(d.key)}
-                              aria-label={`Select ${d.wsvPo}`}
-                              style={{ width: '14px', height: '14px' }}
-                              className="rounded border-slate-300 cursor-pointer"
-                            />
-                          </div>
-                        </td>
-                        <td className="px-3 py-2.5 text-left font-bold text-slate-900 whitespace-nowrap">
-                          {d.wsvPo || '—'}
-                        </td>
-                        <td className="px-3 py-2.5 text-left text-slate-700 whitespace-nowrap">
-                          {d.factoryPo || '—'}
-                        </td>
-                        <td className="px-3 py-2.5 text-left text-slate-700 whitespace-nowrap">
-                          {d.buyerItem || '—'}
-                        </td>
-                        <td className="px-3 py-2.5 text-left text-slate-700 whitespace-nowrap">
-                          {d.colorWay || '—'}
-                        </td>
-                        <td className="px-3 py-2.5 text-left font-medium tabular-nums text-slate-800 whitespace-nowrap">
-                          {Number(d.totalCtns || 0).toLocaleString()}
-                        </td>
-                        <td className="px-3 py-2.5 text-left font-medium tabular-nums text-slate-800 whitespace-nowrap">
-                          {Number(d.totalPairs || 0).toLocaleString()}
-                        </td>
-                        <td className="px-3 py-2.5 text-left whitespace-nowrap">
-                          {d.checkStatus === 'CHECK' ? (
-                            <span className="inline-block rounded bg-red-100 px-2 py-0.5 text-[11px] font-bold text-red-700">
-                              CHECK
-                            </span>
-                          ) : d.checkStatus === 'Master only' ? (
-                            <span className="inline-block rounded bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600">
-                              Master only
-                            </span>
-                          ) : null}
-                        </td>
-                        <td className="px-3 py-2.5 text-left text-slate-500 whitespace-nowrap">
-                          {d.sourceFile || '—'}
-                        </td>
-                      </tr>
-                    );
-                  })
-                )}
-              </tbody>
-            </table>
-          </div>
+                    </TableCell>
+                    <TableCell>
+                      <b className="po-number">{d.wsvPo || '—'}</b>
+                    </TableCell>
+                    <TableCell>{d.factoryPo || '—'}</TableCell>
+                    <TableCell>{d.buyerItem || '—'}</TableCell>
+                    <TableCell>{d.colorWay || '—'}</TableCell>
+                    <TableCell>
+                      {Number(d.totalCtns || 0).toLocaleString()}
+                    </TableCell>
+                    <TableCell>
+                      {Number(d.totalPairs || 0).toLocaleString()}
+                    </TableCell>
+                    <TableCell>
+                      {d.checkStatus === 'CHECK' ? (
+                        <span className="badge status-Cancelled">CHECK</span>
+                      ) : d.checkStatus === 'Master only' ? (
+                        <span className="badge">Master only</span>
+                      ) : (
+                        ''
+                      )}
+                    </TableCell>
+                    <TableCell>{d.sourceFile || '—'}</TableCell>
+                  </TableRow>
+                );
+              })}
+            </TableBody>
+          </Table>
         </div>
       </section>
 
@@ -1194,49 +992,39 @@ export default function PPPackingWorkspace({
                 <h2 className="text-base font-bold text-slate-900">
                   PACKING LIST — {activeModalRow.wsvPo}
                 </h2>
-                <span className="rounded-md bg-white border border-slate-200 px-2.5 py-0.5 text-xs font-semibold text-slate-700">
-                  ON PO: {activeModalRow.factoryPo}
-                </span>
+                <span className="badge">ON PO: {activeModalRow.factoryPo}</span>
                 {activeModalRow.buyerItem && (
-                  <span className="rounded-md bg-white border border-slate-200 px-2.5 py-0.5 text-xs font-medium text-slate-700">
-                    SKU: {activeModalRow.buyerItem}
-                  </span>
+                  <span className="badge">SKU: {activeModalRow.buyerItem}</span>
                 )}
                 {activeModalRow.colorWay && (
-                  <span className="rounded-md bg-white border border-slate-200 px-2.5 py-0.5 text-xs font-medium text-slate-700">
-                    {activeModalRow.colorWay}
-                  </span>
+                  <span className="badge">{activeModalRow.colorWay}</span>
                 )}
                 {activeModalRow.checkStatus === 'CHECK' && (
-                  <span className="rounded bg-red-100 px-2 py-0.5 text-xs font-bold text-red-700">
-                    CHECK
-                  </span>
+                  <span className="badge status-Cancelled">CHECK</span>
                 )}
               </div>
 
-              <div className="flex items-center gap-2">
+              <div className="row">
                 <button
                   type="button"
                   disabled={isExporting}
                   onClick={() => handleExportPackingList([activeModalRow])}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-100 disabled:opacity-50"
                 >
                   <Download size={14} />
-                  {vi ? 'Export This PO' : 'Export This PO'}
+                  {vi ? 'Xuất PO này' : 'Export This PO'}
                 </button>
                 <button
                   type="button"
                   onClick={() => setIsShowModalOpen(false)}
                   aria-label="Close modal"
-                  className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-200 hover:text-slate-800"
                 >
-                  <X size={18} />
+                  <X size={16} />
                 </button>
               </div>
             </div>
 
             {modalPoKeys.length > 1 && (
-              <div className="flex items-center gap-1.5 overflow-x-auto border-b border-slate-200 bg-white px-5 py-2">
+              <div className="row wrap border-b border-slate-200 bg-white px-5 py-2">
                 {modalPoKeys.map((k) => {
                   const po = roleDatabaseRows.find((r) => r.key === k);
                   if (!po) return null;
@@ -1245,12 +1033,8 @@ export default function PPPackingWorkspace({
                     <button
                       key={k}
                       type="button"
+                      className={active ? 'primary' : ''}
                       onClick={() => setActiveModalKey(k)}
-                      className={`shrink-0 rounded-lg px-3 py-1 text-xs font-semibold transition-colors ${
-                        active
-                          ? 'bg-blue-600 text-white'
-                          : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-                      }`}
                     >
                       {po.wsvPo} ({po.factoryPo})
                     </button>
@@ -1260,36 +1044,29 @@ export default function PPPackingWorkspace({
             )}
 
             <div className="border-b border-slate-200 bg-white px-5 py-3 space-y-2">
-              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                <div className="text-slate-500">
-                  {vi ? 'Source File:' : 'Source File:'}{' '}
-                  <span className="font-medium text-slate-800">
-                    {activeModalRow.sourceFile || '—'}
-                  </span>
-                </div>
-                <div className="flex flex-wrap items-center gap-4 text-sm font-bold text-slate-900">
+              <div className="row spread wrap">
+                <span>
+                  Source File: <b>{activeModalRow.sourceFile || '—'}</b>
+                </span>
+                <div className="row">
                   <span>
-                    CTNS: {activeModalRow.totalCtns.toLocaleString()}
+                    CTNS: <b>{activeModalRow.totalCtns.toLocaleString()}</b>
                   </span>
                   <span>
-                    PAIRS: {activeModalRow.totalPairs.toLocaleString()}
+                    PAIRS: <b>{activeModalRow.totalPairs.toLocaleString()}</b>
                   </span>
                   <span>
-                    EMPTY: {Number(activeModalRow.emptyCount || 0).toLocaleString()}
+                    EMPTY:{' '}
+                    <b>{Number(activeModalRow.emptyCount || 0).toLocaleString()}</b>
                   </span>
                 </div>
               </div>
 
               {activeModalSizeSummary.length > 0 && (
-                <div className="flex flex-wrap items-center gap-1.5 text-xs">
-                  <span className="mr-1 font-semibold text-slate-600">
-                    {vi ? 'Size Breakdown:' : 'Size Breakdown:'}
-                  </span>
+                <div className="row wrap">
+                  <b>{vi ? 'Tổng theo size:' : 'Size Breakdown:'}</b>
                   {activeModalSizeSummary.map(([sz, qty]) => (
-                    <span
-                      key={sz}
-                      className="rounded border border-slate-200 bg-slate-50 px-2 py-0.5 font-medium text-slate-700"
-                    >
+                    <span key={sz} className="badge">
                       Size {sz}: <strong>{qty.toLocaleString()}</strong>
                     </span>
                   ))}
@@ -1337,6 +1114,6 @@ export default function PPPackingWorkspace({
           </div>
         </div>
       )}
-    </div>
+    </>
   );
 }
