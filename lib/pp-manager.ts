@@ -54,7 +54,7 @@ function normalizeSizeLabel(val: unknown): string {
     return Number.isInteger(val) ? String(val) : String(Number(val.toFixed(2)));
   }
   const raw = normalizeText(val)
-    .replace(/^(size|sz|no\.?)\s*[:\-]?\s*/i, '')
+    .replace(/^(size|sz|shoes\s*size|no\.?)\s*[:\-]?\s*/i, '')
     .trim();
   if (!raw) return '';
   const num = Number(raw);
@@ -112,13 +112,24 @@ function worksheetToMatrix(ws: ExcelJS.Worksheet): SheetMatrix {
   return matrix;
 }
 
+function isIgnoredPoSheet(sheetName: string): boolean {
+  const s = normalizeHeader(sheetName);
+  return (
+    s.includes('firstlabel') ||
+    s.includes('airlabel') ||
+    s === 'template' ||
+    s === 'admin' ||
+    s === 'user'
+  );
+}
+
 function extractPoFromFileName(fileName: string): {
   wsvPo: string;
   factoryPo: string;
   ctnsFromName: number;
 } {
-  const wsvMatch = fileName.match(/(WSV[A-Z0-9_-]+)/i);
-  const poMatch = fileName.match(/(PO[A-Z0-9_-]+)/i);
+  const wsvMatch = fileName.match(/(WSV\d+)/i);
+  const poMatch = fileName.match(/(PO\d+)/i);
   const ctnMatch = fileName.match(/(\d+)\s*ctns?/i);
   return {
     wsvPo: wsvMatch ? wsvMatch[1].toUpperCase() : '',
@@ -127,69 +138,9 @@ function extractPoFromFileName(fileName: string): {
   };
 }
 
-function extractPoFromSheetMetadata(matrix: SheetMatrix): {
-  wsvPo: string;
-  factoryPo: string;
-  buyerItem: string;
-  colorWay: string;
-} {
-  let wsvPo = '';
-  let factoryPo = '';
-  let buyerItem = '';
-  let colorWay = '';
-
-  const limit = Math.min(matrix.length, 25);
-  for (let r = 0; r < limit; r++) {
-    const row = matrix[r] || [];
-    for (let c = 0; c < row.length; c++) {
-      const cellStr = normalizeText(row[c]);
-      if (!cellStr) continue;
-      const h = normalizeHeader(cellStr);
-      const nextVal = normalizeText(row[c + 1]);
-
-      if (!wsvPo && (h === 'wsvpo' || h.includes('wsvpo') || h === 'factorypo')) {
-        if (nextVal && normalizeHeader(nextVal) !== 'wsvpo') wsvPo = nextVal;
-      }
-      if (
-        !factoryPo &&
-        (h === 'onpo' ||
-          h === 'customerpo' ||
-          h === 'buyerpo' ||
-          h === 'pono' ||
-          h.includes('onpo'))
-      ) {
-        if (nextVal && normalizeHeader(nextVal) !== 'onpo') factoryPo = nextVal;
-      }
-      if (
-        !buyerItem &&
-        (h === 'buyeritem' || h === 'item' || h === 'style' || h === 'sku')
-      ) {
-        if (nextVal) buyerItem = nextVal;
-      }
-      if (
-        !colorWay &&
-        (h === 'colorway' || h === 'color' || h === 'colour')
-      ) {
-        if (nextVal) colorWay = nextVal;
-      }
-
-      if (!wsvPo) {
-        const mWsv = cellStr.match(/\b(WSV[A-Z0-9_-]{4,})\b/i);
-        if (mWsv) wsvPo = mWsv[1].toUpperCase();
-      }
-      if (!factoryPo) {
-        const mPo = cellStr.match(/\b(PO[0-9]{5,}[A-Z0-9_-]*)\b/i);
-        if (mPo) factoryPo = mPo[1].toUpperCase();
-      }
-    }
-  }
-
-  return { wsvPo, factoryPo, buyerItem, colorWay };
-}
-
 function detectHeaderRow(
   matrix: SheetMatrix,
-  maxScanRows = 50
+  maxScanRows = 30
 ): HeaderDetection | null {
   let bestScore = 0;
   let best: HeaderDetection | null = null;
@@ -215,10 +166,7 @@ function detectHeaderRow(
         colWsvPo < 0 &&
         (h === 'wsvpo' ||
           h === 'wsvpono' ||
-          h === 'wsvorder' ||
           h === 'factorypo' ||
-          h === 'so' ||
-          h === 'sono' ||
           h.includes('wsvpo'))
       ) {
         colWsvPo = c;
@@ -228,11 +176,8 @@ function detectHeaderRow(
           h === 'onpono' ||
           h === 'customerpo' ||
           h === 'buyerpo' ||
-          h === 'pono' ||
-          h === 'po' ||
           h.includes('onpo') ||
-          h.includes('customerpo') ||
-          h.includes('buyerpo'))
+          h.includes('customerpo'))
       ) {
         colFactoryPo = c;
       } else if (
@@ -240,11 +185,8 @@ function detectHeaderRow(
         (h === 'buyeritem' ||
           h === 'item' ||
           h === 'style' ||
-          h === 'styleno' ||
           h === 'sku' ||
-          h === 'article' ||
-          h.includes('buyeritem') ||
-          h.includes('styleno'))
+          h.includes('buyeritem'))
       ) {
         colBuyerItem = c;
       } else if (
@@ -252,20 +194,15 @@ function detectHeaderRow(
         (h === 'colorway' ||
           h === 'color' ||
           h === 'colour' ||
-          h === 'colourway' ||
-          h.includes('colorway') ||
-          h.includes('color'))
+          h.includes('colorway'))
       ) {
         colColorWay = c;
       } else if (
         colCtns < 0 &&
         (h === 'ctns' ||
           h === 'ctn' ||
-          h === 'cartons' ||
+          h === 'cartonnoctns' ||
           h === 'totalctns' ||
-          h === 'totalcartons' ||
-          h === 'box' ||
-          h === 'boxes' ||
           h.includes('ctn') ||
           h.includes('carton'))
       ) {
@@ -275,15 +212,12 @@ function detectHeaderRow(
         (h === 'pairs' ||
           h === 'pair' ||
           h === 'prs' ||
-          h === 'pr' ||
           h === 'qty' ||
           h === 'quantity' ||
+          h === 'quantityprs' ||
+          h === 'quantitypair' ||
           h === 'totalpairs' ||
-          h === 'totalprs' ||
-          h === 'totalqty' ||
           h === 'orderqty' ||
-          h === 'ttlpairs' ||
-          h === 'ttlprs' ||
           h.includes('pair') ||
           h.includes('prs') ||
           h.includes('qty'))
@@ -300,7 +234,7 @@ function detectHeaderRow(
     if (colCtns >= 0) score += 2;
     if (colPairs >= 0) score += 3;
 
-    if (score > bestScore && (colWsvPo >= 0 || colFactoryPo >= 0)) {
+    if (score > bestScore && colWsvPo >= 0 && colFactoryPo >= 0) {
       bestScore = score;
       best = {
         headerRowIdx: r,
@@ -314,19 +248,31 @@ function detectHeaderRow(
     }
   }
 
-  return bestScore >= 3 ? best : null;
+  return bestScore >= 6 ? best : null;
 }
 
-function isSummaryOrEmptyRow(textValues: string[]): boolean {
-  const joined = textValues.join(' ').toLowerCase();
-  if (!joined.trim()) return true;
-  if (
-    /^(total|grand total|sub total|subtotal|tổng|tổng cộng)\b/.test(
-      joined.trim()
-    )
-  ) {
-    return true;
-  }
+function isInvalidPoRow(wsvPo: string, factoryPo: string): boolean {
+  const w = normalizeHeader(wsvPo);
+  const f = normalizeHeader(factoryPo);
+  if (!w && !f) return true;
+  if (w === 'wsvpo' || f === 'onpo') return true;
+  const junkTokens = new Set([
+    'destination',
+    'warehouse',
+    'model',
+    'buyeritem',
+    'packingplan',
+    'packingplanno',
+    'workcell',
+    'qtypairs',
+    'qtycarton',
+    'qtylabel',
+    'etd',
+    'total',
+    'grandtotal',
+    'subtotal',
+  ]);
+  if (junkTokens.has(w) || junkTokens.has(f)) return true;
   return false;
 }
 
@@ -345,8 +291,10 @@ export async function parseMasterPlanBuffer(
 
   for (const ws of wb.worksheets) {
     if (ws.state === 'hidden' || ws.state === 'veryHidden') continue;
+    if (isIgnoredPoSheet(ws.name)) continue;
+
     const matrix = worksheetToMatrix(ws);
-    const header = detectHeaderRow(matrix, 50);
+    const header = detectHeaderRow(matrix, 30);
     if (!header) continue;
 
     for (let r = header.headerRowIdx + 1; r < matrix.length; r++) {
@@ -357,6 +305,8 @@ export async function parseMasterPlanBuffer(
         header.colFactoryPo >= 0
           ? normalizeText(row[header.colFactoryPo])
           : '';
+      if (isInvalidPoRow(wsvPo, factoryPo)) continue;
+
       const buyerItem =
         header.colBuyerItem >= 0
           ? normalizeText(row[header.colBuyerItem])
@@ -371,17 +321,6 @@ export async function parseMasterPlanBuffer(
         header.colPairs >= 0
           ? Math.round(parseNumeric(row[header.colPairs]))
           : 0;
-
-      if (isSummaryOrEmptyRow([wsvPo, factoryPo, buyerItem, colorWay])) {
-        continue;
-      }
-      if (!wsvPo && !factoryPo) continue;
-      if (
-        normalizeHeader(wsvPo) === 'wsvpo' ||
-        normalizeHeader(factoryPo) === 'onpo'
-      ) {
-        continue;
-      }
 
       const key = normPoKey(wsvPo, factoryPo);
       const existing = recordMap.get(key);
@@ -416,311 +355,133 @@ export async function parseMasterPlanBuffer(
 }
 
 /**
- * Tìm vị trí cột Size trên dòng header (hỗ trợ bảng ngang 14 cột Size hoặc nhiều hơn)
+ * Parse chi tiết thùng từ sheet General (hỗ trợ dải thùng First carton # / Last carton #,
+ * Shoes size, Quantity (pair), và các dòng thùng mix size kế thừa số thùng).
  */
-function detectSizeColumns(row: SheetMatrix[number]): Map<number, string> {
-  const sizeCols = new Map<number, string>();
-  for (let c = 0; c < row.length; c++) {
-    const raw = normalizeText(row[c]);
-    if (!raw) continue;
-    const cleaned = normalizeSizeLabel(raw);
-    if (
-      STANDARD_SIZES.includes(cleaned) ||
-      (/^(sz|size)\s*\d+(\.5)?$/i.test(raw) && cleaned !== '')
-    ) {
-      sizeCols.set(c, cleaned);
-    }
-  }
-  return sizeCols;
-}
-
-/**
- * Parse chi tiết từng thùng từ sheet General hoặc sheet chi tiết thùng
- */
-function parseCartonDetailSheet(
+function parseGeneralCartonSheet(
   matrix: SheetMatrix,
-  defaultWsvPo: string,
-  defaultFactoryPo: string
-): Map<string, PPCartonRow[]> {
-  const result = new Map<string, PPCartonRow[]>();
+  wsvPo: string,
+  factoryPo: string
+): PPCartonRow[] {
+  const rowsOut: PPCartonRow[] = [];
 
   let headerIdx = -1;
-  let colWsvPo = -1;
-  let colFactoryPo = -1;
-  let colCartonFrom = -1;
-  let colCartonTo = -1;
-  let colSingleSize = -1;
+  let colFirst = -1;
+  let colLast = -1;
+  let colSize = -1;
   let colQty = -1;
-  let sizeColumns = new Map<number, string>();
 
-  const scanLimit = Math.min(matrix.length, 50);
-  for (let r = 0; r < scanLimit; r++) {
+  for (let r = 0; r < Math.min(matrix.length, 25); r++) {
     const row = matrix[r] || [];
-    let cWsv = -1;
-    let cFac = -1;
-    let cFrom = -1;
-    let cTo = -1;
-    let cSize = -1;
-    let cQty = -1;
+    let fIdx = -1;
+    let lIdx = -1;
+    let sIdx = -1;
+    let qIdx = -1;
 
     for (let c = 0; c < row.length; c++) {
       const h = normalizeHeader(row[c]);
       if (!h) continue;
-      if (cWsv < 0 && (h === 'wsvpo' || h.includes('wsvpo'))) cWsv = c;
-      else if (
-        cFac < 0 &&
-        (h === 'onpo' ||
-          h === 'customerpo' ||
-          h === 'buyerpo' ||
-          h === 'pono' ||
-          h.includes('onpo'))
+      if (
+        fIdx < 0 &&
+        (h === 'firstcarton' ||
+          h === 'firstcartonno' ||
+          h === 'fromctn' ||
+          h === 'cartonfrom')
       ) {
-        cFac = c;
+        fIdx = c;
       } else if (
-        cFrom < 0 &&
-        (h === 'ctnno' ||
-          h === 'cartonno' ||
-          h === 'ctn' ||
-          h === 'carton' ||
-          h === 'from' ||
-          h === 'start' ||
-          h === 'ctnfrom' ||
-          h === 'cartonfrom' ||
-          h === 'no' ||
-          h.includes('ctnno') ||
-          h.includes('cartonno'))
+        lIdx < 0 &&
+        (h === 'lastcarton' ||
+          h === 'lastcartonno' ||
+          h === 'toctn' ||
+          h === 'cartonto')
       ) {
-        cFrom = c;
+        lIdx = c;
       } else if (
-        cTo < 0 &&
-        (h === 'to' || h === 'end' || h === 'ctnto' || h === 'cartonto')
+        sIdx < 0 &&
+        (h === 'shoessize' || h === 'size' || h === 'sz' || h.includes('size'))
       ) {
-        cTo = c;
+        sIdx = c;
       } else if (
-        cSize < 0 &&
-        (h === 'size' || h === 'sz' || h.includes('size'))
-      ) {
-        cSize = c;
-      } else if (
-        cQty < 0 &&
-        (h === 'qty' ||
+        qIdx < 0 &&
+        (h === 'quantitypair' ||
+          h === 'quantitypairs' ||
+          h === 'qtypair' ||
+          h === 'qtypairs' ||
+          h === 'qty' ||
           h === 'pairs' ||
-          h === 'pair' ||
-          h === 'prs' ||
-          h === 'total' ||
-          h === 'totalpairs' ||
-          h === 'qtyctn' ||
-          h.includes('qty') ||
-          h.includes('pair') ||
-          h.includes('prs'))
+          h.includes('quantity') ||
+          h.includes('pair'))
       ) {
-        cQty = c;
+        qIdx = c;
       }
     }
 
-    const detectedSizes = detectSizeColumns(row);
-    if (
-      (cFrom >= 0 && (detectedSizes.size >= 1 || cSize >= 0 || cQty >= 0)) ||
-      (detectedSizes.size >= 2 && (cFrom >= 0 || cQty >= 0))
-    ) {
+    if (sIdx >= 0 && qIdx >= 0 && (fIdx >= 0 || lIdx >= 0)) {
       headerIdx = r;
-      colWsvPo = cWsv;
-      colFactoryPo = cFac;
-      colCartonFrom = cFrom >= 0 ? cFrom : 0;
-      colCartonTo = cTo;
-      colSingleSize = cSize;
-      colQty = cQty;
-      sizeColumns = detectedSizes;
+      colFirst = fIdx >= 0 ? fIdx : lIdx;
+      colLast = lIdx >= 0 ? lIdx : fIdx;
+      colSize = sIdx;
+      colQty = qIdx;
       break;
     }
   }
 
-  if (headerIdx < 0) return result;
+  if (headerIdx < 0) return rowsOut;
 
-  let lastWsvPo = defaultWsvPo;
-  let lastFactoryPo = defaultFactoryPo;
-  let sequentialCtn = 0;
+  let activeStart = 0;
+  let activeEnd = 0;
 
   for (let r = headerIdx + 1; r < matrix.length; r++) {
     const row = matrix[r] || [];
-    const rowWsv = colWsvPo >= 0 ? normalizeText(row[colWsvPo]) : '';
-    const rowFac = colFactoryPo >= 0 ? normalizeText(row[colFactoryPo]) : '';
-    if (rowWsv) lastWsvPo = rowWsv;
-    if (rowFac) lastFactoryPo = rowFac;
+    const rawFirst = row[colFirst];
+    const rawLast = row[colLast];
+    const sz = normalizeSizeLabel(row[colSize]);
+    const qty = Math.round(parseNumeric(row[colQty]));
 
-    const rawFrom = normalizeText(row[colCartonFrom]);
-    if (/^(total|grand|sub|tổng)/i.test(rawFrom)) continue;
+    const firstNum = Math.round(parseNumeric(rawFirst));
+    const lastNum = Math.round(parseNumeric(rawLast));
 
-    let startCtn = 0;
-    let endCtn = 0;
-    const rangeMatch = rawFrom.match(/^(\d+)\s*[-~]\s*(\d+)$/);
-    if (rangeMatch) {
-      startCtn = Number(rangeMatch[1]);
-      endCtn = Number(rangeMatch[2]);
-    } else if (parseNumeric(rawFrom) > 0) {
-      startCtn = Math.round(parseNumeric(rawFrom));
-      endCtn =
-        colCartonTo >= 0 && parseNumeric(row[colCartonTo]) > 0
-          ? Math.round(parseNumeric(row[colCartonTo]))
-          : startCtn;
+    if (firstNum > 0) {
+      activeStart = firstNum;
+      activeEnd = lastNum >= firstNum ? lastNum : firstNum;
+    } else if (lastNum > 0 && activeStart === 0) {
+      activeStart = lastNum;
+      activeEnd = lastNum;
     }
 
-    const wsvPo = lastWsvPo || defaultWsvPo;
-    const factoryPo = lastFactoryPo || defaultFactoryPo;
-    const poKey = normPoKey(wsvPo, factoryPo);
-    if (poKey === '__') continue;
-
-    if (!result.has(poKey)) result.set(poKey, []);
-    const targetList = result.get(poKey)!;
-
-    if (sizeColumns.size >= 1) {
-      const activeSizes: { size: string; qtyPerCtn: number }[] = [];
-      for (const [colIdx, szLabel] of sizeColumns.entries()) {
-        const val = Math.round(parseNumeric(row[colIdx]));
-        if (val > 0) {
-          activeSizes.push({ size: szLabel, qtyPerCtn: val });
-        }
-      }
-      if (!activeSizes.length) continue;
-
-      if (startCtn <= 0) {
-        sequentialCtn += 1;
-        startCtn = sequentialCtn;
-        endCtn = sequentialCtn;
-      } else if (endCtn < startCtn || endCtn - startCtn > 5000) {
-        continue;
-      }
-
-      const isMix = activeSizes.length > 1;
-      for (let cNo = startCtn; cNo <= endCtn; cNo++) {
-        for (const item of activeSizes) {
-          targetList.push({
-            wsvPo,
-            factoryPo,
-            cartonNo: cNo,
-            size: item.size,
-            qty: item.qtyPerCtn,
-            isMix,
-          });
-        }
-      }
-    } else if (colSingleSize >= 0 && colQty >= 0) {
-      const szLabel = normalizeSizeLabel(row[colSingleSize]);
-      const qtyVal = Math.round(parseNumeric(row[colQty]));
-      if (!szLabel || qtyVal <= 0) continue;
-
-      if (startCtn <= 0) {
-        sequentialCtn += 1;
-        startCtn = sequentialCtn;
-        endCtn = sequentialCtn;
-      } else if (endCtn < startCtn || endCtn - startCtn > 5000) {
-        continue;
-      }
-
-      const ctnSpan = endCtn - startCtn + 1;
-      const qtyPerCtn =
-        ctnSpan > 1 && qtyVal % ctnSpan === 0 ? qtyVal / ctnSpan : qtyVal;
-
-      for (let cNo = startCtn; cNo <= endCtn; cNo++) {
-        targetList.push({
-          wsvPo,
-          factoryPo,
-          cartonNo: cNo,
-          size: szLabel,
-          qty: qtyPerCtn,
-          isMix: false,
-        });
-      }
+    if (!sz || qty <= 0 || activeStart <= 0 || activeEnd < activeStart) {
+      continue;
     }
-  }
 
-  for (const rows of result.values()) {
-    const sizesPerCarton = new Map<number, Set<string>>();
-    for (const item of rows) {
-      if (!sizesPerCarton.has(item.cartonNo)) {
-        sizesPerCarton.set(item.cartonNo, new Set());
-      }
-      sizesPerCarton.get(item.cartonNo)!.add(item.size);
-    }
-    for (const item of rows) {
-      item.isMix = (sizesPerCarton.get(item.cartonNo)?.size || 0) > 1;
-    }
-  }
+    const span = activeEnd - activeStart + 1;
+    const perCtnQty =
+      span > 1 && qty % span === 0 ? Math.round(qty / span) : qty;
 
-  return result;
-}
-
-/**
- * Tạo danh sách thùng từ phân bổ size tổng hợp nếu file PP không có bảng carton chi tiết
- */
-function synthesizeCartonsFromSizeQty(
-  wsvPo: string,
-  factoryPo: string,
-  totalCtns: number,
-  sizeQty: Record<string, number>
-): PPCartonRow[] {
-  const entries = Object.entries(sizeQty)
-    .filter(([, q]) => q > 0)
-    .sort(([a], [b]) => compareSizes(a, b));
-
-  if (!entries.length) return [];
-
-  const totalPairs = entries.reduce((s, [, q]) => s + q, 0);
-  const rows: PPCartonRow[] = [];
-
-  if (totalCtns <= 0 || totalCtns === 1) {
-    const isMix = entries.length > 1;
-    for (const [sz, qty] of entries) {
-      rows.push({
+    for (let cNo = activeStart; cNo <= activeEnd; cNo++) {
+      rowsOut.push({
         wsvPo,
         factoryPo,
-        cartonNo: 1,
+        cartonNo: cNo,
         size: sz,
-        qty,
-        isMix,
+        qty: perCtnQty,
+        isMix: false,
       });
     }
-    return rows;
   }
 
-  const avgPairsPerCtn = totalPairs / totalCtns;
-  if (avgPairsPerCtn >= 1) {
-    let currentCtn = 1;
-    for (const [sz, qty] of entries) {
-      let remaining = qty;
-      const estimatedCtns = Math.max(
-        1,
-        Math.round((qty / totalPairs) * totalCtns)
-      );
-      const perCtn = Math.max(1, Math.floor(qty / estimatedCtns));
-      while (remaining > 0 && currentCtn <= totalCtns) {
-        const take =
-          currentCtn === totalCtns ? remaining : Math.min(remaining, perCtn);
-        rows.push({
-          wsvPo,
-          factoryPo,
-          cartonNo: currentCtn,
-          size: sz,
-          qty: take,
-          isMix: false,
-        });
-        remaining -= take;
-        currentCtn++;
-      }
-      if (remaining > 0) {
-        rows.push({
-          wsvPo,
-          factoryPo,
-          cartonNo: Math.max(1, currentCtn - 1),
-          size: sz,
-          qty: remaining,
-          isMix: true,
-        });
-      }
+  const sizesPerCarton = new Map<number, Set<string>>();
+  for (const item of rowsOut) {
+    if (!sizesPerCarton.has(item.cartonNo)) {
+      sizesPerCarton.set(item.cartonNo, new Set());
     }
+    sizesPerCarton.get(item.cartonNo)!.add(item.size);
+  }
+  for (const item of rowsOut) {
+    item.isMix = (sizesPerCarton.get(item.cartonNo)?.size || 0) > 1;
   }
 
-  return rows;
+  return rowsOut;
 }
 
 /**
@@ -738,264 +499,82 @@ export async function parseSinglePPBuffer(
   await wb.xlsx.load(buffer);
 
   const nowIso = new Date().toISOString();
-  const filePo = extractPoFromFileName(fileName);
+  const fileInfo = extractPoFromFileName(fileName);
+  const wsvPo = fileInfo.wsvPo;
+  const factoryPo = fileInfo.factoryPo;
 
-  const poAggMap = new Map<
-    string,
-    {
-      wsvPo: string;
-      factoryPo: string;
-      buyerItem: string;
-      colorWay: string;
-      totalCtns: number;
-      totalPairs: number;
-      sizeQty: Record<string, number>;
-    }
-  >();
-
-  let generalCartonMap = new Map<string, PPCartonRow[]>();
-  const sheetCartonMap = new Map<string, PPCartonRow[]>();
-
-  let metaWsv = filePo.wsvPo;
-  let metaFactory = filePo.factoryPo;
-  let metaItem = '';
-  let metaColor = '';
-
-  for (const ws of wb.worksheets) {
-    if (ws.state === 'hidden' || ws.state === 'veryHidden') continue;
-    const matrix = worksheetToMatrix(ws);
-    const sheetMeta = extractPoFromSheetMetadata(matrix);
-    if (!metaWsv && sheetMeta.wsvPo) metaWsv = sheetMeta.wsvPo;
-    if (!metaFactory && sheetMeta.factoryPo) metaFactory = sheetMeta.factoryPo;
-    if (!metaItem && sheetMeta.buyerItem) metaItem = sheetMeta.buyerItem;
-    if (!metaColor && sheetMeta.colorWay) metaColor = sheetMeta.colorWay;
-
-    const header = detectHeaderRow(matrix, 50);
-    if (!header) continue;
-
-    const headerRow = matrix[header.headerRowIdx] || [];
-    const sizeCols = detectSizeColumns(headerRow);
-
-    for (let r = header.headerRowIdx + 1; r < matrix.length; r++) {
-      const row = matrix[r] || [];
-      const wsvPo =
-        (header.colWsvPo >= 0 ? normalizeText(row[header.colWsvPo]) : '') ||
-        metaWsv;
-      const factoryPo =
-        (header.colFactoryPo >= 0
-          ? normalizeText(row[header.colFactoryPo])
-          : '') || metaFactory;
-      const buyerItem =
-        (header.colBuyerItem >= 0
-          ? normalizeText(row[header.colBuyerItem])
-          : '') || metaItem;
-      const colorWay =
-        (header.colColorWay >= 0
-          ? normalizeText(row[header.colColorWay])
-          : '') || metaColor;
-
-      if (isSummaryOrEmptyRow([wsvPo, factoryPo, buyerItem, colorWay])) {
-        continue;
-      }
-      if (!wsvPo && !factoryPo) continue;
-      if (
-        normalizeHeader(wsvPo) === 'wsvpo' ||
-        normalizeHeader(factoryPo) === 'onpo'
-      ) {
-        continue;
-      }
-
-      const rowSizeQty: Record<string, number> = {};
-      let sizeSum = 0;
-      for (const [colIdx, szLabel] of sizeCols.entries()) {
-        const q = Math.round(parseNumeric(row[colIdx]));
-        if (q > 0) {
-          rowSizeQty[szLabel] = (rowSizeQty[szLabel] || 0) + q;
-          sizeSum += q;
-        }
-      }
-
-      const totalCtns =
-        header.colCtns >= 0 ? Math.round(parseNumeric(row[header.colCtns])) : 0;
-      let totalPairs =
-        header.colPairs >= 0
-          ? Math.round(parseNumeric(row[header.colPairs]))
-          : 0;
-      if (totalPairs <= 0 && sizeSum > 0) totalPairs = sizeSum;
-
-      const key = normPoKey(wsvPo, factoryPo);
-      const existing = poAggMap.get(key);
-      if (existing) {
-        existing.totalCtns += totalCtns;
-        existing.totalPairs += totalPairs;
-        if (!existing.buyerItem && buyerItem) existing.buyerItem = buyerItem;
-        if (!existing.colorWay && colorWay) existing.colorWay = colorWay;
-        for (const [sz, q] of Object.entries(rowSizeQty)) {
-          existing.sizeQty[sz] = (existing.sizeQty[sz] || 0) + q;
-        }
-      } else {
-        poAggMap.set(key, {
-          wsvPo,
-          factoryPo,
-          buyerItem,
-          colorWay,
-          totalCtns,
-          totalPairs,
-          sizeQty: rowSizeQty,
-        });
-      }
-    }
-  }
-
-  const firstPoEntry = Array.from(poAggMap.values())[0];
-  const fallbackWsv = firstPoEntry?.wsvPo || metaWsv || '';
-  const fallbackFactory = firstPoEntry?.factoryPo || metaFactory || '';
-
-  for (const ws of wb.worksheets) {
-    if (ws.state === 'hidden' || ws.state === 'veryHidden') continue;
-    const matrix = worksheetToMatrix(ws);
-    const parsedMap = parseCartonDetailSheet(
-      matrix,
-      fallbackWsv,
-      fallbackFactory
-    );
-    if (parsedMap.size === 0) continue;
-
-    if (ws.name.trim().toLowerCase() === 'general') {
-      generalCartonMap = parsedMap;
-    } else {
-      for (const [k, rows] of parsedMap.entries()) {
-        const cur = sheetCartonMap.get(k) || [];
-        cur.push(...rows);
-        sheetCartonMap.set(k, cur);
-      }
-    }
-  }
-
-  const activeCartonSource =
-    generalCartonMap.size > 0 ? generalCartonMap : sheetCartonMap;
-
-  if (poAggMap.size === 0 && activeCartonSource.size > 0) {
-    for (const [key, cartons] of activeCartonSource.entries()) {
-      if (!cartons.length) continue;
-      const sample = cartons[0];
-      const uniqueCtns = new Set(cartons.map((c) => c.cartonNo)).size;
-      const sumPairs = cartons.reduce((s, c) => s + c.qty, 0);
-      const sizeQty: Record<string, number> = {};
-      for (const c of cartons) {
-        sizeQty[c.size] = (sizeQty[c.size] || 0) + c.qty;
-      }
-      poAggMap.set(key, {
-        wsvPo: sample.wsvPo || fallbackWsv,
-        factoryPo: sample.factoryPo || fallbackFactory,
-        buyerItem: metaItem,
-        colorWay: metaColor,
-        totalCtns:
-          filePo.ctnsFromName > 0 ? filePo.ctnsFromName : uniqueCtns,
-        totalPairs: sumPairs,
-        sizeQty,
-      });
-    }
-  }
-
-  if (poAggMap.size === 0) {
+  if (!wsvPo && !factoryPo) {
     throw new Error(
       lang === 'vi'
-        ? `Không đọc được dữ liệu PO hoặc chi tiết thùng từ file "${fileName}".`
+        ? `Không đọc được mã WSV PO / ON PO từ tên file "${fileName}".`
+        : `Could not extract WSV PO / ON PO from file name "${fileName}".`
+    );
+  }
+
+  let cartons: PPCartonRow[] = [];
+  for (const ws of wb.worksheets) {
+    if (ws.state === 'hidden' || ws.state === 'veryHidden') continue;
+    const matrix = worksheetToMatrix(ws);
+    const parsed = parseGeneralCartonSheet(matrix, wsvPo, factoryPo);
+    if (parsed.length > 0) {
+      cartons = parsed;
+      if (ws.name.trim().toLowerCase() === 'general') break;
+    }
+  }
+
+  if (!cartons.length) {
+    throw new Error(
+      lang === 'vi'
+        ? `Không đọc được dữ liệu thùng hoặc size từ file PP "${fileName}".`
         : `Could not extract PO or carton data from "${fileName}".`
     );
   }
 
-  const databaseRows: PPDatabaseRow[] = [];
-  const cartonRowsByPo: Record<string, PPCartonRow[]> = {};
+  const cartonNumbers = Array.from(
+    new Set(cartons.map((c) => c.cartonNo))
+  ).sort((a, b) => a - b);
 
-  for (const [key, info] of poAggMap.entries()) {
-    let cartons =
-      generalCartonMap.get(key) ||
-      sheetCartonMap.get(key) ||
-      [];
-
-    if (
-      cartons.length === 0 &&
-      poAggMap.size === 1 &&
-      activeCartonSource.size === 1
-    ) {
-      const onlyRows = Array.from(activeCartonSource.values())[0] || [];
-      cartons = onlyRows.map((c) => ({
-        ...c,
-        wsvPo: info.wsvPo,
-        factoryPo: info.factoryPo,
-      }));
-    }
-
-    const effectiveDeclaredCtns =
-      info.totalCtns > 0 ? info.totalCtns : filePo.ctnsFromName;
-
-    if (cartons.length === 0 && Object.keys(info.sizeQty).length > 0) {
-      cartons = synthesizeCartonsFromSizeQty(
-        info.wsvPo,
-        info.factoryPo,
-        effectiveDeclaredCtns,
-        info.sizeQty
-      );
-    }
-
-    const cartonNumbers = Array.from(
-      new Set(cartons.map((c) => c.cartonNo))
-    ).sort((a, b) => a - b);
-
-    let sequenceValid = true;
-    let emptyCount = 0;
-    if (cartonNumbers.length > 0) {
-      const minCtn = cartonNumbers[0];
-      const maxCtn = cartonNumbers[cartonNumbers.length - 1];
-      if (minCtn !== 1) sequenceValid = false;
-      emptyCount = Math.max(0, maxCtn - cartonNumbers.length);
-      if (emptyCount > 0) sequenceValid = false;
-    }
-
-    const cartonPairsSum = cartons.reduce((s, c) => s + c.qty, 0);
-    const effectiveTotalCtns =
-      cartonNumbers.length > 0 ? cartonNumbers.length : effectiveDeclaredCtns;
-    const effectiveTotalPairs =
-      cartonPairsSum > 0 ? cartonPairsSum : info.totalPairs;
-
-    if (
-      info.totalPairs > 0 &&
-      cartonPairsSum > 0 &&
-      info.totalPairs !== cartonPairsSum
-    ) {
-      sequenceValid = false;
-    }
-
-    const mergedSizeQty: Record<string, number> = { ...info.sizeQty };
-    if (Object.keys(mergedSizeQty).length === 0 && cartons.length > 0) {
-      for (const c of cartons) {
-        mergedSizeQty[c.size] = (mergedSizeQty[c.size] || 0) + c.qty;
-      }
-    }
-
-    databaseRows.push({
-      id: `${key}__${fileName}`,
-      wsvPo: info.wsvPo,
-      factoryPo: info.factoryPo,
-      buyerItem: info.buyerItem,
-      colorWay: info.colorWay,
-      totalCtns: effectiveTotalCtns,
-      totalPairs: effectiveTotalPairs,
-      emptyCount,
-      sequenceValid,
-      sizeQty: mergedSizeQty,
-      sourceFile: fileName,
-      importedAt: nowIso,
-    });
-
-    cartonRowsByPo[key] = cartons;
+  let sequenceValid = true;
+  let emptyCount = 0;
+  if (cartonNumbers.length > 0) {
+    const minCtn = cartonNumbers[0];
+    const maxCtn = cartonNumbers[cartonNumbers.length - 1];
+    if (minCtn !== 1) sequenceValid = false;
+    emptyCount = Math.max(0, maxCtn - cartonNumbers.length);
+    if (emptyCount > 0) sequenceValid = false;
   }
 
+  const totalPairs = cartons.reduce((s, c) => s + c.qty, 0);
+  const totalCtns =
+    cartonNumbers.length > 0 ? cartonNumbers.length : fileInfo.ctnsFromName;
+
+  const sizeQty: Record<string, number> = {};
+  for (const c of cartons) {
+    sizeQty[c.size] = (sizeQty[c.size] || 0) + c.qty;
+  }
+
+  const key = normPoKey(wsvPo, factoryPo);
+
+  const databaseRow: PPDatabaseRow = {
+    id: `${key}__${fileName}`,
+    wsvPo,
+    factoryPo,
+    buyerItem: '',
+    colorWay: '',
+    totalCtns,
+    totalPairs,
+    emptyCount,
+    sequenceValid,
+    sizeQty,
+    sourceFile: fileName,
+    importedAt: nowIso,
+  };
+
   return {
-    databaseRows,
-    cartonRowsByPo,
+    databaseRows: [databaseRow],
+    cartonRowsByPo: {
+      [key]: cartons,
+    },
   };
 }
 
