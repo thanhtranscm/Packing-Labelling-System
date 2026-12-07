@@ -149,9 +149,9 @@ function CenteredLeftAlignedNumber({
 }) {
   const text = Number(value || 0) > 0 ? Number(value).toLocaleString() : '—';
   return (
-    <div className="flex w-full justify-center tabular-nums">
+    <div className="flex w-full justify-center tabular-nums leading-none">
       <span
-        className="inline-block text-left tabular-nums"
+        className="inline-block text-left tabular-nums leading-none"
         style={{ minWidth: `${minCh}ch` }}
       >
         {text}
@@ -164,10 +164,10 @@ function ButtonCountSlot({ count }: { count: number }) {
   return (
     <span
       aria-hidden={count <= 0}
-      className={`inline-block text-left tabular-nums select-none ${
+      className={`inline-block shrink-0 text-left tabular-nums leading-none select-none ${
         count > 0 ? 'opacity-100' : 'opacity-0'
       }`}
-      style={{ minWidth: '4ch' }}
+      style={{ minWidth: '4.5ch' }}
     >
       {count > 0 ? `(${count})` : '(0)'}
     </span>
@@ -1200,7 +1200,7 @@ export default function PPPackingWorkspace({
   const renderMainPackingListPanel = () => (
     <section className="panel">
       <div className="panel-body">
-        <div className="row wrap">
+        <div className="row wrap items-center">
           {isAdmin && (
             <>
               <button
@@ -1268,15 +1268,21 @@ export default function PPPackingWorkspace({
       </div>
 
       <div className="toolbar">
-        <span className="tabular-nums">
+        <span className="tabular-nums whitespace-nowrap">
           {vi ? 'Tổng PO' : 'Total POs'}:{' '}
-          <b className="inline-block min-w-[2.5ch]">{mainPackingRows.length}</b> ·{' '}
-          {vi ? 'PO đã chọn' : 'Selected POs'}:{' '}
-          <b className="inline-block min-w-[2.5ch]">{validSelectedKeys.length}</b> ·{' '}
-          {vi ? 'PO đang hiện' : 'Visible POs'}:{' '}
-          <b className="inline-block min-w-[2.5ch]">{filteredRows.length}</b>
+          <b className="inline-block min-w-[3ch] text-left tabular-nums">
+            {mainPackingRows.length}
+          </b>{' '}
+          · {vi ? 'PO đã chọn' : 'Selected POs'}:{' '}
+          <b className="inline-block min-w-[3ch] text-left tabular-nums">
+            {validSelectedKeys.length}
+          </b>{' '}
+          · {vi ? 'PO đang hiện' : 'Visible POs'}:{' '}
+          <b className="inline-block min-w-[3ch] text-left tabular-nums">
+            {filteredRows.length}
+          </b>
         </span>
-        <div className="row">
+        <div className="row shrink-0">
           <button
             type="button"
             className="shrink-0 whitespace-nowrap"
@@ -1318,22 +1324,25 @@ export default function PPPackingWorkspace({
       </div>
 
       <div className="po-scroll full-po-list overflow-x-auto">
-        <Table className="w-full table-fixed">
+        <Table className="w-full table-fixed border-collapse">
           <colgroup>
             {[3, 12, 12, 13, 13, 8, 8, 8, 23].map((width, i) => (
               <col key={i} style={{ width: width + '%' }} />
             ))}
           </colgroup>
           <TableHeader>
-            <TableRow>
-              <TableHead className="overflow-hidden">
+            <TableRow className="h-11 box-border">
+              <TableHead className="h-11 box-border overflow-hidden py-0 align-middle">
                 <div className="po-column-heading po-select-heading">✓</div>
                 <div className="po-filter-space" aria-hidden="true" />
               </TableHead>
               {columns.map(([key, label]) => {
                 const isNumCol = key === 'totalCtns' || key === 'totalPairs';
                 return (
-                  <TableHead key={key} className="overflow-hidden">
+                  <TableHead
+                    key={key}
+                    className="h-11 box-border overflow-hidden py-0 align-middle"
+                  >
                     <div
                       className={
                         isNumCol
@@ -1367,10 +1376,10 @@ export default function PPPackingWorkspace({
           </TableHeader>
           <TableBody>
             {!filteredRows.length && (
-              <TableRow>
+              <TableRow className="h-11 box-border">
                 <TableCell
                   colSpan={columns.length + 1}
-                  className="po-empty-result"
+                  className="po-empty-result h-11 box-border py-0 align-middle"
                 >
                   {vi
                     ? 'Chưa có PO nào được chuyển sang Packing List.'
@@ -1389,7 +1398,7 @@ export default function PPPackingWorkspace({
               return (
                 <TableRow
                   key={d.key}
-                  className="selectable-po-row"
+                  className="selectable-po-row h-11 box-border"
                   data-selected={isChecked}
                   onClick={(e) => {
                     if (
@@ -1407,43 +1416,47 @@ export default function PPPackingWorkspace({
                     }
                   }}
                 >
-                  <TableCell className="overflow-hidden">
-                    <Checkbox
-                      aria-label={'Select ' + d.wsvPo}
-                      checked={isChecked}
-                      onCheckedChange={(c) =>
-                        setSelectedKeys((prev) =>
-                          c
-                            ? [...new Set([...prev, d.key])]
-                            : prev.filter((k) => k !== d.key)
-                        )
-                      }
-                    />
+                  <TableCell className="h-11 box-border overflow-hidden py-0 align-middle">
+                    <div className="flex items-center justify-center">
+                      <Checkbox
+                        aria-label={'Select ' + d.wsvPo}
+                        checked={isChecked}
+                        onCheckedChange={(c) =>
+                          setSelectedKeys((prev) =>
+                            c
+                              ? [...new Set([...prev, d.key])]
+                              : prev.filter((k) => k !== d.key)
+                          )
+                        }
+                      />
+                    </div>
                   </TableCell>
-                  <TableCell className="truncate font-semibold">
+                  <TableCell className="h-11 box-border truncate py-0 align-middle">
                     <span className="po-number">{d.wsvPo || '—'}</span>
                   </TableCell>
-                  <TableCell className="truncate">
+                  <TableCell className="h-11 box-border truncate py-0 align-middle">
                     {d.factoryPo || '—'}
                   </TableCell>
-                  <TableCell className="truncate">
+                  <TableCell className="h-11 box-border truncate py-0 align-middle">
                     {d.buyerItem || '—'}
                   </TableCell>
-                  <TableCell className="truncate">
+                  <TableCell className="h-11 box-border truncate py-0 align-middle">
                     {d.colorWay || '—'}
                   </TableCell>
-                  <TableCell className="overflow-hidden">
+                  <TableCell className="h-11 box-border overflow-hidden py-0 align-middle">
                     <CenteredLeftAlignedNumber value={d.totalCtns} minCh={4} />
                   </TableCell>
-                  <TableCell className="overflow-hidden">
+                  <TableCell className="h-11 box-border overflow-hidden py-0 align-middle">
                     <CenteredLeftAlignedNumber value={d.totalPairs} minCh={5} />
                   </TableCell>
-                  <TableCell className="truncate">
+                  <TableCell className="h-11 box-border truncate py-0 align-middle">
                     {d.checkStatus === 'CHECK' && (
-                      <span className="badge status-Cancelled">CHECK</span>
+                      <span className="badge status-Cancelled inline-flex items-center leading-none">
+                        CHECK
+                      </span>
                     )}
                   </TableCell>
-                  <TableCell className="truncate">
+                  <TableCell className="h-11 box-border truncate py-0 align-middle">
                     {d.sourceFile || '—'}
                   </TableCell>
                 </TableRow>
@@ -1458,7 +1471,7 @@ export default function PPPackingWorkspace({
   const renderMasterFilePanel = () => (
     <section className="panel">
       <div className="panel-body">
-        <div className="row wrap">
+        <div className="row wrap items-center">
           <input
             ref={masterInputRef}
             type="file"
@@ -1531,21 +1544,21 @@ export default function PPPackingWorkspace({
       </div>
 
       <div className="toolbar">
-        <span className="tabular-nums">
+        <span className="tabular-nums whitespace-nowrap">
           {vi ? 'Tổng PO' : 'Total POs'}:{' '}
-          <b className="inline-block min-w-[2.5ch]">
+          <b className="inline-block min-w-[3ch] text-left tabular-nums">
             {stagingMasterRecords.length}
           </b>{' '}
           · {vi ? 'PO đã chọn' : 'Selected POs'}:{' '}
-          <b className="inline-block min-w-[2.5ch]">
+          <b className="inline-block min-w-[3ch] text-left tabular-nums">
             {validMasterSelectedKeys.length}
           </b>{' '}
           · {vi ? 'PO đang hiện' : 'Visible POs'}:{' '}
-          <b className="inline-block min-w-[2.5ch]">
+          <b className="inline-block min-w-[3ch] text-left tabular-nums">
             {filteredMasterRows.length}
           </b>
         </span>
-        <div className="row">
+        <div className="row shrink-0">
           <button
             type="button"
             className="shrink-0 whitespace-nowrap"
@@ -1587,22 +1600,25 @@ export default function PPPackingWorkspace({
       </div>
 
       <div className="po-scroll full-po-list overflow-x-auto">
-        <Table className="w-full table-fixed">
+        <Table className="w-full table-fixed border-collapse">
           <colgroup>
             {[3, 13, 13, 14, 15, 9, 9, 24].map((width, i) => (
               <col key={i} style={{ width: width + '%' }} />
             ))}
           </colgroup>
           <TableHeader>
-            <TableRow>
-              <TableHead className="overflow-hidden">
+            <TableRow className="h-11 box-border">
+              <TableHead className="h-11 box-border overflow-hidden py-0 align-middle">
                 <div className="po-column-heading po-select-heading">✓</div>
                 <div className="po-filter-space" aria-hidden="true" />
               </TableHead>
               {masterColumns.map(([key, label]) => {
                 const isNumCol = key === 'totalCtns' || key === 'totalPairs';
                 return (
-                  <TableHead key={key} className="overflow-hidden">
+                  <TableHead
+                    key={key}
+                    className="h-11 box-border overflow-hidden py-0 align-middle"
+                  >
                     <div
                       className={
                         isNumCol
@@ -1639,10 +1655,10 @@ export default function PPPackingWorkspace({
           </TableHeader>
           <TableBody>
             {!filteredMasterRows.length && (
-              <TableRow>
+              <TableRow className="h-11 box-border">
                 <TableCell
                   colSpan={masterColumns.length + 1}
-                  className="po-empty-result"
+                  className="po-empty-result h-11 box-border py-0 align-middle"
                 >
                   {vi
                     ? 'Chưa có PO nào trong Master File.'
@@ -1655,7 +1671,7 @@ export default function PPPackingWorkspace({
               return (
                 <TableRow
                   key={m.key}
-                  className="selectable-po-row"
+                  className="selectable-po-row h-11 box-border"
                   data-selected={isChecked}
                   onClick={(e) => {
                     if (
@@ -1672,38 +1688,40 @@ export default function PPPackingWorkspace({
                     );
                   }}
                 >
-                  <TableCell className="overflow-hidden">
-                    <Checkbox
-                      aria-label={'Select ' + m.wsvPo}
-                      checked={isChecked}
-                      onCheckedChange={(c) =>
-                        setMasterSelectedKeys((prev) =>
-                          c
-                            ? [...new Set([...prev, m.key])]
-                            : prev.filter((k) => k !== m.key)
-                        )
-                      }
-                    />
+                  <TableCell className="h-11 box-border overflow-hidden py-0 align-middle">
+                    <div className="flex items-center justify-center">
+                      <Checkbox
+                        aria-label={'Select ' + m.wsvPo}
+                        checked={isChecked}
+                        onCheckedChange={(c) =>
+                          setMasterSelectedKeys((prev) =>
+                            c
+                              ? [...new Set([...prev, m.key])]
+                              : prev.filter((k) => k !== m.key)
+                          )
+                        }
+                      />
+                    </div>
                   </TableCell>
-                  <TableCell className="truncate font-semibold">
+                  <TableCell className="h-11 box-border truncate py-0 align-middle">
                     <span className="po-number">{m.wsvPo || '—'}</span>
                   </TableCell>
-                  <TableCell className="truncate">
+                  <TableCell className="h-11 box-border truncate py-0 align-middle">
                     {m.factoryPo || '—'}
                   </TableCell>
-                  <TableCell className="truncate">
+                  <TableCell className="h-11 box-border truncate py-0 align-middle">
                     {m.buyerItem || '—'}
                   </TableCell>
-                  <TableCell className="truncate">
+                  <TableCell className="h-11 box-border truncate py-0 align-middle">
                     {m.colorWay || '—'}
                   </TableCell>
-                  <TableCell className="overflow-hidden">
+                  <TableCell className="h-11 box-border overflow-hidden py-0 align-middle">
                     <CenteredLeftAlignedNumber value={m.totalCtns} minCh={4} />
                   </TableCell>
-                  <TableCell className="overflow-hidden">
+                  <TableCell className="h-11 box-border overflow-hidden py-0 align-middle">
                     <CenteredLeftAlignedNumber value={m.totalPairs} minCh={5} />
                   </TableCell>
-                  <TableCell className="truncate">
+                  <TableCell className="h-11 box-border truncate py-0 align-middle">
                     {m.sourceFile || '—'}
                   </TableCell>
                 </TableRow>
@@ -1718,7 +1736,7 @@ export default function PPPackingWorkspace({
   const renderImportPpPanel = () => (
     <section className="panel">
       <div className="panel-body">
-        <div className="row wrap">
+        <div className="row wrap items-center">
           <input
             ref={ppInputRef}
             type="file"
@@ -1768,17 +1786,21 @@ export default function PPPackingWorkspace({
       </div>
 
       <div className="toolbar">
-        <span className="tabular-nums">
+        <span className="tabular-nums whitespace-nowrap">
           {vi ? 'Tổng file PP' : 'Total PP files'}:{' '}
-          <b className="inline-block min-w-[2.5ch]">{ppSummaryRows.length}</b> ·{' '}
-          {vi ? 'Đã chọn' : 'Selected'}:{' '}
-          <b className="inline-block min-w-[2.5ch]">
+          <b className="inline-block min-w-[3ch] text-left tabular-nums">
+            {ppSummaryRows.length}
+          </b>{' '}
+          · {vi ? 'Đã chọn' : 'Selected'}:{' '}
+          <b className="inline-block min-w-[3ch] text-left tabular-nums">
             {validPpSelectedIds.length}
           </b>{' '}
           · {vi ? 'Đang hiện' : 'Visible'}:{' '}
-          <b className="inline-block min-w-[2.5ch]">{filteredPpRows.length}</b>
+          <b className="inline-block min-w-[3ch] text-left tabular-nums">
+            {filteredPpRows.length}
+          </b>
         </span>
-        <div className="row">
+        <div className="row shrink-0">
           <button
             type="button"
             className="shrink-0 whitespace-nowrap"
@@ -1820,22 +1842,25 @@ export default function PPPackingWorkspace({
       </div>
 
       <div className="po-scroll full-po-list overflow-x-auto">
-        <Table className="w-full table-fixed">
+        <Table className="w-full table-fixed border-collapse">
           <colgroup>
             {[3, 28, 16, 16, 9, 9, 19].map((width, i) => (
               <col key={i} style={{ width: width + '%' }} />
             ))}
           </colgroup>
           <TableHeader>
-            <TableRow>
-              <TableHead className="overflow-hidden">
+            <TableRow className="h-11 box-border">
+              <TableHead className="h-11 box-border overflow-hidden py-0 align-middle">
                 <div className="po-column-heading po-select-heading">✓</div>
                 <div className="po-filter-space" aria-hidden="true" />
               </TableHead>
               {ppColumns.map(([key, label]) => {
                 const isNumCol = key === 'totalCtns' || key === 'totalPairs';
                 return (
-                  <TableHead key={key} className="overflow-hidden">
+                  <TableHead
+                    key={key}
+                    className="h-11 box-border overflow-hidden py-0 align-middle"
+                  >
                     <div
                       className={
                         isNumCol
@@ -1872,10 +1897,10 @@ export default function PPPackingWorkspace({
           </TableHeader>
           <TableBody>
             {!filteredPpRows.length && (
-              <TableRow>
+              <TableRow className="h-11 box-border">
                 <TableCell
                   colSpan={ppColumns.length + 1}
-                  className="po-empty-result"
+                  className="po-empty-result h-11 box-border py-0 align-middle"
                 >
                   {vi
                     ? 'Chưa có dữ liệu PP nào được nhập.'
@@ -1889,7 +1914,7 @@ export default function PPPackingWorkspace({
               return (
                 <TableRow
                   key={d.id}
-                  className="selectable-po-row"
+                  className="selectable-po-row h-11 box-border"
                   data-selected={isChecked}
                   onClick={(e) => {
                     if (
@@ -1906,33 +1931,39 @@ export default function PPPackingWorkspace({
                     );
                   }}
                 >
-                  <TableCell className="overflow-hidden">
-                    <Checkbox
-                      aria-label={'Select ' + d.sourceFile}
-                      checked={isChecked}
-                      onCheckedChange={(c) =>
-                        setPpSelectedIds((prev) =>
-                          c
-                            ? [...new Set([...prev, d.id])]
-                            : prev.filter((k) => k !== d.id)
-                        )
-                      }
-                    />
+                  <TableCell className="h-11 box-border overflow-hidden py-0 align-middle">
+                    <div className="flex items-center justify-center">
+                      <Checkbox
+                        aria-label={'Select ' + d.sourceFile}
+                        checked={isChecked}
+                        onCheckedChange={(c) =>
+                          setPpSelectedIds((prev) =>
+                            c
+                              ? [...new Set([...prev, d.id])]
+                              : prev.filter((k) => k !== d.id)
+                          )
+                        }
+                      />
+                    </div>
                   </TableCell>
-                  <TableCell className="truncate font-semibold">
+                  <TableCell className="h-11 box-border truncate py-0 align-middle">
                     <span className="po-number">{d.sourceFile}</span>
                   </TableCell>
-                  <TableCell className="truncate">{d.wsvPo}</TableCell>
-                  <TableCell className="truncate">{d.factoryPo}</TableCell>
-                  <TableCell className="overflow-hidden">
+                  <TableCell className="h-11 box-border truncate py-0 align-middle">
+                    {d.wsvPo}
+                  </TableCell>
+                  <TableCell className="h-11 box-border truncate py-0 align-middle">
+                    {d.factoryPo}
+                  </TableCell>
+                  <TableCell className="h-11 box-border overflow-hidden py-0 align-middle">
                     <CenteredLeftAlignedNumber value={d.totalCtns} minCh={4} />
                   </TableCell>
-                  <TableCell className="overflow-hidden">
+                  <TableCell className="h-11 box-border overflow-hidden py-0 align-middle">
                     <CenteredLeftAlignedNumber value={d.totalPairs} minCh={5} />
                   </TableCell>
-                  <TableCell className="truncate">
+                  <TableCell className="h-11 box-border truncate py-0 align-middle">
                     <span
-                      className={`badge ${
+                      className={`badge inline-flex items-center leading-none ${
                         d.linkedPoCount > 0 ? 'status-Active' : ''
                       }`}
                     >
