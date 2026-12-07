@@ -620,7 +620,7 @@ export function mergePPWorkspace(
 }
 
 /**
- * Xuất workbook Excel Packing List khớp format chuẩn & lặp phần thông tin trên từ trang 2 khi in
+ * Xuất workbook Excel Packing List chuẩn viền đen tuyền 4 cạnh & lặp phần thông tin trên từ trang 2 khi in
  */
 export async function generatePhieuInWorkbook(
   items: {
@@ -637,13 +637,13 @@ export async function generatePhieuInWorkbook(
 
   const usedSheetNames = new Set<string>();
 
-  const blackMedium: Partial<ExcelJS.Border> = {
+  const borderOuter: Partial<ExcelJS.Border> = {
     style: 'medium',
-    color: { argb: 'FF14263D' },
+    color: { argb: 'FF000000' },
   };
-  const blackThin: Partial<ExcelJS.Border> = {
+  const borderThin: Partial<ExcelJS.Border> = {
     style: 'thin',
-    color: { argb: 'FF14263D' },
+    color: { argb: 'FF000000' },
   };
   const gridHair: Partial<ExcelJS.Border> = {
     style: 'hair',
@@ -671,12 +671,21 @@ export async function generatePhieuInWorkbook(
         fitToPage: true,
         fitToWidth: 1,
         fitToHeight: 0,
+        horizontalCentered: true,
         printTitleRows: '1:15',
+      },
+      pageMargins: {
+        left: 0.4,
+        right: 0.4,
+        top: 0.35,
+        bottom: 0.4,
+        header: 0.2,
+        footer: 0.2,
       },
     });
 
     ws.columns = [
-      { width: 18.0 },
+      { width: 17.5 },
       { width: 21.5 },
       { width: 11.5 },
       { width: 3.0 },
@@ -686,7 +695,7 @@ export async function generatePhieuInWorkbook(
       { width: 13.0 },
     ];
 
-    // 1. Title A1:H2 (viền ngoài rõ nét cả đỉnh, trái, phải)
+    // 1. Title A1:H2 (viền đen tuyền #000000 trên, trái, phải)
     ws.mergeCells('A1:H2');
     const titleCell = ws.getCell('A1');
     titleCell.value = 'PACKING LIST';
@@ -706,9 +715,10 @@ export async function generatePhieuInWorkbook(
           fgColor: { argb: 'FF14263D' },
         };
         cell.border = {
-          top: r === 1 ? blackMedium : undefined,
-          left: c === 1 ? blackMedium : undefined,
-          right: c === 8 ? blackMedium : undefined,
+          top: r === 1 ? borderOuter : undefined,
+          bottom: r === 2 ? borderThin : undefined,
+          left: c === 1 ? borderOuter : undefined,
+          right: c === 8 ? borderOuter : undefined,
         };
       }
     }
@@ -734,20 +744,20 @@ export async function generatePhieuInWorkbook(
         fgColor: { argb: 'FF087E8B' },
       };
       cell.border = {
-        top: blackThin,
-        bottom: blackThin,
-        left: c === 1 ? blackMedium : undefined,
-        right: c === 8 ? blackMedium : undefined,
+        top: borderThin,
+        bottom: borderThin,
+        left: c === 1 ? borderOuter : undefined,
+        right: c === 8 ? borderOuter : undefined,
       };
     }
     ws.getRow(3).height = 30;
 
     // Spacer Row 4
     ws.getRow(4).height = 15;
-    ws.getCell(4, 1).border = { left: blackMedium };
-    ws.getCell(4, 8).border = { right: blackMedium };
+    ws.getCell(4, 1).border = { left: borderOuter };
+    ws.getCell(4, 8).border = { right: borderOuter };
 
-    // 3. Row 5: CUSTOMER PO | FACTORY PO (có indent nhẹ cho cột A để khớp ảnh mẫu)
+    // 3. Row 5: CUSTOMER PO | FACTORY PO
     ws.mergeCells('B5:C5');
     const r5 = ws.getRow(5);
     r5.height = 22;
@@ -769,11 +779,7 @@ export async function generatePhieuInWorkbook(
         pattern: 'solid',
         fgColor: { argb: 'FFF1F5F9' },
       };
-      cell.alignment = {
-        horizontal: 'left',
-        vertical: 'middle',
-        indent: c === 1 ? 1 : 0,
-      };
+      cell.alignment = { horizontal: 'left', vertical: 'middle' };
     });
     [2, 3, 6].forEach((c) => {
       const cell = r5.getCell(c);
@@ -790,13 +796,13 @@ export async function generatePhieuInWorkbook(
       };
       cell.alignment = { horizontal: 'left', vertical: 'middle' };
     });
-    r5.getCell(1).border = { left: blackMedium };
-    r5.getCell(8).border = { right: blackMedium };
+    r5.getCell(1).border = { left: borderOuter };
+    r5.getCell(8).border = { right: borderOuter };
 
     // Spacer Row 6
     ws.getRow(6).height = 15;
-    ws.getCell(6, 1).border = { left: blackMedium };
-    ws.getCell(6, 8).border = { right: blackMedium };
+    ws.getCell(6, 1).border = { left: borderOuter };
+    ws.getCell(6, 8).border = { right: borderOuter };
 
     // 4. Row 7: COLOR | BUYER ITEM
     const r7 = ws.getRow(7);
@@ -819,11 +825,7 @@ export async function generatePhieuInWorkbook(
         pattern: 'solid',
         fgColor: { argb: 'FFF1F5F9' },
       };
-      cell.alignment = {
-        horizontal: 'left',
-        vertical: 'middle',
-        indent: c === 1 ? 1 : 0,
-      };
+      cell.alignment = { horizontal: 'left', vertical: 'middle' };
     });
     [2, 3, 6].forEach((c) => {
       const cell = r7.getCell(c);
@@ -840,13 +842,13 @@ export async function generatePhieuInWorkbook(
       };
       cell.alignment = { horizontal: 'left', vertical: 'middle' };
     });
-    r7.getCell(1).border = { left: blackMedium };
-    r7.getCell(8).border = { right: blackMedium };
+    r7.getCell(1).border = { left: borderOuter };
+    r7.getCell(8).border = { right: borderOuter };
 
     // Spacer Row 8
     ws.getRow(8).height = 15;
-    ws.getCell(8, 1).border = { left: blackMedium };
-    ws.getCell(8, 8).border = { right: blackMedium };
+    ws.getCell(8, 1).border = { left: borderOuter };
+    ws.getCell(8, 8).border = { right: borderOuter };
 
     // Gom nhóm thùng
     const byCarton = new Map<number, Map<string, number>>();
@@ -877,7 +879,6 @@ export async function generatePhieuInWorkbook(
       val: string | number | { formula: string };
       bg: string;
       fg: string;
-      alignRight?: boolean;
     }[] = [
       {
         rowNum: 9,
@@ -906,7 +907,6 @@ export async function generatePhieuInWorkbook(
         val: '',
         bg: 'FFEAF3F7',
         fg: 'FF183153',
-        alignRight: true,
       },
       {
         rowNum: 13,
@@ -914,7 +914,6 @@ export async function generatePhieuInWorkbook(
         val: '',
         bg: 'FFEAF3F7',
         fg: 'FF183153',
-        alignRight: true,
       },
     ];
 
@@ -932,7 +931,6 @@ export async function generatePhieuInWorkbook(
       lblCell.alignment = {
         horizontal: 'left',
         vertical: 'middle',
-        indent: 1,
       };
 
       const valCell = row.getCell(3);
@@ -962,14 +960,14 @@ export async function generatePhieuInWorkbook(
       if (s.rowNum === 13) {
         for (let c = 1; c <= 8; c++) {
           row.getCell(c).border = {
-            bottom: blackMedium,
-            left: c === 1 ? blackMedium : undefined,
-            right: c === 8 ? blackMedium : undefined,
+            bottom: borderThin,
+            left: c === 1 ? borderOuter : undefined,
+            right: c === 8 ? borderOuter : undefined,
           };
         }
       } else {
-        row.getCell(1).border = { left: blackMedium };
-        row.getCell(8).border = { right: blackMedium };
+        row.getCell(1).border = { left: borderOuter };
+        row.getCell(8).border = { right: borderOuter };
       }
     }
 
@@ -983,7 +981,7 @@ export async function generatePhieuInWorkbook(
     };
     chkCell.alignment = { vertical: 'middle' };
 
-    // 6. CARTON BREAKDOWN A14:H14
+    // 6. CARTON BREAKDOWN A14:H14 (viền trái/phải #000000 liền mạch)
     ws.mergeCells('A14:H14');
     const secCell = ws.getCell('A14');
     secCell.value = 'CARTON BREAKDOWN';
@@ -1002,10 +1000,10 @@ export async function generatePhieuInWorkbook(
         fgColor: { argb: 'FF14263D' },
       };
       cell.border = {
-        top: blackMedium,
-        bottom: blackThin,
-        left: c === 1 ? blackMedium : undefined,
-        right: c === 8 ? blackMedium : undefined,
+        top: borderThin,
+        bottom: borderThin,
+        left: c === 1 ? borderOuter : undefined,
+        right: c === 8 ? borderOuter : undefined,
       };
     }
     ws.getRow(14).height = 35;
@@ -1038,14 +1036,14 @@ export async function generatePhieuInWorkbook(
         fgColor: { argb: c !== 4 ? 'FF087E8B' : 'FFFFFFFF' },
       };
       cell.border = {
-        top: c !== 4 ? blackThin : undefined,
-        bottom: c !== 4 ? blackThin : undefined,
-        left: c === 1 ? blackMedium : [5, 6, 8].includes(c) ? gridHair : undefined,
-        right: c === 8 ? blackMedium : [5, 6].includes(c) ? gridHair : undefined,
+        top: c !== 4 ? borderThin : undefined,
+        bottom: c !== 4 ? borderThin : undefined,
+        left: c === 1 ? borderOuter : [5, 6, 8].includes(c) ? gridHair : undefined,
+        right: c === 8 ? borderOuter : [5, 6].includes(c) ? gridHair : undefined,
       };
     }
 
-    // 8. Data Rows starting Row 16 (chạy liên tục thứ tự thùng qua các trang)
+    // 8. Data Rows starting Row 16 (chạy nối tiếp số thứ tự thùng qua các trang)
     sortedCartonNos.forEach((cNo, idx) => {
       const entries = Array.from(byCarton.get(cNo)!.entries()).sort(([a], [b]) =>
         compareSizes(a, b)
@@ -1087,9 +1085,9 @@ export async function generatePhieuInWorkbook(
         };
         cell.border = {
           top: gridHair,
-          bottom: isLastRow ? blackMedium : gridHair,
-          left: c === 1 ? blackMedium : gridHair,
-          right: c === 8 ? blackMedium : gridHair,
+          bottom: isLastRow ? borderOuter : gridHair,
+          left: c === 1 ? borderOuter : gridHair,
+          right: c === 8 ? borderOuter : gridHair,
         };
       }
     });
