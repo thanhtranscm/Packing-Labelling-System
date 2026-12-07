@@ -160,6 +160,24 @@ function CenteredLeftAlignedNumber({
   );
 }
 
+/**
+ * Giữ cố định không gian hiển thị số đếm trên nút bấm để tránh layout shift (nhảy nút)
+ * khi số lượng chọn thay đổi từ 0 -> 1 -> nhiều PO.
+ */
+function ButtonCountSlot({ count }: { count: number }) {
+  return (
+    <span
+      aria-hidden={count <= 0}
+      className={`inline-block text-left tabular-nums select-none ${
+        count > 0 ? 'opacity-100' : 'opacity-0'
+      }`}
+      style={{ minWidth: '4ch' }}
+    >
+      {count > 0 ? `(${count})` : '(0)'}
+    </span>
+  );
+}
+
 export default function PPPackingWorkspace({
   ppWorkspace,
   onSavePPWorkspace,
@@ -1183,54 +1201,47 @@ export default function PPPackingWorkspace({
             <>
               <button
                 type="button"
-                className="danger"
+                className="danger shrink-0 whitespace-nowrap"
                 disabled={isImporting || validSelectedKeys.length === 0}
                 onClick={handleDeleteSelectedPOs}
               >
                 <Trash2 size={16} />
-                {validSelectedKeys.length > 0
-                  ? `${vi ? 'Xóa mục đã chọn' : 'Delete selected'} (${validSelectedKeys.length})`
-                  : vi
-                  ? 'Xóa mục đã chọn'
-                  : 'Delete selected'}
+                <span>{vi ? 'Xóa mục đã chọn' : 'Delete selected'}</span>
+                <ButtonCountSlot count={validSelectedKeys.length} />
               </button>
 
               <button
                 type="button"
-                className="danger"
+                className="danger shrink-0 whitespace-nowrap"
                 disabled={isImporting || mainPackingRows.length === 0}
                 onClick={handleClearData}
               >
                 <Trash2 size={16} />
-                {vi ? 'Xóa toàn bộ' : 'Clear All'}
+                <span>{vi ? 'Xóa toàn bộ' : 'Clear All'}</span>
               </button>
             </>
           )}
 
           <button
             type="button"
-            className="primary"
+            className="primary shrink-0 whitespace-nowrap"
             disabled={selectedRowsWithPp.length === 0}
             onClick={() => handleOpenShowModal()}
           >
             <Eye size={16} />
-            Show
-            {selectedRowsWithPp.length > 0
-              ? ` (${selectedRowsWithPp.length})`
-              : ''}
+            <span>Show</span>
+            <ButtonCountSlot count={selectedRowsWithPp.length} />
           </button>
 
           <button
             type="button"
-            className="export-usage"
+            className="export-usage shrink-0 whitespace-nowrap"
             disabled={isExporting || selectedRowsWithPp.length === 0}
             onClick={() => handleExportPackingList()}
           >
             <Download size={16} />
-            {vi ? 'Xuất Packing List' : 'Export Packing List'}
-            {selectedRowsWithPp.length > 0
-              ? ` (${selectedRowsWithPp.length})`
-              : ''}
+            <span>{vi ? 'Xuất Packing List' : 'Export Packing List'}</span>
+            <ButtonCountSlot count={selectedRowsWithPp.length} />
           </button>
 
           <div className="row grow" style={{ minWidth: '220px' }}>
@@ -1253,15 +1264,18 @@ export default function PPPackingWorkspace({
       </div>
 
       <div className="toolbar">
-        <span>
-          {vi ? 'Tổng PO' : 'Total POs'}: <b>{mainPackingRows.length}</b> ·{' '}
+        <span className="tabular-nums">
+          {vi ? 'Tổng PO' : 'Total POs'}:{' '}
+          <b className="inline-block min-w-[2.5ch]">{mainPackingRows.length}</b> ·{' '}
           {vi ? 'PO đã chọn' : 'Selected POs'}:{' '}
-          <b>{validSelectedKeys.length}</b> ·{' '}
-          {vi ? 'PO đang hiện' : 'Visible POs'}: <b>{filteredRows.length}</b>
+          <b className="inline-block min-w-[2.5ch]">{validSelectedKeys.length}</b> ·{' '}
+          {vi ? 'PO đang hiện' : 'Visible POs'}:{' '}
+          <b className="inline-block min-w-[2.5ch]">{filteredRows.length}</b>
         </span>
         <div className="row">
           <button
             type="button"
+            className="shrink-0 whitespace-nowrap"
             onClick={() =>
               setSelectedKeys([
                 ...new Set([
@@ -1275,6 +1289,7 @@ export default function PPPackingWorkspace({
           </button>
           <button
             type="button"
+            className="shrink-0 whitespace-nowrap"
             onClick={() =>
               setSelectedKeys(
                 validSelectedKeys.filter(
@@ -1287,6 +1302,7 @@ export default function PPPackingWorkspace({
           </button>
           <button
             type="button"
+            className="shrink-0 whitespace-nowrap"
             onClick={() => {
               setFilter({});
               setSearchQuery('');
@@ -1441,52 +1457,46 @@ export default function PPPackingWorkspace({
           />
           <button
             type="button"
-            className="primary"
+            className="primary shrink-0 whitespace-nowrap"
             disabled={isImporting}
             onClick={() => masterInputRef.current?.click()}
           >
             <Upload size={16} />
-            {vi ? 'Nhập Master File' : 'Import Master File'}
+            <span>{vi ? 'Nhập Master File' : 'Import Master File'}</span>
           </button>
 
           <button
             type="button"
-            className="orange"
+            className="orange shrink-0 whitespace-nowrap"
             disabled={isImporting || validMasterSelectedKeys.length === 0}
             onClick={handleTransferSelectedToMain}
           >
             <ArrowRight size={16} />
-            {validMasterSelectedKeys.length > 0
-              ? `${
-                  vi ? 'Chuyển sang Packing List' : 'Move to Packing List'
-                } (${validMasterSelectedKeys.length})`
-              : vi
-              ? 'Chuyển sang Packing List'
-              : 'Move to Packing List'}
+            <span>
+              {vi ? 'Chuyển sang Packing List' : 'Move to Packing List'}
+            </span>
+            <ButtonCountSlot count={validMasterSelectedKeys.length} />
           </button>
 
           <button
             type="button"
-            className="danger"
+            className="danger shrink-0 whitespace-nowrap"
             disabled={isImporting || validMasterSelectedKeys.length === 0}
             onClick={handleDeleteSelectedMasterPOs}
           >
             <Trash2 size={16} />
-            {validMasterSelectedKeys.length > 0
-              ? `${vi ? 'Xóa mục đã chọn' : 'Delete selected'} (${validMasterSelectedKeys.length})`
-              : vi
-              ? 'Xóa mục đã chọn'
-              : 'Delete selected'}
+            <span>{vi ? 'Xóa mục đã chọn' : 'Delete selected'}</span>
+            <ButtonCountSlot count={validMasterSelectedKeys.length} />
           </button>
 
           <button
             type="button"
-            className="danger"
+            className="danger shrink-0 whitespace-nowrap"
             disabled={isImporting || stagingMasterRecords.length === 0}
             onClick={handleClearMasterData}
           >
             <Trash2 size={16} />
-            {vi ? 'Xóa toàn bộ' : 'Clear All'}
+            <span>{vi ? 'Xóa toàn bộ' : 'Clear All'}</span>
           </button>
 
           <div className="row grow" style={{ minWidth: '220px' }}>
@@ -1509,16 +1519,18 @@ export default function PPPackingWorkspace({
       </div>
 
       <div className="toolbar">
-        <span>
-          {vi ? 'Tổng PO' : 'Total POs'}: <b>{stagingMasterRecords.length}</b> ·{' '}
+        <span className="tabular-nums">
+          {vi ? 'Tổng PO' : 'Total POs'}:{' '}
+          <b className="inline-block min-w-[2.5ch]">{stagingMasterRecords.length}</b> ·{' '}
           {vi ? 'PO đã chọn' : 'Selected POs'}:{' '}
-          <b>{validMasterSelectedKeys.length}</b> ·{' '}
+          <b className="inline-block min-w-[2.5ch]">{validMasterSelectedKeys.length}</b> ·{' '}
           {vi ? 'PO đang hiện' : 'Visible POs'}:{' '}
-          <b>{filteredMasterRows.length}</b>
+          <b className="inline-block min-w-[2.5ch]">{filteredMasterRows.length}</b>
         </span>
         <div className="row">
           <button
             type="button"
+            className="shrink-0 whitespace-nowrap"
             onClick={() =>
               setMasterSelectedKeys([
                 ...new Set([
@@ -1532,6 +1544,7 @@ export default function PPPackingWorkspace({
           </button>
           <button
             type="button"
+            className="shrink-0 whitespace-nowrap"
             onClick={() =>
               setMasterSelectedKeys(
                 validMasterSelectedKeys.filter(
@@ -1544,6 +1557,7 @@ export default function PPPackingWorkspace({
           </button>
           <button
             type="button"
+            className="shrink-0 whitespace-nowrap"
             onClick={() => {
               setMasterFilter({});
               setMasterSearchQuery('');
@@ -1692,26 +1706,23 @@ export default function PPPackingWorkspace({
           />
           <button
             type="button"
-            className="primary"
+            className="primary shrink-0 whitespace-nowrap"
             disabled={isImporting}
             onClick={() => ppInputRef.current?.click()}
           >
             <FileSpreadsheet size={16} />
-            {vi ? 'Nhập PP' : 'Import PP'}
+            <span>{vi ? 'Nhập PP' : 'Import PP'}</span>
           </button>
 
           <button
             type="button"
-            className="danger"
+            className="danger shrink-0 whitespace-nowrap"
             disabled={isImporting || validPpSelectedIds.length === 0}
             onClick={handleDeleteSelectedPpFiles}
           >
             <Trash2 size={16} />
-            {validPpSelectedIds.length > 0
-              ? `${vi ? 'Xóa PP đã chọn' : 'Delete selected'} (${validPpSelectedIds.length})`
-              : vi
-              ? 'Xóa PP đã chọn'
-              : 'Delete selected'}
+            <span>{vi ? 'Xóa PP đã chọn' : 'Delete selected'}</span>
+            <ButtonCountSlot count={validPpSelectedIds.length} />
           </button>
 
           <div className="row grow" style={{ minWidth: '220px' }}>
@@ -1734,14 +1745,18 @@ export default function PPPackingWorkspace({
       </div>
 
       <div className="toolbar">
-        <span>
-          {vi ? 'Tổng file PP' : 'Total PP files'}: <b>{ppSummaryRows.length}</b>{' '}
-          · {vi ? 'Đã chọn' : 'Selected'}: <b>{validPpSelectedIds.length}</b> ·{' '}
-          {vi ? 'Đang hiện' : 'Visible'}: <b>{filteredPpRows.length}</b>
+        <span className="tabular-nums">
+          {vi ? 'Tổng file PP' : 'Total PP files'}:{' '}
+          <b className="inline-block min-w-[2.5ch]">{ppSummaryRows.length}</b> ·{' '}
+          {vi ? 'Đã chọn' : 'Selected'}:{' '}
+          <b className="inline-block min-w-[2.5ch]">{validPpSelectedIds.length}</b> ·{' '}
+          {vi ? 'Đang hiện' : 'Visible'}:{' '}
+          <b className="inline-block min-w-[2.5ch]">{filteredPpRows.length}</b>
         </span>
         <div className="row">
           <button
             type="button"
+            className="shrink-0 whitespace-nowrap"
             onClick={() =>
               setPpSelectedIds([
                 ...new Set([
@@ -1755,6 +1770,7 @@ export default function PPPackingWorkspace({
           </button>
           <button
             type="button"
+            className="shrink-0 whitespace-nowrap"
             onClick={() =>
               setPpSelectedIds(
                 validPpSelectedIds.filter(
@@ -1767,6 +1783,7 @@ export default function PPPackingWorkspace({
           </button>
           <button
             type="button"
+            className="shrink-0 whitespace-nowrap"
             onClick={() => {
               setPpFilter({});
               setPpSearchQuery('');
@@ -1917,13 +1934,13 @@ export default function PPPackingWorkspace({
           }}
         >
           <TabsList className="workspace-tabs">
-            <TabsTrigger value="main">
+            <TabsTrigger value="main" className="tabular-nums">
               {vi ? 'Packing List' : 'Packing List'} ({mainPackingRows.length})
             </TabsTrigger>
-            <TabsTrigger value="master">
+            <TabsTrigger value="master" className="tabular-nums">
               Master File ({stagingMasterRecords.length})
             </TabsTrigger>
-            <TabsTrigger value="pp">
+            <TabsTrigger value="pp" className="tabular-nums">
               {vi ? 'Nhập PP' : 'Import PP'} ({ppSummaryRows.length})
             </TabsTrigger>
           </TabsList>
