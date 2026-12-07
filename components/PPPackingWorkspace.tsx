@@ -694,7 +694,7 @@ export default function PPPackingWorkspace({
                   onClick={() => masterInputRef.current?.click()}
                 >
                   <Upload size={16} />
-                  {vi ? 'Nhập Master' : 'Import'}
+                  Master File
                 </button>
 
                 <input

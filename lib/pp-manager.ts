@@ -12,7 +12,11 @@ export type SupportedLang = 'en' | 'vi';
 function cleanStr(val: unknown): string {
   if (val === null || val === undefined) return '';
   if (typeof val === 'object' && val !== null) {
-    const obj = val as { text?: unknown; result?: unknown; richText?: Array<{ text?: string }> };
+    const obj = val as {
+      text?: unknown;
+      result?: unknown;
+      richText?: Array<{ text?: string }>;
+    };
     if (Array.isArray(obj.richText)) {
       return obj.richText.map((part) => part.text || '').join('').trim();
     }
@@ -209,28 +213,91 @@ export async function parseSinglePPBuffer(
   const workbook = new ExcelJS.Workbook();
   await workbook.xlsx.load(buffer);
 
-  const templateSheet =
-    workbook.getWorksheet('Template') || workbook.worksheets[0];
-  const generalSheet = workbook.getWorksheet('General');
-
-  if (!templateSheet) {
+  if (!workbook.worksheets.length) {
     throw new Error(
       lang === 'vi'
-        ? `File "${fileName}" không hợp lệ (thiếu sheet Template).`
-        : `File "${fileName}" is invalid (missing Template sheet).`
+        ? `File "${fileName}" không có sheet dữ liệu nào.`
+        : `File "${fileName}" contains no worksheets.`
     );
   }
 
+  const orderedSheets = [
+    ...workbook.worksheets.filter((s) =>
+      normalizeHeader(s.name).includes('template')
+    ),
+    ...workbook.worksheets.filter(
+      (s) => !normalizeHeader(s.name).includes('template')
+    ),
+  ];
+
+  let templateSheet: ExcelJS.Worksheet | undefined;
+  let detailHeaderRow = -1;
+
+  for (const sheet of orderedSheets) {
+    const maxScanRow = Math.min(80, sheet.rowCount);
+    for (let r = 1; r <= maxScanRow; r++) {
+      const row = sheet.getRow(r);
+      let hasCustomer = false;
+      let hasFactory = false;
+      let hasColorOrItem = false;
+
+      row.eachCell((cell) => {
+        const t = normalizeHeader(cell.value);
+        if (
+          t.includes('customer po') ||
+          t.includes("on' po") ||
+          t === 'on po'
+        ) {
+          hasCustomer = true;
+        }
+        if (
+          t.includes('factory po') ||
+          t.includes("wsv' po") ||
+          t === 'wsv po'
+        ) {
+          hasFactory = true;
+        }
+        if (
+          t.includes('color') ||
+          t.includes('colour') ||
+          t.includes('buyer item')
+        ) {
+          hasColorOrItem = true;
+        }
+      });
+
+      if (hasCustomer && hasFactory && hasColorOrItem) {
+        templateSheet = sheet;
+        detailHeaderRow = r;
+        break;
+      }
+    }
+    if (templateSheet && detailHeaderRow !== -1) break;
+  }
+
+  if (!templateSheet || detailHeaderRow === -1) {
+    throw new Error(
+      lang === 'vi'
+        ? `File "${fileName}" không đúng mẫu PP (thiếu bảng Details packing list).`
+        : `File "${fileName}" is not a valid PP file (missing Details packing list headers).`
+    );
+  }
+
+  const generalSheet =
+    workbook.worksheets.find((s) => normalizeHeader(s.name) === 'general') ||
+    workbook.worksheets.find((s) => normalizeHeader(s.name).includes('general'));
+
   let emptyCount = 0;
   let totalColIdx = 27;
-  for (let r = 1; r <= Math.min(10, templateSheet.rowCount); r++) {
+  const topScanLimit = Math.max(10, detailHeaderRow - 1);
+  for (let r = 1; r <= topScanLimit; r++) {
     templateSheet.getRow(r).eachCell((cell, colNumber) => {
       if (normalizeHeader(cell.value) === 'total') {
         totalColIdx = colNumber;
       }
     });
   }
-  for (let r = 1; r <= Math.min(10, templateSheet.rowCount); r++) {
+  for (let r = 1; r <= topScanLimit; r++) {
     const row = templateSheet.getRow(r);
     let isEmptyRow = false;
     row.eachCell((cell) => {
@@ -242,32 +309,6 @@ export async function parseSinglePPBuffer(
       emptyCount = cleanNum(row.getCell(totalColIdx).value);
       break;
     }
-  }
-
-  let detailHeaderRow = -1;
-  for (let r = 10; r <= Math.min(25, templateSheet.rowCount); r++) {
-    const row = templateSheet.getRow(r);
-    let hasCustomer = false;
-    let hasFactory = false;
-    let hasColor = false;
-    row.eachCell((cell) => {
-      const t = normalizeHeader(cell.value);
-      if (t.includes('customer po')) hasCustomer = true;
-      if (t.includes('factory po')) hasFactory = true;
-      if (t === 'color' || t === 'color way') hasColor = true;
-    });
-    if (hasCustomer && hasFactory && hasColor) {
-      detailHeaderRow = r;
-      break;
-    }
-  }
-
-  if (detailHeaderRow === -1) {
-    throw new Error(
-      lang === 'vi'
-        ? `File "${fileName}" không đúng mẫu PP (thiếu bảng Details packing list).`
-        : `File "${fileName}" is not a valid PP file (missing Details packing list headers).`
-    );
   }
 
   const headerRow = templateSheet.getRow(detailHeaderRow);
@@ -282,15 +323,31 @@ export async function parseSinglePPBuffer(
   headerRow.eachCell((cell, colNumber) => {
     const raw = cleanStr(cell.value);
     const norm = normalizeHeader(raw);
-    if (norm.includes('customer po')) colCustomerPo = colNumber;
-    else if (norm.includes('factory po')) colFactoryPo = colNumber;
-    else if (norm.includes('buyer item')) colBuyerItem = colNumber;
-    else if (norm === 'color' || norm === 'color way') colColor = colNumber;
-    else if (norm === 'total pair' || norm === 'total pairs')
+    if (
+      norm.includes('customer po') ||
+      norm.includes("on' po") ||
+      norm === 'on po'
+    ) {
+      colCustomerPo = colNumber;
+    } else if (
+      norm.includes('factory po') ||
+      norm.includes("wsv' po") ||
+      norm === 'wsv po'
+    ) {
+      colFactoryPo = colNumber;
+    } else if (norm.includes('buyer item')) {
+      colBuyerItem = colNumber;
+    } else if (norm.includes('color') || norm.includes('colour')) {
+      colColor = colNumber;
+    } else if (
+      norm.includes('total pair') ||
+      norm.includes('total prs') ||
+      norm === 'total'
+    ) {
       colTotalPair = colNumber;
-    else if (norm === 'total ctns' || norm === 'total carton')
+    } else if (norm.includes('total ctn') || norm.includes('total carton')) {
       colTotalCtns = colNumber;
-    else {
+    } else {
       const sz = normalizeSizeLabel(raw);
       if (STANDARD_SIZES.includes(sz)) {
         sizeCols.push({ col: colNumber, size: sz });
@@ -316,6 +373,7 @@ export async function parseSinglePPBuffer(
     const factoryPo = cleanStr(row.getCell(colCustomerPo).value);
     const wsvPo = cleanStr(row.getCell(colFactoryPo).value);
     if (!wsvPo && !factoryPo) continue;
+    if (/^total$/i.test(wsvPo) || /^total$/i.test(factoryPo)) continue;
 
     const buyerItem = cleanStr(row.getCell(colBuyerItem).value);
     const colorWay = cleanStr(row.getCell(colColor).value);
@@ -373,23 +431,23 @@ export async function parseSinglePPBuffer(
     let colNoCtns = 6;
     let colQtyPairs = 8;
 
-    for (let r = 1; r <= Math.min(10, generalSheet.rowCount); r++) {
+    for (let r = 1; r <= Math.min(20, generalSheet.rowCount); r++) {
       const row = generalSheet.getRow(r);
       let foundFirst = false;
       let foundLast = false;
       row.eachCell((cell, colNumber) => {
         const h = normalizeHeader(cell.value);
-        if (h.includes('first carton')) {
+        if (h.includes('first carton') || h.includes('from ctn')) {
           colFirst = colNumber;
           foundFirst = true;
-        } else if (h.includes('last carton')) {
+        } else if (h.includes('last carton') || h.includes('to ctn')) {
           colLast = colNumber;
           foundLast = true;
-        } else if (h === 'size') {
+        } else if (h === 'size' || h.includes('size')) {
           colSize = colNumber;
-        } else if (h.includes('no. of carton')) {
+        } else if (h.includes('no. of carton') || h.includes('ctns')) {
           colNoCtns = colNumber;
-        } else if (h.includes('quantity')) {
+        } else if (h.includes('quantity') || h.includes('pairs')) {
           colQtyPairs = colNumber;
         }
       });
@@ -414,7 +472,7 @@ export async function parseSinglePPBuffer(
 
         const sz = normalizeSizeLabel(row.getCell(colSize).value);
         const ctnCount =
-          cleanNum(row.getCell(colNoCtns).value) || (lastCtn - firstCtn + 1);
+          cleanNum(row.getCell(colNoCtns).value) || lastCtn - firstCtn + 1;
         const totalLinePairs = cleanNum(row.getCell(colQtyPairs).value);
         const prsPerCtn =
           ctnCount > 0 ? Math.round(totalLinePairs / ctnCount) : totalLinePairs;
