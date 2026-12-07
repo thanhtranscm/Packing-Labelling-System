@@ -991,7 +991,7 @@ export async function generatePhieuInWorkbook(
     }
     ws.getRow(14).height = 34.5;
 
-    // 7. Table Header Row 15 (D15 không tô nền xanh ngọc)
+    // 7. Table Header Row 15
     const r15 = ws.getRow(15);
     r15.height = 31.5;
     const headLabels: Record<number, string> = {
@@ -1024,7 +1024,7 @@ export async function generatePhieuInWorkbook(
       };
     }
 
-    // 8. Data Rows starting Row 16 (chiều cao 42 rộng thoáng hơn, viền đen hai bên A & H)
+    // 8. Data Rows starting Row 16
     sortedCartonNos.forEach((cNo, idx) => {
       const entries = Array.from(byCarton.get(cNo)!.entries()).sort(([a], [b]) =>
         compareSizes(a, b)
@@ -1076,4 +1076,3 @@ export async function generatePhieuInWorkbook(
 
   return await wb.xlsx.writeBuffer();
 }
-```[cite: 16]
