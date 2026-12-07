@@ -66,6 +66,27 @@ function normalizeSizeLabel(val: unknown): string {
 const normPoKey = (wsvPo: string, factoryPo: string) =>
   `${cleanStr(wsvPo).toUpperCase()}__${cleanStr(factoryPo).toUpperCase()}`;
 
+function isCustomerPoHeader(norm: string): boolean {
+  if (norm.includes('factory po') || norm.includes('wsv')) return false;
+  return (
+    norm.includes('customer po') ||
+    norm.includes("on' po") ||
+    norm === 'on po' ||
+    norm === 'po number' ||
+    norm === 'po no' ||
+    norm === 'po no.' ||
+    norm === 'po #'
+  );
+}
+
+function isFactoryPoHeader(norm: string): boolean {
+  return (
+    norm.includes('factory po') ||
+    norm.includes("wsv' po") ||
+    norm === 'wsv po'
+  );
+}
+
 export async function isMasterPlanWorkbook(buffer: ArrayBuffer): Promise<boolean> {
   const workbook = new ExcelJS.Workbook();
   await workbook.xlsx.load(buffer);
@@ -239,34 +260,24 @@ export async function parseSinglePPBuffer(
       const row = sheet.getRow(r);
       let hasCustomer = false;
       let hasFactory = false;
-      let hasColorOrItem = false;
+      let hasColorOrDetailTotal = false;
 
       row.eachCell((cell) => {
         const t = normalizeHeader(cell.value);
-        if (
-          t.includes('customer po') ||
-          t.includes("on' po") ||
-          t === 'on po'
-        ) {
-          hasCustomer = true;
-        }
-        if (
-          t.includes('factory po') ||
-          t.includes("wsv' po") ||
-          t === 'wsv po'
-        ) {
-          hasFactory = true;
-        }
+        if (isCustomerPoHeader(t)) hasCustomer = true;
+        if (isFactoryPoHeader(t)) hasFactory = true;
         if (
           t.includes('color') ||
           t.includes('colour') ||
-          t.includes('buyer item')
+          t.includes('total pair') ||
+          t.includes('total ctn') ||
+          t.includes('pair per carton')
         ) {
-          hasColorOrItem = true;
+          hasColorOrDetailTotal = true;
         }
       });
 
-      if (hasCustomer && hasFactory && hasColorOrItem) {
+      if (hasCustomer && hasFactory && hasColorOrDetailTotal) {
         templateSheet = sheet;
         detailHeaderRow = r;
         break;
@@ -323,17 +334,9 @@ export async function parseSinglePPBuffer(
   headerRow.eachCell((cell, colNumber) => {
     const raw = cleanStr(cell.value);
     const norm = normalizeHeader(raw);
-    if (
-      norm.includes('customer po') ||
-      norm.includes("on' po") ||
-      norm === 'on po'
-    ) {
+    if (isCustomerPoHeader(norm)) {
       colCustomerPo = colNumber;
-    } else if (
-      norm.includes('factory po') ||
-      norm.includes("wsv' po") ||
-      norm === 'wsv po'
-    ) {
+    } else if (isFactoryPoHeader(norm)) {
       colFactoryPo = colNumber;
     } else if (norm.includes('buyer item')) {
       colBuyerItem = colNumber;
@@ -459,25 +462,63 @@ export async function parseSinglePPBuffer(
 
     if (genHeaderRow > 0) {
       let expectedNextCarton = 1;
+      let activeFirstCtn = 0;
+      let activeLastCtn = 0;
+      let activeCtnCount = 0;
+
       for (let r = genHeaderRow + 1; r <= generalSheet.rowCount; r++) {
         const row = generalSheet.getRow(r);
+        const rawFirst = cleanStr(row.getCell(colFirst).value);
+        if (/^total$/i.test(rawFirst)) {
+          activeFirstCtn = 0;
+          activeLastCtn = 0;
+          continue;
+        }
+
         const firstCtn = cleanNum(row.getCell(colFirst).value);
         const lastCtn = cleanNum(row.getCell(colLast).value);
-        if (firstCtn <= 0 || lastCtn <= 0) continue;
-
-        if (firstCtn !== expectedNextCarton || lastCtn < firstCtn) {
-          sequenceValid = false;
-        }
-        expectedNextCarton = lastCtn + 1;
-
         const sz = normalizeSizeLabel(row.getCell(colSize).value);
-        const ctnCount =
-          cleanNum(row.getCell(colNoCtns).value) || lastCtn - firstCtn + 1;
         const totalLinePairs = cleanNum(row.getCell(colQtyPairs).value);
-        const prsPerCtn =
-          ctnCount > 0 ? Math.round(totalLinePairs / ctnCount) : totalLinePairs;
 
-        for (let c = firstCtn; c <= lastCtn; c++) {
+        let useFirst = 0;
+        let useLast = 0;
+        let useCount = 0;
+
+        if (firstCtn > 0 && lastCtn > 0) {
+          if (firstCtn !== expectedNextCarton || lastCtn < firstCtn) {
+            sequenceValid = false;
+          }
+          expectedNextCarton = lastCtn + 1;
+          activeFirstCtn = firstCtn;
+          activeLastCtn = lastCtn;
+          activeCtnCount =
+            cleanNum(row.getCell(colNoCtns).value) || lastCtn - firstCtn + 1;
+
+          useFirst = activeFirstCtn;
+          useLast = activeLastCtn;
+          useCount = activeCtnCount;
+        } else if (
+          firstCtn === 0 &&
+          lastCtn === 0 &&
+          activeFirstCtn > 0 &&
+          sz !== '' &&
+          totalLinePairs > 0
+        ) {
+          // Merged mixed-size carton continuation row (e.g., carton 157..164)
+          useFirst = activeFirstCtn;
+          useLast = activeLastCtn;
+          useCount = activeCtnCount;
+        } else {
+          activeFirstCtn = 0;
+          activeLastCtn = 0;
+          activeCtnCount = 0;
+          continue;
+        }
+
+        const prsPerCtn =
+          useCount > 0 ? Math.round(totalLinePairs / useCount) : totalLinePairs;
+
+        for (let c = useFirst; c <= useLast; c++) {
           generalCartons.push({
             cartonNo: c,
             size: sz,
@@ -495,13 +536,14 @@ export async function parseSinglePPBuffer(
     const cartons = [...generalCartons].sort((a, b) => a.cartonNo - b.cartonNo);
     const firstCarton = cartons[0]?.cartonNo ?? 0;
     const lastCarton = cartons[cartons.length - 1]?.cartonNo ?? 0;
+    const uniqueCartonCount = new Set(cartons.map((c) => c.cartonNo)).size;
 
     const finalSeqValid =
       sequenceValid &&
-      cartons.length > 0 &&
+      uniqueCartonCount > 0 &&
       firstCarton === 1 &&
       lastCarton === agg.totalCtns &&
-      cartons.length === agg.totalCtns;
+      uniqueCartonCount === agg.totalCtns;
 
     cartonRowsByPo[poKey] = cartons;
     databaseRows.push({
