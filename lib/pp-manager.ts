@@ -63,6 +63,12 @@ function normalizeSizeLabel(val: unknown): string {
   return s;
 }
 
+function isMergedSlaveCell(cell: ExcelJS.Cell): boolean {
+  return Boolean(
+    cell.isMerged && cell.master && cell.address !== cell.master.address
+  );
+}
+
 const normPoKey = (wsvPo: string, factoryPo: string) =>
   `${cleanStr(wsvPo).toUpperCase()}__${cleanStr(factoryPo).toUpperCase()}`;
 
@@ -368,6 +374,8 @@ export async function parseSinglePPBuffer(
       sizeQty: Record<string, number>;
       totalPairs: number;
       totalCtns: number;
+      fallbackCartons: PPCartonRow[];
+      nextFallbackCartonNo: number;
     }
   >();
 
@@ -378,48 +386,83 @@ export async function parseSinglePPBuffer(
     if (!wsvPo && !factoryPo) continue;
     if (/^total$/i.test(wsvPo) || /^total$/i.test(factoryPo)) continue;
 
+    const ctnCell = colTotalCtns > 0 ? row.getCell(colTotalCtns) : null;
+    const isMergedSubRow = ctnCell ? isMergedSlaveCell(ctnCell) : false;
+    const rowCtns =
+      ctnCell && !isMergedSubRow ? cleanNum(ctnCell.value) : 0;
+
     const buyerItem = cleanStr(row.getCell(colBuyerItem).value);
     const colorWay = cleanStr(row.getCell(colColor).value);
-    const rowCtns =
-      colTotalCtns > 0 ? cleanNum(row.getCell(colTotalCtns).value) : 0;
 
     const sizeQtyRow: Record<string, number> = {};
+    const perCartonSizes: Array<{ size: string; qtyPerCtn: number }> = [];
     let perCtnSum = 0;
+
     for (const sc of sizeCols) {
       const q = cleanNum(row.getCell(sc.col).value);
       if (q > 0) {
         const linePairs = rowCtns > 0 ? q * rowCtns : q;
         sizeQtyRow[sc.size] = (sizeQtyRow[sc.size] || 0) + linePairs;
         perCtnSum += linePairs;
+        perCartonSizes.push({ size: sc.size, qtyPerCtn: q });
       }
     }
 
+    const pairCell = colTotalPair > 0 ? row.getCell(colTotalPair) : null;
+    const isPairMergedSubRow = pairCell ? isMergedSlaveCell(pairCell) : false;
     const rowPairs =
-      colTotalPair > 0
-        ? cleanNum(row.getCell(colTotalPair).value) || perCtnSum
+      pairCell && !isPairMergedSubRow
+        ? cleanNum(pairCell.value) || perCtnSum
         : perCtnSum;
+
     if (rowPairs === 0 && rowCtns === 0) continue;
 
     const poKey = normPoKey(wsvPo, factoryPo);
-    const existing = poAggMap.get(poKey);
-    if (existing) {
-      existing.totalPairs += rowPairs;
-      existing.totalCtns += rowCtns;
-      if (!existing.buyerItem && buyerItem) existing.buyerItem = buyerItem;
-      if (!existing.colorWay && colorWay) existing.colorWay = colorWay;
-      for (const [sz, q] of Object.entries(sizeQtyRow)) {
-        existing.sizeQty[sz] = (existing.sizeQty[sz] || 0) + q;
-      }
-    } else {
-      poAggMap.set(poKey, {
+    let agg = poAggMap.get(poKey);
+    if (!agg) {
+      agg = {
         wsvPo,
         factoryPo,
         buyerItem,
         colorWay,
-        sizeQty: sizeQtyRow,
-        totalPairs: rowPairs,
-        totalCtns: rowCtns,
-      });
+        sizeQty: {},
+        totalPairs: 0,
+        totalCtns: 0,
+        fallbackCartons: [],
+        nextFallbackCartonNo: 1,
+      };
+      poAggMap.set(poKey, agg);
+    }
+
+    agg.totalPairs += rowPairs;
+    agg.totalCtns += rowCtns;
+    if (!agg.buyerItem && buyerItem) agg.buyerItem = buyerItem;
+    if (!agg.colorWay && colorWay) agg.colorWay = colorWay;
+    for (const [sz, q] of Object.entries(sizeQtyRow)) {
+      agg.sizeQty[sz] = (agg.sizeQty[sz] || 0) + q;
+    }
+
+    // Build fallback carton breakdown from Template (supports 1, 2, 3+ sizes per carton)
+    if (rowCtns > 0 && perCartonSizes.length > 0) {
+      for (let i = 0; i < rowCtns; i++) {
+        const cNo = agg.nextFallbackCartonNo++;
+        for (const item of perCartonSizes) {
+          agg.fallbackCartons.push({
+            cartonNo: cNo,
+            size: item.size,
+            qty: item.qtyPerCtn,
+          });
+        }
+      }
+    } else if (isMergedSubRow && perCartonSizes.length > 0 && agg.nextFallbackCartonNo > 1) {
+      const lastFallbackCtn = agg.nextFallbackCartonNo - 1;
+      for (const item of perCartonSizes) {
+        agg.fallbackCartons.push({
+          cartonNo: lastFallbackCtn,
+          size: item.size,
+          qty: item.qtyPerCtn,
+        });
+      }
     }
   }
 
@@ -465,24 +508,28 @@ export async function parseSinglePPBuffer(
       let activeFirstCtn = 0;
       let activeLastCtn = 0;
       let activeCtnCount = 0;
+      let activeMasterAddr = '';
 
       for (let r = genHeaderRow + 1; r <= generalSheet.rowCount; r++) {
         const row = generalSheet.getRow(r);
-        const rawFirst = cleanStr(row.getCell(colFirst).value);
-        if (/^total$/i.test(rawFirst)) {
+        const firstCell = row.getCell(colFirst);
+        const lastCell = row.getCell(colLast);
+        const isSlave = isMergedSlaveCell(firstCell);
+        const masterAddr = firstCell.master?.address || firstCell.address;
+
+        const rawFirstStr = isSlave ? '' : cleanStr(firstCell.value);
+        if (/^total$/i.test(rawFirstStr)) {
           activeFirstCtn = 0;
           activeLastCtn = 0;
+          activeCtnCount = 0;
+          activeMasterAddr = '';
           continue;
         }
 
-        const firstCtn = cleanNum(row.getCell(colFirst).value);
-        const lastCtn = cleanNum(row.getCell(colLast).value);
+        const firstCtn = isSlave ? 0 : cleanNum(firstCell.value);
+        const lastCtn = isSlave ? 0 : cleanNum(lastCell.value);
         const sz = normalizeSizeLabel(row.getCell(colSize).value);
         const totalLinePairs = cleanNum(row.getCell(colQtyPairs).value);
-
-        let useFirst = 0;
-        let useLast = 0;
-        let useCount = 0;
 
         if (firstCtn > 0 && lastCtn > 0) {
           if (firstCtn !== expectedNextCarton || lastCtn < firstCtn) {
@@ -493,37 +540,40 @@ export async function parseSinglePPBuffer(
           activeLastCtn = lastCtn;
           activeCtnCount =
             cleanNum(row.getCell(colNoCtns).value) || lastCtn - firstCtn + 1;
-
-          useFirst = activeFirstCtn;
-          useLast = activeLastCtn;
-          useCount = activeCtnCount;
+          activeMasterAddr = masterAddr;
         } else if (
-          firstCtn === 0 &&
-          lastCtn === 0 &&
-          activeFirstCtn > 0 &&
-          sz !== '' &&
-          totalLinePairs > 0
+          (isSlave && masterAddr === activeMasterAddr && activeFirstCtn > 0) ||
+          (!isSlave &&
+            firstCtn === 0 &&
+            lastCtn === 0 &&
+            activeFirstCtn > 0 &&
+            sz !== '' &&
+            totalLinePairs > 0)
         ) {
-          // Merged mixed-size carton continuation row (e.g., carton 157..164)
-          useFirst = activeFirstCtn;
-          useLast = activeLastCtn;
-          useCount = activeCtnCount;
+          // 2nd, 3rd, or Nth size inside the same mixed-size carton block
         } else {
           activeFirstCtn = 0;
           activeLastCtn = 0;
           activeCtnCount = 0;
+          activeMasterAddr = '';
           continue;
         }
 
-        const prsPerCtn =
-          useCount > 0 ? Math.round(totalLinePairs / useCount) : totalLinePairs;
+        if (sz === '' || totalLinePairs <= 0 || activeCtnCount <= 0) continue;
 
-        for (let c = useFirst; c <= useLast; c++) {
-          generalCartons.push({
-            cartonNo: c,
-            size: sz,
-            qty: prsPerCtn,
-          });
+        const baseQty = Math.floor(totalLinePairs / activeCtnCount);
+        const remainder = totalLinePairs % activeCtnCount;
+
+        for (let idx = 0; idx < activeCtnCount; idx++) {
+          const c = activeFirstCtn + idx;
+          const q = baseQty + (idx < remainder ? 1 : 0);
+          if (q > 0) {
+            generalCartons.push({
+              cartonNo: c,
+              size: sz,
+              qty: q,
+            });
+          }
         }
       }
     }
@@ -533,17 +583,21 @@ export async function parseSinglePPBuffer(
   const cartonRowsByPo: Record<string, PPCartonRow[]> = {};
 
   for (const [poKey, agg] of poAggMap.entries()) {
-    const cartons = [...generalCartons].sort((a, b) => a.cartonNo - b.cartonNo);
+    const rawCartons =
+      generalCartons.length > 0 ? generalCartons : agg.fallbackCartons;
+    const cartons = [...rawCartons].sort((a, b) => a.cartonNo - b.cartonNo);
     const firstCarton = cartons[0]?.cartonNo ?? 0;
     const lastCarton = cartons[cartons.length - 1]?.cartonNo ?? 0;
     const uniqueCartonCount = new Set(cartons.map((c) => c.cartonNo)).size;
+    const cartonPairsSum = cartons.reduce((sum, c) => sum + Number(c.qty || 0), 0);
 
     const finalSeqValid =
       sequenceValid &&
       uniqueCartonCount > 0 &&
       firstCarton === 1 &&
       lastCarton === agg.totalCtns &&
-      uniqueCartonCount === agg.totalCtns;
+      uniqueCartonCount === agg.totalCtns &&
+      cartonPairsSum === agg.totalPairs;
 
     cartonRowsByPo[poKey] = cartons;
     databaseRows.push({
@@ -631,11 +685,13 @@ export async function generatePhieuInWorkbook(
     ws.addRow(['CARTON NO.', 'SIZE', 'QTY (PRS)']);
 
     let totalPairs = 0;
+    const uniqueCartons = new Set<number>();
     for (const c of item.cartons) {
       totalPairs += Number(c.qty || 0);
+      uniqueCartons.add(Number(c.cartonNo));
       ws.addRow([c.cartonNo, c.size, c.qty]);
     }
-    ws.addRow(['TOTAL', `${item.cartons.length} CTNS`, totalPairs]);
+    ws.addRow(['TOTAL', `${uniqueCartons.size} CTNS`, totalPairs]);
   }
 
   const out = await wb.xlsx.writeBuffer();
