@@ -620,7 +620,7 @@ export function mergePPWorkspace(
 }
 
 /**
- * Xuất workbook Excel Packing List khớp format chuẩn
+ * Xuất workbook Excel Packing List khớp format chuẩn & lặp phần thông tin trên từ trang 2 khi in
  */
 export async function generatePhieuInWorkbook(
   items: {
@@ -671,11 +671,12 @@ export async function generatePhieuInWorkbook(
         fitToPage: true,
         fitToWidth: 1,
         fitToHeight: 0,
+        printTitleRows: '1:15',
       },
     });
 
     ws.columns = [
-      { width: 17.5 },
+      { width: 18.0 },
       { width: 21.5 },
       { width: 11.5 },
       { width: 3.0 },
@@ -685,7 +686,7 @@ export async function generatePhieuInWorkbook(
       { width: 13.0 },
     ];
 
-    // 1. Title A1:H2
+    // 1. Title A1:H2 (viền ngoài rõ nét cả đỉnh, trái, phải)
     ws.mergeCells('A1:H2');
     const titleCell = ws.getCell('A1');
     titleCell.value = 'PACKING LIST';
@@ -746,7 +747,7 @@ export async function generatePhieuInWorkbook(
     ws.getCell(4, 1).border = { left: blackMedium };
     ws.getCell(4, 8).border = { right: blackMedium };
 
-    // 3. Row 5: CUSTOMER PO | FACTORY PO
+    // 3. Row 5: CUSTOMER PO | FACTORY PO (có indent nhẹ cho cột A để khớp ảnh mẫu)
     ws.mergeCells('B5:C5');
     const r5 = ws.getRow(5);
     r5.height = 22;
@@ -768,7 +769,11 @@ export async function generatePhieuInWorkbook(
         pattern: 'solid',
         fgColor: { argb: 'FFF1F5F9' },
       };
-      cell.alignment = { vertical: 'middle' };
+      cell.alignment = {
+        horizontal: 'left',
+        vertical: 'middle',
+        indent: c === 1 ? 1 : 0,
+      };
     });
     [2, 3, 6].forEach((c) => {
       const cell = r5.getCell(c);
@@ -783,7 +788,7 @@ export async function generatePhieuInWorkbook(
         pattern: 'solid',
         fgColor: { argb: 'FFF8FAFC' },
       };
-      cell.alignment = { vertical: 'middle' };
+      cell.alignment = { horizontal: 'left', vertical: 'middle' };
     });
     r5.getCell(1).border = { left: blackMedium };
     r5.getCell(8).border = { right: blackMedium };
@@ -814,7 +819,11 @@ export async function generatePhieuInWorkbook(
         pattern: 'solid',
         fgColor: { argb: 'FFF1F5F9' },
       };
-      cell.alignment = { vertical: 'middle' };
+      cell.alignment = {
+        horizontal: 'left',
+        vertical: 'middle',
+        indent: c === 1 ? 1 : 0,
+      };
     });
     [2, 3, 6].forEach((c) => {
       const cell = r7.getCell(c);
@@ -829,7 +838,7 @@ export async function generatePhieuInWorkbook(
         pattern: 'solid',
         fgColor: { argb: 'FFF8FAFC' },
       };
-      cell.alignment = { vertical: 'middle' };
+      cell.alignment = { horizontal: 'left', vertical: 'middle' };
     });
     r7.getCell(1).border = { left: blackMedium };
     r7.getCell(8).border = { right: blackMedium };
@@ -861,7 +870,7 @@ export async function generatePhieuInWorkbook(
       startDataRow + sortedCartonNos.length - 1
     );
 
-    // 5. Summary Rows 9..13 (chiều cao 24 và căn giữa dọc để không che chữ)
+    // 5. Summary Rows 9..13
     const summaryDefs: {
       rowNum: number;
       label: string;
@@ -920,7 +929,11 @@ export async function generatePhieuInWorkbook(
         bold: true,
         color: { argb: s.fg },
       };
-      lblCell.alignment = { vertical: 'middle' };
+      lblCell.alignment = {
+        horizontal: 'left',
+        vertical: 'middle',
+        indent: 1,
+      };
 
       const valCell = row.getCell(3);
       if (s.val !== '') {
@@ -934,7 +947,7 @@ export async function generatePhieuInWorkbook(
         color: { argb: s.fg },
       };
       valCell.alignment = {
-        horizontal: s.alignRight ? 'right' : 'right',
+        horizontal: 'right',
         vertical: 'middle',
       };
 
@@ -1032,7 +1045,7 @@ export async function generatePhieuInWorkbook(
       };
     }
 
-    // 8. Data Rows starting Row 16
+    // 8. Data Rows starting Row 16 (chạy liên tục thứ tự thùng qua các trang)
     sortedCartonNos.forEach((cNo, idx) => {
       const entries = Array.from(byCarton.get(cNo)!.entries()).sort(([a], [b]) =>
         compareSizes(a, b)
