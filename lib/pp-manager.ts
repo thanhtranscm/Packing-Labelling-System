@@ -115,12 +115,15 @@ function worksheetToMatrix(ws: ExcelJS.Worksheet): SheetMatrix {
 function extractPoFromFileName(fileName: string): {
   wsvPo: string;
   factoryPo: string;
+  ctnsFromName: number;
 } {
   const wsvMatch = fileName.match(/(WSV[A-Z0-9_-]+)/i);
   const poMatch = fileName.match(/(PO[A-Z0-9_-]+)/i);
+  const ctnMatch = fileName.match(/(\d+)\s*ctns?/i);
   return {
     wsvPo: wsvMatch ? wsvMatch[1].toUpperCase() : '',
     factoryPo: poMatch ? poMatch[1].toUpperCase() : '',
+    ctnsFromName: ctnMatch ? Number(ctnMatch[1]) : 0,
   };
 }
 
@@ -279,6 +282,8 @@ function detectHeaderRow(
           h === 'totalprs' ||
           h === 'totalqty' ||
           h === 'orderqty' ||
+          h === 'ttlpairs' ||
+          h === 'ttlprs' ||
           h.includes('pair') ||
           h.includes('prs') ||
           h.includes('qty'))
@@ -885,7 +890,8 @@ export async function parseSinglePPBuffer(
         factoryPo: sample.factoryPo || fallbackFactory,
         buyerItem: metaItem,
         colorWay: metaColor,
-        totalCtns: uniqueCtns,
+        totalCtns:
+          filePo.ctnsFromName > 0 ? filePo.ctnsFromName : uniqueCtns,
         totalPairs: sumPairs,
         sizeQty,
       });
@@ -922,11 +928,14 @@ export async function parseSinglePPBuffer(
       }));
     }
 
+    const effectiveDeclaredCtns =
+      info.totalCtns > 0 ? info.totalCtns : filePo.ctnsFromName;
+
     if (cartons.length === 0 && Object.keys(info.sizeQty).length > 0) {
       cartons = synthesizeCartonsFromSizeQty(
         info.wsvPo,
         info.factoryPo,
-        info.totalCtns,
+        effectiveDeclaredCtns,
         info.sizeQty
       );
     }
@@ -947,7 +956,7 @@ export async function parseSinglePPBuffer(
 
     const cartonPairsSum = cartons.reduce((s, c) => s + c.qty, 0);
     const effectiveTotalCtns =
-      cartonNumbers.length > 0 ? cartonNumbers.length : info.totalCtns;
+      cartonNumbers.length > 0 ? cartonNumbers.length : effectiveDeclaredCtns;
     const effectiveTotalPairs =
       cartonPairsSum > 0 ? cartonPairsSum : info.totalPairs;
 
