@@ -618,7 +618,7 @@ export function mergePPWorkspace(
 }
 
 /**
- * Xuất workbook Excel Packing List theo chuẩn Phiếu in.xlsx
+ * Xuất workbook Excel Packing List khớp layout Phiếu in.xlsx
  */
 export async function generatePhieuInWorkbook(
   items: {
@@ -634,6 +634,17 @@ export async function generatePhieuInWorkbook(
   wb.created = new Date();
 
   const usedSheetNames = new Set<string>();
+
+  const thinSide: Partial<ExcelJS.Border> = {
+    style: 'thin',
+    color: { argb: 'FFCBD5E1' },
+  };
+  const gridBorder: Partial<ExcelJS.Borders> = {
+    top: thinSide,
+    bottom: thinSide,
+    left: thinSide,
+    right: thinSide,
+  };
 
   for (const item of items) {
     const baseName =
@@ -660,17 +671,17 @@ export async function generatePhieuInWorkbook(
     });
 
     ws.columns = [
-      { width: 15.5 },
-      { width: 21 },
-      { width: 11 },
-      { width: 3.5 },
-      { width: 15 },
-      { width: 15 },
-      { width: 13 },
-      { width: 13 },
+      { width: 15.2 },
+      { width: 20.7 },
+      { width: 10.5 },
+      { width: 3.0 },
+      { width: 14.0 },
+      { width: 14.0 },
+      { width: 13.0 },
+      { width: 13.0 },
     ];
 
-    // Title A1:H2
+    // 1. Title A1:H2
     ws.mergeCells('A1:H2');
     const titleCell = ws.getCell('A1');
     titleCell.value = 'PACKING LIST';
@@ -683,17 +694,24 @@ export async function generatePhieuInWorkbook(
     titleCell.alignment = { horizontal: 'center', vertical: 'middle' };
     for (let r = 1; r <= 2; r++) {
       for (let c = 1; c <= 8; c++) {
-        ws.getCell(r, c).fill = {
+        const cell = ws.getCell(r, c);
+        cell.fill = {
           type: 'pattern',
           pattern: 'solid',
           fgColor: { argb: 'FF14263D' },
         };
+        cell.border = {
+          top: r === 1 ? thinSide : undefined,
+          bottom: r === 2 ? thinSide : undefined,
+          left: c === 1 ? thinSide : undefined,
+          right: c === 8 ? thinSide : undefined,
+        };
       }
     }
-    ws.getRow(1).height = 18;
-    ws.getRow(2).height = 18;
+    ws.getRow(1).height = 20;
+    ws.getRow(2).height = 22.5;
 
-    // Subtitle A3:H3
+    // 2. Subtitle A3:H3
     ws.mergeCells('A3:H3');
     const subCell = ws.getCell('A3');
     subCell.value = 'CARTON DETAIL  •  SHIPMENT PACKING RECORD';
@@ -705,54 +723,116 @@ export async function generatePhieuInWorkbook(
     };
     subCell.alignment = { horizontal: 'center', vertical: 'middle' };
     for (let c = 1; c <= 8; c++) {
-      ws.getCell(3, c).fill = {
+      const cell = ws.getCell(3, c);
+      cell.fill = {
         type: 'pattern',
         pattern: 'solid',
         fgColor: { argb: 'FF087E8B' },
       };
+      cell.border = {
+        left: c === 1 ? thinSide : undefined,
+        right: c === 8 ? thinSide : undefined,
+      };
     }
-    ws.getRow(3).height = 28;
+    ws.getRow(3).height = 29;
 
-    // Row 5: CUSTOMER PO | FACTORY PO
+    // Spacer Row 4
+    ws.getRow(4).height = 14.5;
+    ws.getCell(4, 1).border = { left: thinSide };
+    ws.getCell(4, 8).border = { right: thinSide };
+
+    // 3. Row 5: CUSTOMER PO | FACTORY PO
     ws.mergeCells('B5:C5');
     const r5 = ws.getRow(5);
-    r5.height = 20;
+    r5.height = 18;
     r5.getCell(1).value = 'CUSTOMER PO';
     r5.getCell(2).value = item.factoryPo || '—';
     r5.getCell(5).value = 'FACTORY PO';
     r5.getCell(6).value = item.wsvPo || '—';
+
     [1, 5].forEach((c) => {
       const cell = r5.getCell(c);
-      cell.font = { name: 'Aptos', size: 11, bold: true, color: { argb: 'FF334155' } };
-      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF1F5F9' } };
-      cell.alignment = { horizontal: 'left', vertical: 'middle' };
+      cell.font = {
+        name: 'Aptos',
+        size: 11,
+        bold: true,
+        color: { argb: 'FF24364B' },
+      };
+      cell.fill = {
+        type: 'pattern',
+        pattern: 'solid',
+        fgColor: { argb: 'FFF1F5F9' },
+      };
+      cell.alignment = { vertical: 'middle' };
     });
     [2, 3, 6].forEach((c) => {
       const cell = r5.getCell(c);
-      cell.font = { name: 'Aptos', size: 12, bold: true, color: { argb: 'FF0F172A' } };
-      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF8FAFC' } };
-      cell.alignment = { horizontal: 'left', vertical: 'middle' };
+      cell.font = {
+        name: 'Aptos',
+        size: 12,
+        bold: true,
+        color: { argb: 'FF14263D' },
+      };
+      cell.fill = {
+        type: 'pattern',
+        pattern: 'solid',
+        fgColor: { argb: 'FFF8FAFC' },
+      };
+      cell.alignment = { vertical: 'middle' };
     });
+    r5.getCell(1).border = { left: thinSide };
+    r5.getCell(8).border = { right: thinSide };
 
-    // Row 7: COLOR | BUYER ITEM
+    // Spacer Row 6
+    ws.getRow(6).height = 14.5;
+    ws.getCell(6, 1).border = { left: thinSide };
+    ws.getCell(6, 8).border = { right: thinSide };
+
+    // 4. Row 7: COLOR | BUYER ITEM
     const r7 = ws.getRow(7);
-    r7.height = 20;
+    r7.height = 18;
     r7.getCell(1).value = 'COLOR';
     r7.getCell(2).value = item.colorWay || '—';
     r7.getCell(5).value = 'BUYER ITEM';
     r7.getCell(6).value = item.buyerItem || '—';
+
     [1, 5].forEach((c) => {
       const cell = r7.getCell(c);
-      cell.font = { name: 'Aptos', size: 11, bold: true, color: { argb: 'FF334155' } };
-      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF1F5F9' } };
-      cell.alignment = { horizontal: 'left', vertical: 'middle' };
+      cell.font = {
+        name: 'Aptos',
+        size: 11,
+        bold: true,
+        color: { argb: 'FF24364B' },
+      };
+      cell.fill = {
+        type: 'pattern',
+        pattern: 'solid',
+        fgColor: { argb: 'FFF1F5F9' },
+      };
+      cell.alignment = { vertical: 'middle' };
     });
-    [2, 6].forEach((c) => {
+    [2, 3, 6].forEach((c) => {
       const cell = r7.getCell(c);
-      cell.font = { name: 'Aptos', size: 12, bold: true, color: { argb: 'FF0F172A' } };
-      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF8FAFC' } };
-      cell.alignment = { horizontal: 'left', vertical: 'middle' };
+      cell.font = {
+        name: 'Aptos',
+        size: 12,
+        bold: true,
+        color: { argb: 'FF14263D' },
+      };
+      cell.fill = {
+        type: 'pattern',
+        pattern: 'solid',
+        fgColor: { argb: 'FFF8FAFC' },
+      };
+      cell.alignment = { vertical: 'middle' };
     });
+    r7.getCell(1).border = { left: thinSide };
+    r7.getCell(8).border = { right: thinSide };
+
+    // Spacer Row 8
+    ws.getRow(8).height = 14.5;
+    ws.getCell(8, 1).border = { left: thinSide };
+    ws.getCell(8, 8).border = { right: thinSide };
 
     // Gom nhóm thùng
     const byCarton = new Map<number, Map<string, number>>();
@@ -776,82 +856,171 @@ export async function generatePhieuInWorkbook(
       startDataRow + sortedCartonNos.length - 1
     );
 
-    // Summary Rows 9..13
-    const r9 = ws.getRow(9);
-    r9.height = 19;
-    r9.getCell(1).value = 'TOTAL SIZE';
-    r9.getCell(3).value = sizeTotals.size;
-    [1, 2, 3].forEach((c) => {
-      r9.getCell(c).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFDCEEF1' } };
-      r9.getCell(c).font = { name: 'Times New Roman', size: 12, bold: true };
-    });
+    // 5. Summary Rows 9..13
+    const summaryDefs: {
+      rowNum: number;
+      label: string;
+      val: string | number | { formula: string };
+      bg: string;
+      fg: string;
+      alignRight?: boolean;
+    }[] = [
+      {
+        rowNum: 9,
+        label: 'TOTAL SIZE',
+        val: sizeTotals.size,
+        bg: 'FFDCEEF1',
+        fg: 'FF143A4B',
+      },
+      {
+        rowNum: 10,
+        label: 'TOTAL CARTONS',
+        val: { formula: `COUNT(A${startDataRow}:A${endDataRow})` },
+        bg: 'FFEAF3F7',
+        fg: 'FF183153',
+      },
+      {
+        rowNum: 11,
+        label: 'TOTAL PAIRS',
+        val: { formula: `SUM(C${startDataRow}:C${endDataRow})` },
+        bg: 'FFEAF3F7',
+        fg: 'FF183153',
+      },
+      {
+        rowNum: 12,
+        label: 'CHECK CARTONS',
+        val: '',
+        bg: 'FFEAF3F7',
+        fg: 'FF183153',
+        alignRight: true,
+      },
+      {
+        rowNum: 13,
+        label: 'CHECK PAIRS',
+        val: '',
+        bg: 'FFEAF3F7',
+        fg: 'FF183153',
+        alignRight: true,
+      },
+    ];
 
-    const r10 = ws.getRow(10);
-    r10.height = 19;
-    r10.getCell(1).value = 'TOTAL CARTONS';
-    r10.getCell(3).value = { formula: `COUNT(A${startDataRow}:A${endDataRow})` };
-    [1, 2, 3].forEach((c) => {
-      r10.getCell(c).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFEAF3F7' } };
-      r10.getCell(c).font = { name: 'Times New Roman', size: 12, bold: true };
-    });
+    for (const s of summaryDefs) {
+      const row = ws.getRow(s.rowNum);
+      row.height = s.rowNum === 9 ? 18 : 20;
+      const lblCell = row.getCell(1);
+      lblCell.value = s.label;
+      lblCell.font = {
+        name: 'Times New Roman',
+        size: 12,
+        bold: true,
+        color: { argb: s.fg },
+      };
 
-    const r11 = ws.getRow(11);
-    r11.height = 19;
-    r11.getCell(1).value = 'TOTAL PAIRS';
-    r11.getCell(3).value = { formula: `SUM(C${startDataRow}:C${endDataRow})` };
-    r11.getCell(5).value = 'CHECKED BY: __________________';
-    r11.getCell(5).font = { name: 'Times New Roman', size: 12, bold: false };
-    [1, 2, 3].forEach((c) => {
-      r11.getCell(c).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFEAF3F7' } };
-      r11.getCell(c).font = { name: 'Times New Roman', size: 12, bold: true };
-    });
+      const valCell = row.getCell(3);
+      if (s.val !== '') {
+        valCell.value = s.val;
+        valCell.numFmt = '#,##0';
+      }
+      valCell.font = {
+        name: 'Times New Roman',
+        size: 12,
+        bold: true,
+        color: { argb: s.fg },
+      };
+      if (s.alignRight) {
+        valCell.alignment = { horizontal: 'right' };
+      }
 
-    const r12 = ws.getRow(12);
-    r12.height = 19;
-    r12.getCell(1).value = 'CHECK CARTONS';
-    [1, 2, 3].forEach((c) => {
-      r12.getCell(c).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFEAF3F7' } };
-      r12.getCell(c).font = { name: 'Times New Roman', size: 12, bold: true };
-    });
+      for (let c = 1; c <= 3; c++) {
+        row.getCell(c).fill = {
+          type: 'pattern',
+          pattern: 'solid',
+          fgColor: { argb: s.bg },
+        };
+      }
 
-    const r13 = ws.getRow(13);
-    r13.height = 19;
-    r13.getCell(1).value = 'CHECK PAIRS';
-    [1, 2, 3].forEach((c) => {
-      r13.getCell(c).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFEAF3F7' } };
-      r13.getCell(c).font = { name: 'Times New Roman', size: 12, bold: true };
-    });
+      if (s.rowNum === 13) {
+        for (let c = 1; c <= 8; c++) {
+          row.getCell(c).border = {
+            bottom: thinSide,
+            left: c === 1 ? thinSide : undefined,
+            right: c === 8 ? thinSide : undefined,
+          };
+        }
+      } else {
+        row.getCell(1).border = { left: thinSide };
+        row.getCell(8).border = { right: thinSide };
+      }
+    }
 
-    // CARTON BREAKDOWN A14:H14
+    const chkCell = ws.getRow(11).getCell(5);
+    chkCell.value = 'CHECKED BY: __________________';
+    chkCell.font = {
+      name: 'Times New Roman',
+      size: 12,
+      bold: false,
+      color: { argb: 'FF0F172A' },
+    };
+
+    // 6. CARTON BREAKDOWN A14:H14
     ws.mergeCells('A14:H14');
     const secCell = ws.getCell('A14');
     secCell.value = 'CARTON BREAKDOWN';
-    secCell.font = { name: 'Aptos', size: 11, bold: true, color: { argb: 'FFFFFFFF' } };
+    secCell.font = {
+      name: 'Aptos',
+      size: 11,
+      bold: true,
+      color: { argb: 'FFFFFFFF' },
+    };
     secCell.alignment = { horizontal: 'center', vertical: 'middle' };
     for (let c = 1; c <= 8; c++) {
-      ws.getCell(14, c).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF14263D' } };
-    }
-    ws.getRow(14).height = 28;
-
-    // Table Header Row 15
-    const r15 = ws.getRow(15);
-    r15.height = 26;
-    const headLabels = ['CARTON NO.', 'SIZE', 'QTY (PRS)'];
-    headLabels.forEach((lbl, idx) => {
-      const cell = r15.getCell(idx + 1);
-      cell.value = lbl;
-      cell.font = { name: 'Aptos', size: 12, bold: true, color: { argb: 'FFFFFFFF' } };
-      cell.alignment = { horizontal: 'center', vertical: 'middle' };
-      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF087E8B' } };
-      cell.border = {
-        top: { style: 'thin', color: { argb: 'FFCBD5E1' } },
-        bottom: { style: 'thin', color: { argb: 'FFCBD5E1' } },
-        left: { style: 'thin', color: { argb: 'FFCBD5E1' } },
-        right: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+      const cell = ws.getCell(14, c);
+      cell.fill = {
+        type: 'pattern',
+        pattern: 'solid',
+        fgColor: { argb: 'FF14263D' },
       };
-    });
+      cell.border = {
+        left: c === 1 ? thinSide : undefined,
+        right: c === 8 ? thinSide : undefined,
+      };
+    }
+    ws.getRow(14).height = 34.5;
 
-    // Data Rows starting Row 16
+    // 7. Table Header Row 15
+    const r15 = ws.getRow(15);
+    r15.height = 31.5;
+    const headLabels: Record<number, string> = {
+      1: 'CARTON NO.',
+      2: 'SIZE',
+      3: 'QTY (PRS)',
+    };
+    for (let c = 1; c <= 8; c++) {
+      const cell = r15.getCell(c);
+      if (headLabels[c]) {
+        cell.value = headLabels[c];
+        cell.alignment = { horizontal: 'center', vertical: 'middle' };
+      } else {
+        cell.alignment = { vertical: 'middle' };
+      }
+      cell.font = {
+        name: 'Aptos',
+        size: c <= 3 ? 12 : 11,
+        bold: true,
+        color: { argb: 'FFFFFFFF' },
+      };
+      cell.fill = {
+        type: 'pattern',
+        pattern: 'solid',
+        fgColor: { argb: 'FF087E8B' },
+      };
+      cell.border = {
+        left: [1, 5, 6, 8].includes(c) ? thinSide : undefined,
+        right: [5, 6, 8].includes(c) ? thinSide : undefined,
+      };
+    }
+
+    // 8. Data Rows starting Row 16
     sortedCartonNos.forEach((cNo, idx) => {
       const entries = Array.from(byCarton.get(cNo)!.entries()).sort(([a], [b]) =>
         compareSizes(a, b)
@@ -866,12 +1035,15 @@ export async function generatePhieuInWorkbook(
 
       const rIdx = startDataRow + idx;
       const row = ws.getRow(rIdx);
-      row.height = 22;
+      row.height = 29.5;
       row.getCell(1).value = cNo;
       row.getCell(2).value = sizeCellValue;
       row.getCell(3).value = qtySum;
+      row.getCell(3).numFmt = '#,##0';
 
-      for (let c = 1; c <= 3; c++) {
+      const rowBg = idx % 2 === 1 ? 'FFF2F4F7' : 'FFFFFFFF';
+
+      for (let c = 1; c <= 8; c++) {
         const cell = row.getCell(c);
         cell.font = {
           name: 'Aptos',
@@ -879,23 +1051,19 @@ export async function generatePhieuInWorkbook(
           bold: c === 2 && isMix,
           color: { argb: 'FF24364B' },
         };
-        cell.alignment = { horizontal: 'center', vertical: 'middle' };
-        if (idx % 2 === 1) {
-          cell.fill = {
-            type: 'pattern',
-            pattern: 'solid',
-            fgColor: { argb: 'FFF2F4F7' },
-          };
+        if (c <= 3) {
+          cell.alignment = { horizontal: 'center', vertical: 'middle' };
         }
-        cell.border = {
-          top: { style: 'thin', color: { argb: 'FFCBD5E1' } },
-          bottom: { style: 'thin', color: { argb: 'FFCBD5E1' } },
-          left: { style: 'thin', color: { argb: 'FFCBD5E1' } },
-          right: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+        cell.fill = {
+          type: 'pattern',
+          pattern: 'solid',
+          fgColor: { argb: rowBg },
         };
+        cell.border = gridBorder;
       }
     });
   }
 
   return await wb.xlsx.writeBuffer();
 }
+```[cite: 16]
