@@ -163,8 +163,6 @@ export async function parseMasterPlanBuffer(
       ? cleanNum(row.getCell(colMap.totalCtns).value)
       : 0;
 
-    if (/^shortage$/i.test(reroute) && totalCtns === 0) continue;
-
     const buyerItem = colMap.buyerItem
       ? cleanStr(row.getCell(colMap.buyerItem).value)
       : '';
@@ -223,9 +221,8 @@ export async function parseSinglePPBuffer(
     );
   }
 
-  // 1. Đọc "Inner box empty adding" ở phần header trên của sheet Template
   let emptyCount = 0;
-  let totalColIdx = 27; // AA
+  let totalColIdx = 27;
   for (let r = 1; r <= Math.min(10, templateSheet.rowCount); r++) {
     templateSheet.getRow(r).eachCell((cell, colNumber) => {
       if (normalizeHeader(cell.value) === 'total') {
@@ -247,7 +244,6 @@ export async function parseSinglePPBuffer(
     }
   }
 
-  // 2. Tìm dòng tiêu đề Details packing list trên sheet Template
   let detailHeaderRow = -1;
   for (let r = 10; r <= Math.min(25, templateSheet.rowCount); r++) {
     const row = templateSheet.getRow(r);
@@ -366,7 +362,6 @@ export async function parseSinglePPBuffer(
     }
   }
 
-  // 3. Đọc bảng chi tiết thùng theo đúng thứ tự từ sheet "General"
   const generalCartons: PPCartonRow[] = [];
   let sequenceValid = true;
 

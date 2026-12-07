@@ -296,7 +296,8 @@ export default function PPPackingWorkspace({
 
   const cellFilterDisplayValue = (row: AggregatedPORow, key: ColumnKey): string => {
     if (key === 'totalCtns' || key === 'totalPairs') {
-      return String(Number(row[key] ?? 0));
+      const num = Number(row[key] ?? 0);
+      return num > 0 ? String(num) : '—';
     }
     return String(row[key] || '—');
   };
@@ -308,7 +309,11 @@ export default function PPPackingWorkspace({
           new Set(roleDatabaseRows.map((row) => cellFilterDisplayValue(row, key)))
         ).sort((a, b) =>
           key === 'totalCtns' || key === 'totalPairs'
-            ? Number(a) - Number(b)
+            ? a === '—'
+              ? -1
+              : b === '—'
+              ? 1
+              : Number(a) - Number(b)
             : a.localeCompare(b)
         );
         return [key, distinct];
@@ -884,7 +889,9 @@ export default function PPPackingWorkspace({
                       language={language}
                       display={(value) =>
                         key === 'totalCtns' || key === 'totalPairs'
-                          ? Number(value).toLocaleString()
+                          ? value === '—'
+                            ? '—'
+                            : Number(value).toLocaleString()
                           : value
                       }
                       onChange={(values) =>
@@ -954,10 +961,14 @@ export default function PPPackingWorkspace({
                     <TableCell>{d.buyerItem || '—'}</TableCell>
                     <TableCell>{d.colorWay || '—'}</TableCell>
                     <TableCell>
-                      {Number(d.totalCtns || 0).toLocaleString()}
+                      {Number(d.totalCtns || 0) > 0
+                        ? Number(d.totalCtns).toLocaleString()
+                        : '—'}
                     </TableCell>
                     <TableCell>
-                      {Number(d.totalPairs || 0).toLocaleString()}
+                      {Number(d.totalPairs || 0) > 0
+                        ? Number(d.totalPairs).toLocaleString()
+                        : '—'}
                     </TableCell>
                     <TableCell>
                       {d.checkStatus === 'CHECK' ? (
@@ -1050,10 +1061,20 @@ export default function PPPackingWorkspace({
                 </span>
                 <div className="row">
                   <span>
-                    CTNS: <b>{activeModalRow.totalCtns.toLocaleString()}</b>
+                    CTNS:{' '}
+                    <b>
+                      {activeModalRow.totalCtns > 0
+                        ? activeModalRow.totalCtns.toLocaleString()
+                        : '—'}
+                    </b>
                   </span>
                   <span>
-                    PAIRS: <b>{activeModalRow.totalPairs.toLocaleString()}</b>
+                    PAIRS:{' '}
+                    <b>
+                      {activeModalRow.totalPairs > 0
+                        ? activeModalRow.totalPairs.toLocaleString()
+                        : '—'}
+                    </b>
                   </span>
                   <span>
                     EMPTY:{' '}
