@@ -142,14 +142,14 @@ function compareSizes(a: string, b: string): number {
 
 function CenteredLeftAlignedNumber({
   value,
-  minCh = 4,
+  minCh = 5,
 }: {
   value: number;
   minCh?: number;
 }) {
   const text = Number(value || 0) > 0 ? Number(value).toLocaleString() : '—';
   return (
-    <div className="flex w-full justify-center">
+    <div className="flex w-full justify-center tabular-nums">
       <span
         className="inline-block text-left tabular-nums"
         style={{ minWidth: `${minCh}ch` }}
@@ -160,10 +160,6 @@ function CenteredLeftAlignedNumber({
   );
 }
 
-/**
- * Giữ cố định không gian hiển thị số đếm trên nút bấm để tránh layout shift (nhảy nút)
- * khi số lượng chọn thay đổi từ 0 -> 1 -> nhiều PO.
- */
 function ButtonCountSlot({ count }: { count: number }) {
   return (
     <span
@@ -244,7 +240,6 @@ export default function PPPackingWorkspace({
     return () => window.clearInterval(timer);
   }, [onRefreshWorkspace, isAdmin]);
 
-  // Danh sách Master PO đang chờ ở Tab 2
   const stagingMasterRecords = useMemo(() => {
     const list: (MasterPORecord & { key: string })[] = [];
     const seen = new Set<string>();
@@ -259,7 +254,6 @@ export default function PPPackingWorkspace({
     return list;
   }, [ppWorkspace.masterRecords]);
 
-  // Danh sách PO đã chuyển sang Tab 1 (Packing List)
   const activeMasterList = useMemo(() => {
     const map = new Map<string, MasterPORecord & { key: string }>();
     for (const m of ppWorkspace.activeMasterRecords || []) {
@@ -272,7 +266,6 @@ export default function PPPackingWorkspace({
     return Array.from(map.values());
   }, [ppWorkspace.activeMasterRecords]);
 
-  // Map dữ liệu PP theo PO key (WSV PO + ON PO)
   const ppDataByPoKey = useMemo(() => {
     const map = new Map<string, PPDatabaseRow>();
     for (const d of ppWorkspace.databaseRows || []) {
@@ -319,8 +312,6 @@ export default function PPPackingWorkspace({
     return map;
   }, [ppWorkspace.cartonRowsByPo]);
 
-  // Tab 1 hiển thị CHÍNH XÁC các PO đã chuyển từ Master sang,
-  // tự động lấy dữ liệu PP từ Tab 3 để đối chiếu CHECK & xuất Packing List
   const mainPackingRows = useMemo<MainPORow[]>(() => {
     return activeMasterList.map((m) => {
       const pp = ppDataByPoKey.get(m.key);
@@ -357,9 +348,6 @@ export default function PPPackingWorkspace({
     });
   }, [activeMasterList, ppDataByPoKey]);
 
-  // ============================================================================
-  // CẤU HÌNH CỘT & FILTER CHO TAB 1 (PACKING LIST)
-  // ============================================================================
   const columns: [ColumnKey, string][] = [
     ['wsvPo', 'WSV PO'],
     ['factoryPo', 'ON PO'],
@@ -449,9 +437,6 @@ export default function PPPackingWorkspace({
     [mainPackingRows, selectedKeySet, normalizedCartonsMap]
   );
 
-  // ============================================================================
-  // CẤU HÌNH CỘT & FILTER CHO TAB 2 (MASTER FILE)
-  // ============================================================================
   const masterColumns: [MasterColumnKey, string][] = [
     ['wsvPo', 'WSV PO'],
     ['factoryPo', 'ON PO'],
@@ -532,9 +517,6 @@ export default function PPPackingWorkspace({
     [validMasterSelectedKeys]
   );
 
-  // ============================================================================
-  // TAB 3 (IMPORT PP): KHO DỮ LIỆU PP ĐỂ LINK VỚI PO Ở TAB 1
-  // ============================================================================
   const activePoKeySet = useMemo(
     () => new Set(activeMasterList.map((m) => m.key)),
     [activeMasterList]
@@ -679,9 +661,6 @@ export default function PPPackingWorkspace({
     [validPpSelectedIds]
   );
 
-  // ============================================================================
-  // HANDLERS: MODAL SHOW
-  // ============================================================================
   const toggleSelectRow = (key: string) => {
     setSelectedKeys((prev) =>
       prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key]
@@ -776,9 +755,6 @@ export default function PPPackingWorkspace({
       });
   }, [activeModalCartons]);
 
-  // ============================================================================
-  // HANDLERS: TAB 2 (MASTER FILE)
-  // ============================================================================
   const handleImportMasterFiles = async (
     e: React.ChangeEvent<HTMLInputElement>
   ) => {
@@ -942,9 +918,6 @@ export default function PPPackingWorkspace({
     }
   };
 
-  // ============================================================================
-  // HANDLERS: TAB 3 (IMPORT PP)
-  // ============================================================================
   const handleImportPPFiles = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files || []);
     e.target.value = '';
@@ -1070,9 +1043,6 @@ export default function PPPackingWorkspace({
     }
   };
 
-  // ============================================================================
-  // HANDLERS: TAB 1 (XÓA / EXPORT)
-  // ============================================================================
   const handleDeleteSelectedPOs = async () => {
     if (!isAdmin || validSelectedKeys.length === 0) return;
 
@@ -1190,9 +1160,6 @@ export default function PPPackingWorkspace({
     }
   };
 
-  // ============================================================================
-  // RENDER TAB 1: PACKING LIST CHÍNH
-  // ============================================================================
   const renderMainPackingListPanel = () => (
     <section className="panel">
       <div className="panel-body">
@@ -1313,8 +1280,8 @@ export default function PPPackingWorkspace({
         </div>
       </div>
 
-      <div className="po-scroll full-po-list">
-        <Table>
+      <div className="po-scroll full-po-list overflow-x-auto">
+        <Table className="w-full table-fixed">
           <colgroup>
             {[3, 12, 12, 13, 13, 8, 8, 8, 23].map((width, i) => (
               <col key={i} style={{ width: width + '%' }} />
@@ -1322,19 +1289,19 @@ export default function PPPackingWorkspace({
           </colgroup>
           <TableHeader>
             <TableRow>
-              <TableHead>
+              <TableHead className="overflow-hidden">
                 <div className="po-column-heading po-select-heading">✓</div>
                 <div className="po-filter-space" aria-hidden="true" />
               </TableHead>
               {columns.map(([key, label]) => {
                 const isNumCol = key === 'totalCtns' || key === 'totalPairs';
                 return (
-                  <TableHead key={key}>
+                  <TableHead key={key} className="overflow-hidden">
                     <div
                       className={
                         isNumCol
-                          ? 'po-column-heading text-center'
-                          : 'po-column-heading'
+                          ? 'po-column-heading truncate text-center'
+                          : 'po-column-heading truncate'
                       }
                     >
                       {label}
@@ -1400,7 +1367,7 @@ export default function PPPackingWorkspace({
                     }
                   }}
                 >
-                  <TableCell>
+                  <TableCell className="overflow-hidden">
                     <Checkbox
                       aria-label={'Select ' + d.wsvPo}
                       checked={isChecked}
@@ -1413,24 +1380,32 @@ export default function PPPackingWorkspace({
                       }
                     />
                   </TableCell>
-                  <TableCell>
-                    <b className="po-number">{d.wsvPo || '—'}</b>
+                  <TableCell className="truncate font-semibold">
+                    <span className="po-number">{d.wsvPo || '—'}</span>
                   </TableCell>
-                  <TableCell>{d.factoryPo || '—'}</TableCell>
-                  <TableCell>{d.buyerItem || '—'}</TableCell>
-                  <TableCell>{d.colorWay || '—'}</TableCell>
-                  <TableCell>
+                  <TableCell className="truncate">
+                    {d.factoryPo || '—'}
+                  </TableCell>
+                  <TableCell className="truncate">
+                    {d.buyerItem || '—'}
+                  </TableCell>
+                  <TableCell className="truncate">
+                    {d.colorWay || '—'}
+                  </TableCell>
+                  <TableCell className="overflow-hidden">
                     <CenteredLeftAlignedNumber value={d.totalCtns} minCh={4} />
                   </TableCell>
-                  <TableCell>
+                  <TableCell className="overflow-hidden">
                     <CenteredLeftAlignedNumber value={d.totalPairs} minCh={5} />
                   </TableCell>
-                  <TableCell>
+                  <TableCell className="truncate">
                     {d.checkStatus === 'CHECK' && (
                       <span className="badge status-Cancelled">CHECK</span>
                     )}
                   </TableCell>
-                  <TableCell>{d.sourceFile || '—'}</TableCell>
+                  <TableCell className="truncate">
+                    {d.sourceFile || '—'}
+                  </TableCell>
                 </TableRow>
               );
             })}
@@ -1440,9 +1415,6 @@ export default function PPPackingWorkspace({
     </section>
   );
 
-  // ============================================================================
-  // RENDER TAB 2: MASTER FILE
-  // ============================================================================
   const renderMasterFilePanel = () => (
     <section className="panel">
       <div className="panel-body">
@@ -1521,11 +1493,17 @@ export default function PPPackingWorkspace({
       <div className="toolbar">
         <span className="tabular-nums">
           {vi ? 'Tổng PO' : 'Total POs'}:{' '}
-          <b className="inline-block min-w-[2.5ch]">{stagingMasterRecords.length}</b> ·{' '}
-          {vi ? 'PO đã chọn' : 'Selected POs'}:{' '}
-          <b className="inline-block min-w-[2.5ch]">{validMasterSelectedKeys.length}</b> ·{' '}
-          {vi ? 'PO đang hiện' : 'Visible POs'}:{' '}
-          <b className="inline-block min-w-[2.5ch]">{filteredMasterRows.length}</b>
+          <b className="inline-block min-w-[2.5ch]">
+            {stagingMasterRecords.length}
+          </b>{' '}
+          · {vi ? 'PO đã chọn' : 'Selected POs'}:{' '}
+          <b className="inline-block min-w-[2.5ch]">
+            {validMasterSelectedKeys.length}
+          </b>{' '}
+          · {vi ? 'PO đang hiện' : 'Visible POs'}:{' '}
+          <b className="inline-block min-w-[2.5ch]">
+            {filteredMasterRows.length}
+          </b>
         </span>
         <div className="row">
           <button
@@ -1568,8 +1546,8 @@ export default function PPPackingWorkspace({
         </div>
       </div>
 
-      <div className="po-scroll full-po-list">
-        <Table>
+      <div className="po-scroll full-po-list overflow-x-auto">
+        <Table className="w-full table-fixed">
           <colgroup>
             {[3, 13, 13, 14, 15, 9, 9, 24].map((width, i) => (
               <col key={i} style={{ width: width + '%' }} />
@@ -1577,19 +1555,19 @@ export default function PPPackingWorkspace({
           </colgroup>
           <TableHeader>
             <TableRow>
-              <TableHead>
+              <TableHead className="overflow-hidden">
                 <div className="po-column-heading po-select-heading">✓</div>
                 <div className="po-filter-space" aria-hidden="true" />
               </TableHead>
               {masterColumns.map(([key, label]) => {
                 const isNumCol = key === 'totalCtns' || key === 'totalPairs';
                 return (
-                  <TableHead key={key}>
+                  <TableHead key={key} className="overflow-hidden">
                     <div
                       className={
                         isNumCol
-                          ? 'po-column-heading text-center'
-                          : 'po-column-heading'
+                          ? 'po-column-heading truncate text-center'
+                          : 'po-column-heading truncate'
                       }
                     >
                       {label}
@@ -1654,7 +1632,7 @@ export default function PPPackingWorkspace({
                     );
                   }}
                 >
-                  <TableCell>
+                  <TableCell className="overflow-hidden">
                     <Checkbox
                       aria-label={'Select ' + m.wsvPo}
                       checked={isChecked}
@@ -1667,19 +1645,27 @@ export default function PPPackingWorkspace({
                       }
                     />
                   </TableCell>
-                  <TableCell>
-                    <b className="po-number">{m.wsvPo || '—'}</b>
+                  <TableCell className="truncate font-semibold">
+                    <span className="po-number">{m.wsvPo || '—'}</span>
                   </TableCell>
-                  <TableCell>{m.factoryPo || '—'}</TableCell>
-                  <TableCell>{m.buyerItem || '—'}</TableCell>
-                  <TableCell>{m.colorWay || '—'}</TableCell>
-                  <TableCell>
+                  <TableCell className="truncate">
+                    {m.factoryPo || '—'}
+                  </TableCell>
+                  <TableCell className="truncate">
+                    {m.buyerItem || '—'}
+                  </TableCell>
+                  <TableCell className="truncate">
+                    {m.colorWay || '—'}
+                  </TableCell>
+                  <TableCell className="overflow-hidden">
                     <CenteredLeftAlignedNumber value={m.totalCtns} minCh={4} />
                   </TableCell>
-                  <TableCell>
+                  <TableCell className="overflow-hidden">
                     <CenteredLeftAlignedNumber value={m.totalPairs} minCh={5} />
                   </TableCell>
-                  <TableCell>{m.sourceFile || '—'}</TableCell>
+                  <TableCell className="truncate">
+                    {m.sourceFile || '—'}
+                  </TableCell>
                 </TableRow>
               );
             })}
@@ -1689,9 +1675,6 @@ export default function PPPackingWorkspace({
     </section>
   );
 
-  // ============================================================================
-  // RENDER TAB 3: IMPORT PP (KHO DATA PP ĐỂ LINK VỚI PO Ở TAB 1)
-  // ============================================================================
   const renderImportPpPanel = () => (
     <section className="panel">
       <div className="panel-body">
@@ -1749,8 +1732,10 @@ export default function PPPackingWorkspace({
           {vi ? 'Tổng file PP' : 'Total PP files'}:{' '}
           <b className="inline-block min-w-[2.5ch]">{ppSummaryRows.length}</b> ·{' '}
           {vi ? 'Đã chọn' : 'Selected'}:{' '}
-          <b className="inline-block min-w-[2.5ch]">{validPpSelectedIds.length}</b> ·{' '}
-          {vi ? 'Đang hiện' : 'Visible'}:{' '}
+          <b className="inline-block min-w-[2.5ch]">
+            {validPpSelectedIds.length}
+          </b>{' '}
+          · {vi ? 'Đang hiện' : 'Visible'}:{' '}
           <b className="inline-block min-w-[2.5ch]">{filteredPpRows.length}</b>
         </span>
         <div className="row">
@@ -1794,8 +1779,8 @@ export default function PPPackingWorkspace({
         </div>
       </div>
 
-      <div className="po-scroll full-po-list">
-        <Table>
+      <div className="po-scroll full-po-list overflow-x-auto">
+        <Table className="w-full table-fixed">
           <colgroup>
             {[3, 28, 16, 16, 9, 9, 19].map((width, i) => (
               <col key={i} style={{ width: width + '%' }} />
@@ -1803,19 +1788,19 @@ export default function PPPackingWorkspace({
           </colgroup>
           <TableHeader>
             <TableRow>
-              <TableHead>
+              <TableHead className="overflow-hidden">
                 <div className="po-column-heading po-select-heading">✓</div>
                 <div className="po-filter-space" aria-hidden="true" />
               </TableHead>
               {ppColumns.map(([key, label]) => {
                 const isNumCol = key === 'totalCtns' || key === 'totalPairs';
                 return (
-                  <TableHead key={key}>
+                  <TableHead key={key} className="overflow-hidden">
                     <div
                       className={
                         isNumCol
-                          ? 'po-column-heading text-center'
-                          : 'po-column-heading'
+                          ? 'po-column-heading truncate text-center'
+                          : 'po-column-heading truncate'
                       }
                     >
                       {label}
@@ -1881,7 +1866,7 @@ export default function PPPackingWorkspace({
                     );
                   }}
                 >
-                  <TableCell>
+                  <TableCell className="overflow-hidden">
                     <Checkbox
                       aria-label={'Select ' + d.sourceFile}
                       checked={isChecked}
@@ -1894,18 +1879,18 @@ export default function PPPackingWorkspace({
                       }
                     />
                   </TableCell>
-                  <TableCell>
-                    <b className="po-number">{d.sourceFile}</b>
+                  <TableCell className="truncate font-semibold">
+                    <span className="po-number">{d.sourceFile}</span>
                   </TableCell>
-                  <TableCell>{d.wsvPo}</TableCell>
-                  <TableCell>{d.factoryPo}</TableCell>
-                  <TableCell>
+                  <TableCell className="truncate">{d.wsvPo}</TableCell>
+                  <TableCell className="truncate">{d.factoryPo}</TableCell>
+                  <TableCell className="overflow-hidden">
                     <CenteredLeftAlignedNumber value={d.totalCtns} minCh={4} />
                   </TableCell>
-                  <TableCell>
+                  <TableCell className="overflow-hidden">
                     <CenteredLeftAlignedNumber value={d.totalPairs} minCh={5} />
                   </TableCell>
-                  <TableCell>
+                  <TableCell className="truncate">
                     <span
                       className={`badge ${
                         d.linkedPoCount > 0 ? 'status-Active' : ''
@@ -1953,7 +1938,6 @@ export default function PPPackingWorkspace({
         renderMainPackingListPanel()
       )}
 
-      {/* Modal Show */}
       {isShowModalOpen && activeModalRow && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-[1px]"
