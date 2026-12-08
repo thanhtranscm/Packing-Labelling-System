@@ -111,6 +111,14 @@ export async function GET(req:Request){
   const user=await readStage('account/database',()=>identity());
   const company=url.searchParams.get('company');
   if(!['WSV','CTC'].includes(company||''))throw Error('Invalid workspace');
+  if(url.searchParams.get('ppOnly')==='1'){
+   let ppWorkspace:any=null;
+   try{
+    const ppObj=await bucket().get(`${company}/pp-workspace.json`);
+    if(ppObj)ppWorkspace=await ppObj.json();
+   }catch{}
+   return timedJson({ppWorkspace},t0);
+  }
   const snapshotKey=url.searchParams.get('snapshotKey');
   if(snapshotKey){
    const snap=await readStage('version snapshot',()=>readVersionSnapshot(company!,snapshotKey));
@@ -124,6 +132,12 @@ export async function GET(req:Request){
   }
   const data=await workspaceData(r,readStage);
   if(r)r.data=null;
+  if(!data.ppWorkspace){
+   try{
+    const ppObj=await bucket().get(`${company}/pp-workspace.json`);
+    if(ppObj)data.ppWorkspace=await ppObj.json();
+   }catch{}
+  }
   if(user.role==='user'){
    data.months=(data.months||[]).filter((m:any)=>m.show);
    data.poMonthNotices=visiblePoMonthNotices(data.poMonthNotices,data.months);
@@ -163,7 +177,7 @@ export async function PUT(req:Request){
   }
   const auditBefore:any={},auditAfter:any={};
   for(const k of Object.keys({...before,...data})){
-   if(k==='workspaceCompany'||k==='items')continue;
+   if(k==='workspaceCompany'||k==='items'||k==='ppWorkspace')continue;
    if(!sameValue(before[k],data[k])){auditBefore[k]=before[k];auditAfter[k]=data[k];}
   }
   const detail=auditChanges(auditBefore,auditAfter);
@@ -172,6 +186,11 @@ export async function PUT(req:Request){
    if(itemDetail?.changes?.length)detail.changes=[...(detail.changes||[]),...itemDetail.changes];
   }
   before=null;
+  const ppBackup=data.ppWorkspace;
+  if(ppBackup&&typeof ppBackup==='object'){
+   await bucket().put(`${company}/pp-workspace.json`,JSON.stringify(ppBackup),{httpMetadata:{contentType:'application/json'}});
+   delete data.ppWorkspace;
+  }
   await slimWorkspaceForStorage(company,data);
   const storageKey=company+'/workspace/'+crypto.randomUUID();
   const serializedData=JSON.stringify(data);
@@ -179,7 +198,8 @@ export async function PUT(req:Request){
   await bucket().put(storageKey,serializedData,{httpMetadata:{contentType:'application/json'}});
   const committed=await commitWorkspace(db(),company,revision,storageKey,user.email,action||'Updated workspace',detail);
   if(!committed)return Response.json({error:'Concurrent edit: reload and retry.'},{status:409});
-  return new Response(`{"revision":${revision+1},"data":${serializedData}}`,{headers:{'Content-Type':'application/json','X-Worker-Ms':String(Date.now()-t0),'X-Workspace-Bytes':String(serializedData.length)}});
+  if(ppBackup)data.ppWorkspace=ppBackup;
+  return Response.json({revision:revision+1,data},{headers:{'X-Worker-Ms':String(Date.now()-t0),'X-Workspace-Bytes':String(serializedData.length)}});
  }catch(e){lastErrorAt=Date.now();return fail(e);}
 }
 
@@ -189,7 +209,15 @@ export async function PATCH(req:Request){
  try{
  const user=await identity();if(user.role==='user')throw Error('Access denied');
  const input:any=await req.json(),{company,revision,monthId,operation}=input;
- const workspaceOps=['quantity-basis','po-month-notices','items','reuse','image-coverage','create-month','delete-month','default-settings-month','exgo-calendar','reuse-rules','information','balance-rule','rename-workspace','pp-workspace'];
+ if(operation==='pp-workspace'){
+  if(!['WSV','CTC'].includes(company))throw Error('Invalid workspace');
+  const nextPp=input.ppWorkspace;
+  if(!nextPp||typeof nextPp!=='object')throw Error('Invalid PP workspace data');
+  const serializedPp=JSON.stringify(nextPp);
+  await bucket().put(`${company}/pp-workspace.json`,serializedPp,{httpMetadata:{contentType:'application/json'}});
+  return timedJson({revision:Number.isSafeInteger(revision)?revision:0,ppWorkspace:nextPp},t0,serializedPp.length);
+ }
+ const workspaceOps=['quantity-basis','po-month-notices','items','reuse','image-coverage','create-month','delete-month','default-settings-month','exgo-calendar','reuse-rules','information','balance-rule','rename-workspace'];
  const monthOps=['visibility','import','month-update'];
  if(!['WSV','CTC'].includes(company)||!Number.isSafeInteger(revision)||revision<0||(!workspaceOps.includes(operation)&&typeof monthId!=='string')||![...workspaceOps,...monthOps].includes(operation))throw Error('Invalid workspace update');
  const database=db(),storage=bucket(),record:any=await database.prepare('SELECT data FROM workspaces WHERE company = ? AND revision = ?').bind(company,revision).first();
@@ -198,6 +226,7 @@ export async function PATCH(req:Request){
  record.data=null;
 
  const commitSlim=async(action:string,detail:any,responseBody:any)=>{
+  if(data.ppWorkspace)delete data.ppWorkspace;
   await slimWorkspaceForStorage(company,data);
   const serialized=JSON.stringify(data);
   const bytes=serialized.length;
@@ -445,24 +474,6 @@ export async function PATCH(req:Request){
   const nextItems=data.items;
   if(!changes.length)return timedJson({revision,items:nextItems},t0);
   return commitSlim('Image reuse updated',{changes},{items:nextItems});
- }
-
- if(operation==='pp-workspace'){
-  const nextPp=input.ppWorkspace;
-  if(!nextPp||typeof nextPp!=='object')throw Error('Invalid PP workspace data');
-  const prevPp=data.ppWorkspace||{};
-  const beforeSummary={
-   masterPOs:Array.isArray(prevPp.masterRecords)?prevPp.masterRecords.length:0,
-   ppRows:Array.isArray(prevPp.databaseRows)?prevPp.databaseRows.length:0,
-   cartonPOs:prevPp.cartonRowsByPo&&typeof prevPp.cartonRowsByPo==='object'?Object.keys(prevPp.cartonRowsByPo).length:0
-  };
-  const afterSummary={
-   masterPOs:Array.isArray(nextPp.masterRecords)?nextPp.masterRecords.length:0,
-   ppRows:Array.isArray(nextPp.databaseRows)?nextPp.databaseRows.length:0,
-   cartonPOs:nextPp.cartonRowsByPo&&typeof nextPp.cartonRowsByPo==='object'?Object.keys(nextPp.cartonRowsByPo).length:0
-  };
-  data.ppWorkspace=nextPp;
-  return commitSlim(input.action||'Updated PP & Packing List',{changes:[{path:'ppWorkspace',before:beforeSummary,after:afterSummary}]},{ppWorkspace:data.ppWorkspace});
  }
 
  const index=data.months.findIndex((m:any)=>m.id===monthId);if(index<0)throw Error('Month unavailable');
