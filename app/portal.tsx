@@ -746,25 +746,15 @@ return <CountryToneProvider items={ws.items}><PanelContext.Provider value={{open
   if(slotError||!validYm)throw Error(slotError||'Invalid month or EXGO date.');
   const prefixStr=allPrefixes.join(' / ');
   if(dialog.type==='prefix'){
-   const sig=monthPeriodSignature({year:month.year,month:month.month,exgoSlots:normalizedSlots,prefix:prefixStr,name:previewName});
+   const sig=monthPeriodSignature({year:month.year,month:month.month,exgoSlots:normalizedSlots});
    if((ws.months||[]).some((m:any)=>m.id!==month.id&&monthPeriodSignature(m)===sig&&norm(m.prefix||'')===norm(prefixStr)))throw Error(language==='VI'?'Đã tồn tại tháng có cùng ngày EXGO và tiền tố này.':'A month with the same EXGO date(s) and prefix already exists.');
    const exgoDates=normalizedSlots.map((s:any)=>formatIsoDate(month.year,month.month,s.day));
    const name=previewName||formatMonthName(month.year,month.month,normalizedSlots);
    if(await editMonth({exgoSlots:normalizedSlots,day:normalizedSlots[0]?.day??null,exgoDate:exgoDates[0]||'',exgoDates,prefix:prefixStr,name},'Edited month date / prefix'))setDialog(null);
   }else{
    if(!Number.isInteger(dialog.exgoYear)||dialog.exgoYear<2020||dialog.exgoYear>2100||!Number.isInteger(dialog.exgoMonth)||dialog.exgoMonth<1||dialog.exgoMonth>12)throw Error(language==='VI'?'Năm hoặc tháng EXGO bắt đầu không hợp lệ.':'Invalid EXGO start year or month.');
-   const j=await patchWorkspace('create-month',{year:dialog.year,month:dialog.month,exgoSlots:normalizedSlots,prefix:prefixStr,name:previewName,exgoYear:dialog.exgoYear,exgoMonth:dialog.exgoMonth,fallbackMonthId:month?.id||''},'Created month',(cur:any,res:any)=>({...cur,months:sortMonths([...(cur.months||[]),res.month])}));
-   if(j?.month){
-    setMonthId(j.month.id);
-    if(!normalizedSlots.length&&(prefixStr||previewName!==j.month.name)){
-     const r2=await request('/api/workspace',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({company,revision:revisionRef.current,monthId:j.month.id,operation:'month-update',changes:{exgoSlots:[],day:null,exgoDate:'',exgoDates:[],prefix:prefixStr,name:previewName},action:'Created month',prepareSettings:false})});
-     if(r2?.month){
-      setWs((current:any)=>({...current,months:sortMonths((current.months||[]).map((m:any)=>m.id===j.month.id?shareUnchanged(m,r2.month):m))}));
-      revisionRef.current=r2.revision;setRevision(r2.revision);
-     }
-    }
-    setDialog(null);
-   }
+   const j=await patchWorkspace('create-month',{year:dialog.year,month:dialog.month,exgoSlots:normalizedSlots,prefix:prefixStr,exgoYear:dialog.exgoYear,exgoMonth:dialog.exgoMonth,fallbackMonthId:month?.id||''},'Created month',(cur:any,res:any)=>({...cur,months:sortMonths([...(cur.months||[]),res.month])}));
+   if(j?.month){setMonthId(j.month.id);setDialog(null);}
   }
  })}>{t('Save')}</button></>;
 })()}

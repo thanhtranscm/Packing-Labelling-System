@@ -27,14 +27,15 @@ function markHeavy(bytes:number){
 }
 
 function parseValidatedExgoSlots(year:number,month:number,rawSlots:any):ExgoSlot[]{
- if(!Array.isArray(rawSlots)||!rawSlots.length||rawSlots.length>31)throw Error('Add at least one EXGO date.');
+ if(!Array.isArray(rawSlots))return [];
+ if(rawSlots.length>31)throw Error('Too many EXGO dates.');
  const maxDay=new Date(Date.UTC(year,month,0)).getUTCDate();
  const seen=new Set<number>();
  const slots:ExgoSlot[]=[];
  for(const raw of rawSlots){
   if(!raw||typeof raw!=='object')throw Error('Invalid EXGO slot.');
   const rawDay=raw.day;
-  if(rawDay===''||rawDay===undefined||rawDay===null)throw Error('EXGO day is required for every entry.');
+  if(rawDay===''||rawDay===undefined||rawDay===null)continue;
   const day=Number(rawDay);
   if(!Number.isInteger(day)||day<1||day>maxDay)throw Error(`Invalid EXGO day (1–${maxDay}).`);
   if(seen.has(day))throw Error(`Duplicate EXGO day: ${day}.`);
@@ -46,17 +47,27 @@ function parseValidatedExgoSlots(year:number,month:number,rawSlots:any):ExgoSlot
  return slots.sort((a,b)=>a.day-b.day);
 }
 
-function buildExgoMetadata(year:number,month:number,slots:ExgoSlot[]){
+function buildExgoMetadata(year:number,month:number,slots:ExgoSlot[],fallbackPrefix=''){
+ const cleanFallback=String(fallbackPrefix??'').trim();
+ if(cleanFallback.length>50)throw Error('EXGO prefix is too long.');
  const exgoDates=slots.map(s=>formatIsoDate(year,month,s.day));
- const prefixes=[...new Set(slots.map(s=>s.prefix).filter(Boolean) as string[])];
+ const slotPrefixes=[...new Set(slots.map(s=>s.prefix).filter(Boolean) as string[])];
+ const prefix=slotPrefixes.length?slotPrefixes.join(' / '):cleanFallback;
+ const baseName=formatMonthName(year,month,slots);
+ const name=!slots.length&&prefix?`${prefix} ${baseName}`:baseName;
  return {
   exgoSlots:slots,
-  day:slots[0].day,
-  exgoDate:exgoDates[0],
+  day:slots[0]?.day??null,
+  exgoDate:exgoDates[0]||'',
   exgoDates,
-  prefix:prefixes.join(' / '),
-  name:formatMonthName(year,month,slots)
+  prefix,
+  name
  };
+}
+
+function sameMonthSlotIdentity(m:any,year:number,month:number,slots:ExgoSlot[],prefix:string){
+ const sig=monthPeriodSignature({year,month,exgoSlots:slots});
+ return monthPeriodSignature(m)===sig&&String(m.prefix||'').trim().toUpperCase()===String(prefix||'').trim().toUpperCase();
 }
 
 function validateItemsPayload(beforeItems:any[],rawItems:any[]){
@@ -246,10 +257,10 @@ export async function PATCH(req:Request){
   if(!Number.isInteger(month)||!Number.isInteger(year)||month<1||month>12||year<2020||year>2100)throw Error('Invalid month');
   const rawSlots=Array.isArray(input.exgoSlots)?input.exgoSlots:[{day:input.day,prefix:input.prefix}];
   const slots=parseValidatedExgoSlots(year,month,rawSlots);
-  const meta=buildExgoMetadata(year,month,slots);
-  const id=makeMonthId(year,month,slots);
-  const sig=monthPeriodSignature({year,month,exgoSlots:slots});
-  if((data.months||[]).some((m:any)=>m.id===id||monthPeriodSignature(m)===sig))throw Error('Month with the same EXGO date(s) and prefix already exists.');
+  const meta=buildExgoMetadata(year,month,slots,input.prefix);
+  const baseId=makeMonthId(year,month,slots);
+  const id=!slots.length&&meta.prefix?`${baseId}-${meta.prefix.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')}`:baseId;
+  if((data.months||[]).some((m:any)=>m.id===id||sameMonthSlotIdentity(m,year,month,slots,meta.prefix)))throw Error('Month with the same EXGO date(s) and prefix already exists.');
   const templateMonth=(data.defaultSettingsMonthId&&(data.months||[]).find((m:any)=>m.id===data.defaultSettingsMonthId))||(input.fallbackMonthId&&(data.months||[]).find((m:any)=>m.id===input.fallbackMonthId))||data.months?.[0];
   const templateProfiles=templateMonth?.profiles?.length?templateMonth.profiles:data.profiles;
   const templateProfileId=templateMonth?.profileId||templateProfiles?.[0]?.id||'adult';
@@ -264,7 +275,7 @@ export async function PATCH(req:Request){
   };
   newMonth=prepareMonthSettings(newMonth,data);
   data.months=sortMonths([...(data.months||[]),newMonth]);
-  return commitSlim('Created month',{changes:[{path:'months / '+newMonth.name,before:null,after:{id:newMonth.id,name:newMonth.name,exgoSlots:slots}}]},{month:newMonth});
+  return commitSlim('Created month',{changes:[{path:'months / '+newMonth.name,before:null,after:{id:newMonth.id,name:newMonth.name,exgoSlots:slots,prefix:meta.prefix}}]},{month:newMonth});
  }
 
  if(operation==='delete-month'){
@@ -487,9 +498,8 @@ export async function PATCH(req:Request){
   const nextChanges={...input.changes};
   if(Array.isArray(nextChanges.exgoSlots)){
    const slots=parseValidatedExgoSlots(previous.year,previous.month,nextChanges.exgoSlots);
-   const meta=buildExgoMetadata(previous.year,previous.month,slots);
-   const sig=monthPeriodSignature({year:previous.year,month:previous.month,exgoSlots:slots});
-   if(data.months.some((m:any)=>m.id!==previous.id&&monthPeriodSignature(m)===sig))throw Error('Another month already uses the exact same EXGO date(s) and prefix.');
+   const meta=buildExgoMetadata(previous.year,previous.month,slots,nextChanges.prefix??'');
+   if(data.months.some((m:any)=>m.id!==previous.id&&sameMonthSlotIdentity(m,previous.year,previous.month,slots,meta.prefix)))throw Error('Another month already uses the exact same EXGO date(s) and prefix.');
    Object.assign(nextChanges,meta);
   }
   let updated={...previous,...nextChanges};
