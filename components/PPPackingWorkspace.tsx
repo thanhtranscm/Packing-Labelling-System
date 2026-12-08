@@ -24,6 +24,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import ColumnFilter from '@/app/column-filter';
 import {
   generatePhieuInWorkbook,
+  mergeCartonListsSafely,
   mergePPWorkspace,
   parseMasterPlanBuffer,
   parseSinglePPBuffer,
@@ -273,28 +274,12 @@ export default function PPPackingWorkspace({
       const f = cleanOnPo(d.factoryPo);
       const key = normPoKey(w, f);
       if (key === '__') continue;
-      const existing = map.get(key);
-      if (!existing) {
-        map.set(key, {
-          ...d,
-          wsvPo: w,
-          factoryPo: f,
-          sizeQty: { ...(d.sizeQty || {}) },
-        });
-      } else {
-        existing.totalCtns += Number(d.totalCtns || 0);
-        existing.totalPairs += Number(d.totalPairs || 0);
-        existing.emptyCount += Number(d.emptyCount || 0);
-        if (d.sequenceValid === false) existing.sequenceValid = false;
-        if (d.sourceFile && !existing.sourceFile.includes(d.sourceFile)) {
-          existing.sourceFile = existing.sourceFile
-            ? `${existing.sourceFile}, ${d.sourceFile}`
-            : d.sourceFile;
-        }
-        for (const [sz, q] of Object.entries(d.sizeQty || {})) {
-          existing.sizeQty[sz] = (existing.sizeQty[sz] || 0) + Number(q || 0);
-        }
-      }
+      map.set(key, {
+        ...d,
+        wsvPo: w,
+        factoryPo: f,
+        sizeQty: { ...(d.sizeQty || {}) },
+      });
     }
     return map;
   }, [ppWorkspace.databaseRows]);
@@ -986,11 +971,10 @@ export default function PPPackingWorkspace({
             wsvPo: cleanW,
             factoryPo: cleanF,
           }));
-          if (!batchCartonsByPo[cleanKey]) {
-            batchCartonsByPo[cleanKey] = normalizedCartons;
-          } else {
-            batchCartonsByPo[cleanKey].push(...normalizedCartons);
-          }
+          batchCartonsByPo[cleanKey] = mergeCartonListsSafely(
+            batchCartonsByPo[cleanKey] || [],
+            normalizedCartons
+          );
         }
       }
 

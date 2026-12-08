@@ -120,7 +120,6 @@ function normalizeSizeLabel(val: unknown): string {
     return '';
   }
 
-  // Hỗ trợ size có ký tự như 10C, 3Y, 11K, XS, S, M, L, XL
   if (/^(\d{1,2}(\.\d)?[cyk]|[xsml]{1,3})$/i.test(raw)) {
     return raw.toUpperCase();
   }
@@ -455,10 +454,26 @@ export async function parseMasterPlanBuffer(
   return results;
 }
 
-/**
- * Format 2: Bảng ma trận size ngang ("Details packing list" trong sheet Template)
- * Cột: Customer PO No. | Factory PO Number | Buyer Item Number | COLOR | [Sizes 3..14] | Pair per carton | ... | TOTAL PAIR | TOTAL CTNS | First carton # | Last carton #
- */
+export function mergeCartonListsSafely(
+  existing: PPCartonRow[],
+  incoming: PPCartonRow[]
+): PPCartonRow[] {
+  if (!existing.length) return incoming;
+  if (!incoming.length) return existing;
+
+  const incomingCartonNos = new Set(incoming.map((c) => Number(c.cartonNo)));
+  const hasOverlap = existing.some((c) =>
+    incomingCartonNos.has(Number(c.cartonNo))
+  );
+
+  // Nếu trùng số thùng (import lại file đổi tên hoặc sheet trùng), thay thế bằng dữ liệu mới để không nhân đôi số đôi/thùng
+  if (hasOverlap) {
+    return incoming;
+  }
+
+  return [...existing, ...incoming];
+}
+
 function parseDetailsMatrixSheet(
   matrix: SheetMatrix,
   fallbackWsvPo: string,
@@ -606,7 +621,6 @@ function parseDetailsMatrixSheet(
   for (let r = headerIdx + 1; r < matrix.length; r++) {
     const row = matrix[r] || [];
 
-    // Bỏ qua các dòng tổng kết (TOTAL / SUBTOTAL)
     const checkSummaryCols = [
       colWsvPo,
       colFactoryPo,
@@ -651,7 +665,6 @@ function parseDetailsMatrixSheet(
       activeStart = parsedRange.start;
       activeEnd = parsedRange.end;
     } else if (sizeValues.length === 0) {
-      // Dòng trống hoàn toàn -> ngắt chuỗi thùng hiện tại
       activeStart = 0;
       activeEnd = 0;
       continue;
@@ -670,7 +683,6 @@ function parseDetailsMatrixSheet(
     const ppcVal = colPairPerCtn >= 0 ? parseNumeric(row[colPairPerCtn]) : 0;
     const tpVal = colTotalPair >= 0 ? parseNumeric(row[colTotalPair]) : 0;
 
-    // Tự nhận diện ô size đang ghi số đôi/thùng hay tổng đôi của cả dải thùng
     const divideBySpan =
       span > 1 &&
       tpVal > 0 &&
@@ -704,10 +716,6 @@ function parseDetailsMatrixSheet(
   return rowsOut;
 }
 
-/**
- * Format 1: Bảng dọc theo danh sách thùng (sheet General)
- * Cột: First carton # | Last carton # | Size | Quantity (pair) ...
- */
 function parseGeneralCartonSheet(
   matrix: SheetMatrix,
   fallbackWsvPo: string,
@@ -930,16 +938,46 @@ export async function parseSinglePPBuffer(
     });
   }
 
-  // Ưu tiên format Details packing list (sheet Template / ma trận size ngang) nếu có
+  // Ưu tiên sheet "Template" lên đầu, tránh đọc trùng nếu workbook có sheet copy
+  const sortedMatrices = [...visibleMatrices].sort((a, b) => {
+    const aIsTpl = a.name.trim().toLowerCase() === 'template' ? 0 : 1;
+    const bIsTpl = b.name.trim().toLowerCase() === 'template' ? 0 : 1;
+    return aIsTpl - bIsTpl;
+  });
+
   let parsedEntries: ParsedCartonEntry[] = [];
-  for (const item of visibleMatrices) {
+  const seenCartonsByPo = new Map<string, Set<number>>();
+
+  for (const item of sortedMatrices) {
     const entries = parseDetailsMatrixSheet(
       item.matrix,
       fileInfo.wsvPo,
       fileInfo.factoryPo
     );
-    if (entries.length > 0) {
-      parsedEntries.push(...entries);
+    if (entries.length === 0) continue;
+
+    const byPoInSheet = new Map<string, ParsedCartonEntry[]>();
+    for (const e of entries) {
+      const k = normPoKey(
+        e.wsvPo || fileInfo.wsvPo,
+        e.factoryPo || fileInfo.factoryPo
+      );
+      if (k === '__') continue;
+      if (!byPoInSheet.has(k)) byPoInSheet.set(k, []);
+      byPoInSheet.get(k)!.push(e);
+    }
+
+    for (const [k, sheetPoEntries] of byPoInSheet.entries()) {
+      const existingCtns = seenCartonsByPo.get(k);
+      const hasOverlap =
+        existingCtns &&
+        sheetPoEntries.some((e) => existingCtns.has(e.cartonNo));
+      if (hasOverlap) continue;
+
+      parsedEntries.push(...sheetPoEntries);
+      const nextSet = existingCtns || new Set<number>();
+      for (const e of sheetPoEntries) nextSet.add(e.cartonNo);
+      seenCartonsByPo.set(k, nextSet);
     }
   }
 
@@ -966,7 +1004,6 @@ export async function parseSinglePPBuffer(
     );
   }
 
-  // Gom nhóm theo từng PO trong file (hỗ trợ cả file 1 PO lẫn nhiều PO)
   const entriesByPo = new Map<string, ParsedCartonEntry[]>();
   for (const entry of parsedEntries) {
     const w = cleanWsvPo(entry.wsvPo || fileInfo.wsvPo);
@@ -1100,7 +1137,11 @@ export function mergePPWorkspace(
   };
   for (const [rawKey, rows] of Object.entries(incoming.cartonRowsByPo || {})) {
     const [w = '', f = ''] = rawKey.split('__');
-    nextCartons[normPoKey(w, f)] = rows;
+    const cleanKey = normPoKey(w, f);
+    nextCartons[cleanKey] = mergeCartonListsSafely(
+      nextCartons[cleanKey] || [],
+      rows || []
+    );
   }
 
   return {
@@ -1193,7 +1234,6 @@ export async function generatePhieuInWorkbook(
       { width: 13.0 },
     ];
 
-    // 1. Title A1:H2
     ws.mergeCells('A1:H2');
     const titleCell = ws.getCell('A1');
     titleCell.value = 'PACKING LIST';
@@ -1218,7 +1258,6 @@ export async function generatePhieuInWorkbook(
     ws.getRow(1).height = 22;
     ws.getRow(2).height = 24;
 
-    // 2. Subtitle A3:H3
     ws.mergeCells('A3:H3');
     const subCell = ws.getCell('A3');
     subCell.value = 'CARTON DETAIL  •  SHIPMENT PACKING RECORD';
@@ -1242,12 +1281,10 @@ export async function generatePhieuInWorkbook(
     };
     ws.getRow(3).height = 30;
 
-    // Spacer Row 4
     ws.getRow(4).height = 15;
     ws.getCell(4, 1).border = { left: borderOuter };
     ws.getCell(4, 8).border = { right: borderOuter };
 
-    // 3. Row 5: CUSTOMER PO | FACTORY PO
     ws.mergeCells('B5:C5');
     const r5 = ws.getRow(5);
     r5.height = 22;
@@ -1289,12 +1326,10 @@ export async function generatePhieuInWorkbook(
     r5.getCell(1).border = { left: borderOuter };
     r5.getCell(8).border = { right: borderOuter };
 
-    // Spacer Row 6
     ws.getRow(6).height = 15;
     ws.getCell(6, 1).border = { left: borderOuter };
     ws.getCell(6, 8).border = { right: borderOuter };
 
-    // 4. Row 7: COLOR | BUYER ITEM
     const r7 = ws.getRow(7);
     r7.height = 22;
     r7.getCell(1).value = 'COLOR';
@@ -1335,12 +1370,10 @@ export async function generatePhieuInWorkbook(
     r7.getCell(1).border = { left: borderOuter };
     r7.getCell(8).border = { right: borderOuter };
 
-    // Spacer Row 8
     ws.getRow(8).height = 15;
     ws.getCell(8, 1).border = { left: borderOuter };
     ws.getCell(8, 8).border = { right: borderOuter };
 
-    // Gom nhóm thùng
     const byCarton = new Map<number, Map<string, number>>();
     const sizeTotals = new Map<string, number>();
 
@@ -1362,7 +1395,6 @@ export async function generatePhieuInWorkbook(
       startDataRow + sortedCartonNos.length - 1
     );
 
-    // 5. Summary Rows 9..13
     const summaryDefs: {
       rowNum: number;
       label: string;
@@ -1471,7 +1503,6 @@ export async function generatePhieuInWorkbook(
     };
     chkCell.alignment = { vertical: 'middle' };
 
-    // 6. CARTON BREAKDOWN A14:H14
     ws.mergeCells('A14:H14');
     const secCell = ws.getCell('A14');
     secCell.value = 'CARTON BREAKDOWN';
@@ -1495,7 +1526,6 @@ export async function generatePhieuInWorkbook(
     };
     ws.getRow(14).height = 35;
 
-    // 7. Table Header Row 15
     const r15 = ws.getRow(15);
     r15.height = 32;
     const headLabels: Record<number, string> = {
@@ -1535,7 +1565,6 @@ export async function generatePhieuInWorkbook(
       };
     }
 
-    // 8. Data Rows starting Row 16
     sortedCartonNos.forEach((cNo, idx) => {
       const entries = Array.from(byCarton.get(cNo)!.entries()).sort(([a], [b]) =>
         compareSizes(a, b)
