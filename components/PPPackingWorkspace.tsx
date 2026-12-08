@@ -2,6 +2,7 @@
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowRight,
   ChevronLeft,
   ChevronRight,
@@ -83,6 +84,13 @@ interface PpImportSummaryItem {
   totalPairs: number;
   linkedPoCount: number;
   linkedStatus: string;
+}
+
+interface AlertModalState {
+  title: string;
+  message: string;
+  items?: string[];
+  hint?: string;
 }
 
 type ColumnKey =
@@ -190,7 +198,12 @@ export default function PPPackingWorkspace({
   const [activeTab, setActiveTab] = useState<'main' | 'master' | 'pp'>('main');
   const [isImporting, setIsImporting] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
-  const [errorMessage, setErrorMessage] = useState('');
+
+  // Small popup modals (Alert & Confirm Clear All)
+  const [alertModal, setAlertModal] = useState<AlertModalState | null>(null);
+  const [confirmClearTarget, setConfirmClearTarget] = useState<
+    'main' | 'master' | null
+  >(null);
 
   // --- Tab 1: Packing List ---
   const [searchQuery, setSearchQuery] = useState('');
@@ -223,12 +236,20 @@ export default function PPPackingWorkspace({
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        if (alertModal) {
+          setAlertModal(null);
+          return;
+        }
+        if (confirmClearTarget) {
+          setConfirmClearTarget(null);
+          return;
+        }
         setIsShowModalOpen(false);
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, []);
+  }, [alertModal, confirmClearTarget]);
 
   useEffect(() => {
     if (!isShowModalOpen || !activeModalKey) return;
@@ -696,15 +717,16 @@ export default function PPPackingWorkspace({
         : selectedRowsWithPp.map((r) => r.key);
 
     if (!keysToOpen.length) {
-      setErrorMessage(
-        vi
-          ? 'Vui lòng tích chọn ít nhất 1 PO đã có dữ liệu PP liên kết trước khi bấm Show.'
-          : 'Please select at least 1 PO with linked PP data before clicking Show.'
-      );
+      setAlertModal({
+        title: vi ? 'Chưa thể hiển thị' : 'Cannot Show Packing List',
+        message: vi
+          ? 'Vui lòng chọn ít nhất 1 PO đã có dữ liệu PP liên kết.'
+          : 'Please select at least 1 PO with linked PP data.',
+      });
       return;
     }
 
-    setErrorMessage('');
+    setAlertModal(null);
     setModalPoKeys(keysToOpen);
     setActiveModalKey(keysToOpen[0]);
     setIsShowModalOpen(true);
@@ -790,7 +812,7 @@ export default function PPPackingWorkspace({
     if (!files.length || !isAdmin) return;
 
     setIsImporting(true);
-    setErrorMessage('');
+    setAlertModal(null);
 
     try {
       const importedMasterRecords: MasterPORecord[] = [];
@@ -824,13 +846,15 @@ export default function PPPackingWorkspace({
 
       await onSavePPWorkspace(merged);
     } catch (err) {
-      setErrorMessage(
-        err instanceof Error
-          ? err.message
-          : vi
-          ? 'Lỗi khi nhập file Master.'
-          : 'Failed to import Master file.'
-      );
+      setAlertModal({
+        title: vi ? 'Lỗi nhập Master File' : 'Master File Import Error',
+        message:
+          err instanceof Error
+            ? err.message
+            : vi
+            ? 'Không thể đọc dữ liệu từ file Master.'
+            : 'Failed to import Master file.',
+      });
     } finally {
       setIsImporting(false);
     }
@@ -840,7 +864,7 @@ export default function PPPackingWorkspace({
     if (!isAdmin || validMasterSelectedKeys.length === 0) return;
 
     setIsImporting(true);
-    setErrorMessage('');
+    setAlertModal(null);
 
     try {
       const moveSet = new Set(validMasterSelectedKeys);
@@ -877,13 +901,15 @@ export default function PPPackingWorkspace({
 
       setMasterSelectedKeys([]);
     } catch (err) {
-      setErrorMessage(
-        err instanceof Error
-          ? err.message
-          : vi
-          ? 'Lỗi khi chuyển PO.'
-          : 'Failed to transfer selected POs.'
-      );
+      setAlertModal({
+        title: vi ? 'Lỗi chuyển PO' : 'Move PO Error',
+        message:
+          err instanceof Error
+            ? err.message
+            : vi
+            ? 'Không thể chuyển các PO đã chọn.'
+            : 'Failed to transfer selected POs.',
+      });
     } finally {
       setIsImporting(false);
     }
@@ -893,7 +919,7 @@ export default function PPPackingWorkspace({
     if (!isAdmin || validMasterSelectedKeys.length === 0) return;
 
     setIsImporting(true);
-    setErrorMessage('');
+    setAlertModal(null);
 
     try {
       const removeSet = new Set(validMasterSelectedKeys);
@@ -909,13 +935,15 @@ export default function PPPackingWorkspace({
 
       setMasterSelectedKeys([]);
     } catch (err) {
-      setErrorMessage(
-        err instanceof Error
-          ? err.message
-          : vi
-          ? 'Lỗi khi xóa PO.'
-          : 'Failed to delete selected Master POs.'
-      );
+      setAlertModal({
+        title: vi ? 'Lỗi xóa PO' : 'Delete Error',
+        message:
+          err instanceof Error
+            ? err.message
+            : vi
+            ? 'Không thể xóa các PO đã chọn.'
+            : 'Failed to delete selected Master POs.',
+      });
     } finally {
       setIsImporting(false);
     }
@@ -924,7 +952,7 @@ export default function PPPackingWorkspace({
   const handleClearMasterData = async () => {
     if (!isAdmin) return;
     setIsImporting(true);
-    setErrorMessage('');
+    setAlertModal(null);
     setMasterSelectedKeys([]);
     try {
       await onSavePPWorkspace({
@@ -933,13 +961,15 @@ export default function PPPackingWorkspace({
         updatedAt: new Date().toISOString(),
       });
     } catch (err) {
-      setErrorMessage(
-        err instanceof Error
-          ? err.message
-          : vi
-          ? 'Lỗi khi xóa dữ liệu Master.'
-          : 'Failed to clear Master File data.'
-      );
+      setAlertModal({
+        title: vi ? 'Lỗi xóa dữ liệu' : 'Clear Error',
+        message:
+          err instanceof Error
+            ? err.message
+            : vi
+            ? 'Không thể xóa dữ liệu Master File.'
+            : 'Failed to clear Master File data.',
+      });
     } finally {
       setIsImporting(false);
     }
@@ -951,7 +981,7 @@ export default function PPPackingWorkspace({
     if (!files.length || !isAdmin) return;
 
     setIsImporting(true);
-    setErrorMessage('');
+    setAlertModal(null);
 
     try {
       const batchDbRows: PPDatabaseRow[] = [];
@@ -971,7 +1001,7 @@ export default function PPPackingWorkspace({
           const cleanW = cleanWsvPo(dbRow.wsvPo);
           const cleanF = cleanOnPo(dbRow.factoryPo);
           const cleanKey = normPoKey(cleanW, cleanF);
-          const poLabel = cleanF ? `${cleanW} (${cleanF})` : cleanW;
+          const poLabel = cleanF ? `${cleanW} · ${cleanF}` : cleanW;
 
           if (ppDataByPoKey.has(cleanKey)) {
             if (!duplicateOnWebLabels.includes(poLabel)) {
@@ -1009,27 +1039,31 @@ export default function PPPackingWorkspace({
       }
 
       if (duplicateOnWebLabels.length > 0) {
-        throw new Error(
-          vi
-            ? `Từ chối nhập PP: Các PO sau đã có PP trên web (${duplicateOnWebLabels.join(
-                ', '
-              )}). Toàn bộ lần nhập (kể cả các PO mới chọn cùng lúc) đã bị hủy. Vui lòng xóa PP cũ trước khi nhập lại.`
-            : `Import rejected: The following POs already exist on the web (${duplicateOnWebLabels.join(
-                ', '
-              )}). The entire batch (including new POs selected together) was cancelled. Please delete existing PP records first.`
-        );
+        setAlertModal({
+          title: vi ? 'Không thể nhập PP' : 'Cannot Import PP',
+          message: vi
+            ? `Có ${duplicateOnWebLabels.length} PO đã tồn tại trên web. Toàn bộ lần nhập đã bị hủy.`
+            : `${duplicateOnWebLabels.length} PO(s) already exist on the web. The entire batch was cancelled.`,
+          items: duplicateOnWebLabels,
+          hint: vi
+            ? 'Xóa PP cũ trên web trước rồi nhập lại.'
+            : 'Delete existing PP records first, then re-import.',
+        });
+        return;
       }
 
       if (duplicateInBatchLabels.length > 0) {
-        throw new Error(
-          vi
-            ? `Từ chối nhập PP: Các file vừa chọn bị trùng lặp cùng PO (${duplicateInBatchLabels.join(
-                ', '
-              )}). Toàn bộ lần nhập đã bị hủy.`
-            : `Import rejected: Duplicate POs detected across the selected files (${duplicateInBatchLabels.join(
-                ', '
-              )}). The entire batch was cancelled.`
-        );
+        setAlertModal({
+          title: vi ? 'File chọn bị trùng PO' : 'Duplicate POs Selected',
+          message: vi
+            ? `Có ${duplicateInBatchLabels.length} PO bị trùng giữa các file vừa chọn. Toàn bộ lần nhập đã bị hủy.`
+            : `${duplicateInBatchLabels.length} PO(s) are duplicated across the selected files. The entire batch was cancelled.`,
+          items: duplicateInBatchLabels,
+          hint: vi
+            ? 'Chỉ chọn 1 file PP duy nhất cho mỗi PO.'
+            : 'Select only one PP file per PO.',
+        });
+        return;
       }
 
       const merged = mergePPWorkspace(ppWorkspace, {
@@ -1039,13 +1073,15 @@ export default function PPPackingWorkspace({
 
       await onSavePPWorkspace(merged);
     } catch (err) {
-      setErrorMessage(
-        err instanceof Error
-          ? err.message
-          : vi
-          ? 'Lỗi khi nhập file PP.'
-          : 'Failed to import PP files.'
-      );
+      setAlertModal({
+        title: vi ? 'Lỗi nhập file PP' : 'PP Import Error',
+        message:
+          err instanceof Error
+            ? err.message
+            : vi
+            ? 'Không thể đọc dữ liệu từ file PP đã chọn.'
+            : 'Failed to import PP files.',
+      });
     } finally {
       setIsImporting(false);
     }
@@ -1055,7 +1091,7 @@ export default function PPPackingWorkspace({
     if (!isAdmin || validPpSelectedIds.length === 0) return;
 
     setIsImporting(true);
-    setErrorMessage('');
+    setAlertModal(null);
 
     try {
       const removeFileSet = new Set(validPpSelectedIds);
@@ -1097,13 +1133,15 @@ export default function PPPackingWorkspace({
 
       setPpSelectedIds([]);
     } catch (err) {
-      setErrorMessage(
-        err instanceof Error
-          ? err.message
-          : vi
-          ? 'Lỗi khi xóa file PP.'
-          : 'Failed to delete selected PP files.'
-      );
+      setAlertModal({
+        title: vi ? 'Lỗi xóa file PP' : 'Delete PP Error',
+        message:
+          err instanceof Error
+            ? err.message
+            : vi
+            ? 'Không thể xóa các file PP đã chọn.'
+            : 'Failed to delete selected PP files.',
+      });
     } finally {
       setIsImporting(false);
     }
@@ -1113,7 +1151,7 @@ export default function PPPackingWorkspace({
     if (!isAdmin || validSelectedKeys.length === 0) return;
 
     setIsImporting(true);
-    setErrorMessage('');
+    setAlertModal(null);
 
     try {
       const removeSet = new Set(validSelectedKeys);
@@ -1129,13 +1167,15 @@ export default function PPPackingWorkspace({
 
       setSelectedKeys([]);
     } catch (err) {
-      setErrorMessage(
-        err instanceof Error
-          ? err.message
-          : vi
-          ? 'Lỗi khi xóa các PO đã chọn.'
-          : 'Failed to delete selected POs.'
-      );
+      setAlertModal({
+        title: vi ? 'Lỗi xóa PO' : 'Delete Error',
+        message:
+          err instanceof Error
+            ? err.message
+            : vi
+            ? 'Không thể xóa các PO đã chọn.'
+            : 'Failed to delete selected POs.',
+      });
     } finally {
       setIsImporting(false);
     }
@@ -1144,7 +1184,7 @@ export default function PPPackingWorkspace({
   const handleClearData = async () => {
     if (!isAdmin) return;
     setIsImporting(true);
-    setErrorMessage('');
+    setAlertModal(null);
     setSelectedKeys([]);
     try {
       await onSavePPWorkspace({
@@ -1156,15 +1196,27 @@ export default function PPPackingWorkspace({
         updatedAt: new Date().toISOString(),
       });
     } catch (err) {
-      setErrorMessage(
-        err instanceof Error
-          ? err.message
-          : vi
-          ? 'Lỗi khi xóa dữ liệu.'
-          : 'Failed to clear data.'
-      );
+      setAlertModal({
+        title: vi ? 'Lỗi xóa dữ liệu' : 'Clear Error',
+        message:
+          err instanceof Error
+            ? err.message
+            : vi
+            ? 'Không thể xóa danh sách Packing List.'
+            : 'Failed to clear Packing List data.',
+      });
     } finally {
       setIsImporting(false);
+    }
+  };
+
+  const handleConfirmClearAll = async () => {
+    const target = confirmClearTarget;
+    setConfirmClearTarget(null);
+    if (target === 'main') {
+      await handleClearData();
+    } else if (target === 'master') {
+      await handleClearMasterData();
     }
   };
 
@@ -1190,16 +1242,17 @@ export default function PPPackingWorkspace({
       !targetRows.length ||
       (!overrideRows && targetRows.length !== candidateRows.length)
     ) {
-      setErrorMessage(
-        vi
-          ? 'Vui lòng tích chọn ít nhất một PO đã được link PP để xuất Packing List.'
-          : 'Please select at least one PO linked with PP data to export.'
-      );
+      setAlertModal({
+        title: vi ? 'Chưa thể xuất file' : 'Cannot Export',
+        message: vi
+          ? 'Vui lòng chọn ít nhất 1 PO đã liên kết PP.'
+          : 'Please select at least 1 PO linked with PP data.',
+      });
       return;
     }
 
     setIsExporting(true);
-    setErrorMessage('');
+    setAlertModal(null);
     try {
       const items = targetRows.map((row) => ({
         wsvPo: row.wsvPo,
@@ -1223,13 +1276,15 @@ export default function PPPackingWorkspace({
       a.click();
       URL.revokeObjectURL(url);
     } catch (err) {
-      setErrorMessage(
-        err instanceof Error
-          ? err.message
-          : vi
-          ? 'Lỗi khi xuất file Packing List.'
-          : 'Failed to export Packing List.'
-      );
+      setAlertModal({
+        title: vi ? 'Lỗi xuất file' : 'Export Error',
+        message:
+          err instanceof Error
+            ? err.message
+            : vi
+            ? 'Không thể xuất file Packing List.'
+            : 'Failed to export Packing List.',
+      });
     } finally {
       setIsExporting(false);
     }
@@ -1256,7 +1311,7 @@ export default function PPPackingWorkspace({
                 type="button"
                 className="danger shrink-0 whitespace-nowrap"
                 disabled={isImporting || mainPackingRows.length === 0}
-                onClick={handleClearData}
+                onClick={() => setConfirmClearTarget('main')}
               >
                 <Trash2 size={16} />
                 <span>{vi ? 'Xóa toàn bộ' : 'Clear All'}</span>
@@ -1301,8 +1356,6 @@ export default function PPPackingWorkspace({
             />
           </div>
         </div>
-
-        {errorMessage && <p className="error mt">{errorMessage}</p>}
       </div>
 
       <div className="toolbar">
@@ -1556,7 +1609,7 @@ export default function PPPackingWorkspace({
             type="button"
             className="danger shrink-0 whitespace-nowrap"
             disabled={isImporting || stagingMasterRecords.length === 0}
-            onClick={handleClearMasterData}
+            onClick={() => setConfirmClearTarget('master')}
           >
             <Trash2 size={16} />
             <span>{vi ? 'Xóa toàn bộ' : 'Clear All'}</span>
@@ -1577,8 +1630,6 @@ export default function PPPackingWorkspace({
             />
           </div>
         </div>
-
-        {errorMessage && <p className="error mt">{errorMessage}</p>}
       </div>
 
       <div className="toolbar">
@@ -1819,8 +1870,6 @@ export default function PPPackingWorkspace({
             />
           </div>
         </div>
-
-        {errorMessage && <p className="error mt">{errorMessage}</p>}
       </div>
 
       <div className="toolbar">
@@ -2023,7 +2072,7 @@ export default function PPPackingWorkspace({
         <Tabs
           value={activeTab}
           onValueChange={(v) => {
-            setErrorMessage('');
+            setAlertModal(null);
             setActiveTab(v as 'main' | 'master' | 'pp');
           }}
         >
@@ -2047,6 +2096,128 @@ export default function PPPackingWorkspace({
         renderMainPackingListPanel()
       )}
 
+      {/* Confirm Clear All Modal */}
+      {confirmClearTarget && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-[1px]"
+          onClick={() => setConfirmClearTarget(null)}
+        >
+          <div
+            className="w-[92vw] max-w-sm overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-slate-100 px-5 py-3">
+              <div className="flex items-center gap-2 text-sm font-bold text-slate-900">
+                <span className="flex h-7 w-7 items-center justify-center rounded-full bg-red-50 text-red-600">
+                  <AlertTriangle size={15} />
+                </span>
+                <span>
+                  {vi ? 'Xác nhận xóa toàn bộ' : 'Confirm Clear All'}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setConfirmClearTarget(null)}
+                aria-label="Close"
+              >
+                <X size={15} />
+              </button>
+            </div>
+
+            <div className="px-5 py-4 text-[13px] leading-relaxed text-slate-700">
+              {confirmClearTarget === 'main'
+                ? vi
+                  ? `Bạn có chắc muốn xóa toàn bộ ${mainPackingRows.length} PO khỏi Packing List không?`
+                  : `Are you sure you want to clear all ${mainPackingRows.length} POs from Packing List?`
+                : vi
+                ? `Bạn có chắc muốn xóa toàn bộ ${stagingMasterRecords.length} PO khỏi Master File không?`
+                : `Are you sure you want to clear all ${stagingMasterRecords.length} POs from Master File?`}
+            </div>
+
+            <div className="flex items-center justify-end gap-2 border-t border-slate-100 bg-slate-50 px-5 py-2.5">
+              <button
+                type="button"
+                onClick={() => setConfirmClearTarget(null)}
+              >
+                {vi ? 'Hủy' : 'Cancel'}
+              </button>
+              <button
+                type="button"
+                className="danger"
+                onClick={handleConfirmClearAll}
+              >
+                OK
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Compact Alert / Error Modal */}
+      {alertModal && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-[1px]"
+          onClick={() => setAlertModal(null)}
+        >
+          <div
+            className="w-[92vw] max-w-md overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-slate-100 px-5 py-3">
+              <div className="flex items-center gap-2 text-sm font-bold text-slate-900">
+                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-red-50 text-red-600">
+                  <AlertTriangle size={15} />
+                </span>
+                <span>{alertModal.title}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setAlertModal(null)}
+                aria-label="Close"
+              >
+                <X size={15} />
+              </button>
+            </div>
+
+            <div className="space-y-3 px-5 py-4 text-xs">
+              <p className="text-[13px] font-medium leading-relaxed text-slate-800">
+                {alertModal.message}
+              </p>
+
+              {alertModal.items && alertModal.items.length > 0 && (
+                <div className="max-h-32 overflow-y-auto rounded-lg border border-red-100 bg-red-50/60 p-2">
+                  <div className="flex flex-wrap gap-1.5 tabular-nums">
+                    {alertModal.items.map((item) => (
+                      <span
+                        key={item}
+                        className="rounded border border-red-200 bg-white px-2 py-0.5 text-[11px] font-semibold text-red-700"
+                      >
+                        {item}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {alertModal.hint && (
+                <p className="text-xs text-slate-500">{alertModal.hint}</p>
+              )}
+            </div>
+
+            <div className="flex items-center justify-end border-t border-slate-100 bg-slate-50 px-5 py-2.5">
+              <button
+                type="button"
+                className="primary"
+                onClick={() => setAlertModal(null)}
+              >
+                OK
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Show Carton Detail Modal */}
       {isShowModalOpen && activeModalRow && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-3 sm:p-5 backdrop-blur-[1px]"
