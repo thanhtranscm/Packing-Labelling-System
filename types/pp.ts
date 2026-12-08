@@ -68,6 +68,10 @@ export const STANDARD_SIZES: string[] = [
   '12',
   '12.5',
   '13',
+  '13.5',
+  '14',
+  '14.5',
+  '15',
 ];
 
 export const EMPTY_PP_WORKSPACE: PPWorkspaceState = {

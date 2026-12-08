@@ -19,6 +19,11 @@ interface HeaderDetection {
   colPairs: number;
 }
 
+interface ParsedCartonEntry extends PPCartonRow {
+  buyerItem: string;
+  colorWay: string;
+}
+
 function normalizeText(val: unknown): string {
   if (val === null || val === undefined) return '';
   return String(val)
@@ -56,20 +61,116 @@ function parseNumeric(val: unknown): number {
   return Number.isFinite(num) ? num : 0;
 }
 
+const INVALID_SIZE_TOKENS = new Set([
+  'total',
+  'subtotal',
+  'grandtotal',
+  'ttl',
+  'sum',
+  'empty',
+  'color',
+  'colour',
+  'colorway',
+  'size',
+  'shoessize',
+  'carton',
+  'cartons',
+  'ctn',
+  'ctns',
+  'pair',
+  'pairs',
+  'prs',
+  'qty',
+  'quantity',
+  'nw',
+  'gw',
+  'cbm',
+  'volume',
+  'customerpo',
+  'customerpono',
+  'factorypo',
+  'factoryponumber',
+  'buyeritem',
+  'buyeritemnumber',
+  'firstcarton',
+  'lastcarton',
+]);
+
 function normalizeSizeLabel(val: unknown): string {
   if (val === null || val === undefined) return '';
   if (typeof val === 'number' && Number.isFinite(val)) {
+    if (val <= 0 || val > 25) return '';
     return Number.isInteger(val) ? String(val) : String(Number(val.toFixed(2)));
   }
   const raw = normalizeText(val)
     .replace(/^(size|sz|shoes\s*size|no\.?)\s*[:\-]?\s*/i, '')
     .trim();
   if (!raw) return '';
+
+  const token = normalizeHeader(raw);
+  if (!token || INVALID_SIZE_TOKENS.has(token)) return '';
+
   const num = Number(raw);
-  if (Number.isFinite(num) && num > 0 && num <= 25) {
-    return Number.isInteger(num) ? String(num) : String(Number(num.toFixed(2)));
+  if (Number.isFinite(num)) {
+    if (num > 0 && num <= 25) {
+      return Number.isInteger(num)
+        ? String(num)
+        : String(Number(num.toFixed(2)));
+    }
+    return '';
   }
-  return raw;
+
+  // Hỗ trợ size có ký tự như 10C, 3Y, 11K, XS, S, M, L, XL
+  if (/^(\d{1,2}(\.\d)?[cyk]|[xsml]{1,3})$/i.test(raw)) {
+    return raw.toUpperCase();
+  }
+
+  return '';
+}
+
+function isSummaryLabel(val: unknown): boolean {
+  const h = normalizeHeader(val);
+  if (!h) return false;
+  return (
+    h === 'total' ||
+    h === 'subtotal' ||
+    h === 'grandtotal' ||
+    h === 'ttl' ||
+    h.startsWith('total') ||
+    h.startsWith('subtotal')
+  );
+}
+
+function parseCartonRange(
+  firstVal: unknown,
+  lastVal?: unknown
+): { start: number; end: number } | null {
+  const hasSeparateLast = lastVal !== undefined;
+  const fText = normalizeText(firstVal);
+  const lText = hasSeparateLast ? normalizeText(lastVal) : '';
+
+  if (fText) {
+    const rangeMatch = fText.match(/^(\d+)\s*(?:-|~|\.\.|to)\s*(\d+)$/i);
+    if (rangeMatch) {
+      const s = Number(rangeMatch[1]);
+      const e = Number(rangeMatch[2]);
+      if (s > 0 && e >= s) return { start: s, end: e };
+    }
+  }
+
+  const fNum = Math.round(parseNumeric(firstVal));
+  const lNum = hasSeparateLast ? Math.round(parseNumeric(lastVal)) : 0;
+
+  if (fNum > 0) {
+    return {
+      start: fNum,
+      end: lNum >= fNum ? lNum : fNum,
+    };
+  }
+  if (lNum > 0 && !lText.includes('-')) {
+    return { start: lNum, end: lNum };
+  }
+  return null;
 }
 
 function compareSizes(a: string, b: string): number {
@@ -110,7 +211,7 @@ function worksheetToMatrix(ws: ExcelJS.Worksheet): SheetMatrix {
   const matrix: SheetMatrix = [];
   ws.eachRow({ includeEmpty: true }, (row, rowNumber) => {
     const rowArr: (string | number | boolean | null)[] = [];
-    const maxCol = Math.max(row.cellCount, 40);
+    const maxCol = Math.max(row.cellCount, ws.columnCount || 0, 50);
     for (let c = 1; c <= maxCol; c++) {
       rowArr.push(unwrapCellValue(row.getCell(c).value));
     }
@@ -354,25 +455,287 @@ export async function parseMasterPlanBuffer(
   return results;
 }
 
+/**
+ * Format 2: Bảng ma trận size ngang ("Details packing list" trong sheet Template)
+ * Cột: Customer PO No. | Factory PO Number | Buyer Item Number | COLOR | [Sizes 3..14] | Pair per carton | ... | TOTAL PAIR | TOTAL CTNS | First carton # | Last carton #
+ */
+function parseDetailsMatrixSheet(
+  matrix: SheetMatrix,
+  fallbackWsvPo: string,
+  fallbackFactoryPo: string
+): ParsedCartonEntry[] {
+  const rowsOut: ParsedCartonEntry[] = [];
+
+  let headerIdx = -1;
+  let colFirst = -1;
+  let colLast = -1;
+  let colWsvPo = -1;
+  let colFactoryPo = -1;
+  let colBuyerItem = -1;
+  let colColorWay = -1;
+  let colPairPerCtn = -1;
+  let colTotalPair = -1;
+  let sizeCols: { col: number; size: string }[] = [];
+
+  for (let r = 0; r < Math.min(matrix.length, 40); r++) {
+    const row = matrix[r] || [];
+    let fIdx = -1;
+    let lIdx = -1;
+    let ctnNoIdx = -1;
+    let wsvIdx = -1;
+    let onIdx = -1;
+    let itemIdx = -1;
+    let colorIdx = -1;
+    let ppcIdx = -1;
+    let tpIdx = -1;
+    const foundSizes: { col: number; size: string }[] = [];
+
+    for (let c = 0; c < row.length; c++) {
+      const h = normalizeHeader(row[c]);
+      if (!h) continue;
+
+      if (
+        fIdx < 0 &&
+        (h === 'firstcarton' ||
+          h === 'firstcartonno' ||
+          h === 'fromctn' ||
+          h === 'cartonfrom')
+      ) {
+        fIdx = c;
+      } else if (
+        lIdx < 0 &&
+        (h === 'lastcarton' ||
+          h === 'lastcartonno' ||
+          h === 'toctn' ||
+          h === 'cartonto')
+      ) {
+        lIdx = c;
+      } else if (
+        ctnNoIdx < 0 &&
+        (h === 'cartonno' || h === 'ctnno' || h === 'cartonnumber')
+      ) {
+        ctnNoIdx = c;
+      } else if (
+        wsvIdx < 0 &&
+        (h === 'factoryponumber' ||
+          h === 'factorypo' ||
+          h === 'wsvpo' ||
+          h === 'wsvpono' ||
+          h.includes('wsvpo'))
+      ) {
+        wsvIdx = c;
+      } else if (
+        onIdx < 0 &&
+        (h === 'customerpono' ||
+          h === 'customerpo' ||
+          h === 'onpo' ||
+          h === 'onpono' ||
+          h === 'buyerpo' ||
+          h.includes('customerpo') ||
+          h.includes('onpo'))
+      ) {
+        onIdx = c;
+      } else if (
+        itemIdx < 0 &&
+        (h === 'buyeritemnumber' ||
+          h === 'buyeritem' ||
+          h === 'sku' ||
+          h === 'item' ||
+          h.includes('buyeritem'))
+      ) {
+        itemIdx = c;
+      } else if (
+        colorIdx < 0 &&
+        (h === 'color' ||
+          h === 'colour' ||
+          h === 'colorway' ||
+          h.includes('colorway'))
+      ) {
+        colorIdx = c;
+      } else if (
+        ppcIdx < 0 &&
+        (h === 'pairpercarton' ||
+          h === 'pairspercarton' ||
+          h === 'prsperctn' ||
+          h === 'qtypercarton' ||
+          h === 'qtyperctn')
+      ) {
+        ppcIdx = c;
+      } else if (
+        tpIdx < 0 &&
+        (h === 'totalpair' ||
+          h === 'totalpairs' ||
+          h === 'totalprs' ||
+          h === 'ttlpair' ||
+          h === 'ttlpairs')
+      ) {
+        tpIdx = c;
+      } else {
+        const sz = normalizeSizeLabel(row[c]);
+        if (sz) {
+          foundSizes.push({ col: c, size: sz });
+        }
+      }
+    }
+
+    const hasCartonCol = fIdx >= 0 || lIdx >= 0 || ctnNoIdx >= 0;
+    if (foundSizes.length >= 2 && hasCartonCol) {
+      headerIdx = r;
+      colFirst = fIdx >= 0 ? fIdx : lIdx >= 0 ? lIdx : ctnNoIdx;
+      colLast = lIdx >= 0 ? lIdx : fIdx >= 0 ? fIdx : ctnNoIdx;
+      colWsvPo = wsvIdx;
+      colFactoryPo = onIdx;
+      colBuyerItem = itemIdx;
+      colColorWay = colorIdx;
+      colPairPerCtn = ppcIdx;
+      colTotalPair = tpIdx;
+      sizeCols = foundSizes;
+      break;
+    }
+  }
+
+  if (headerIdx < 0 || sizeCols.length === 0) return rowsOut;
+
+  let activeStart = 0;
+  let activeEnd = 0;
+  let activeWsvPo = fallbackWsvPo;
+  let activeFactoryPo = fallbackFactoryPo;
+  let activeBuyerItem = '';
+  let activeColorWay = '';
+
+  for (let r = headerIdx + 1; r < matrix.length; r++) {
+    const row = matrix[r] || [];
+
+    // Bỏ qua các dòng tổng kết (TOTAL / SUBTOTAL)
+    const checkSummaryCols = [
+      colWsvPo,
+      colFactoryPo,
+      colBuyerItem,
+      colColorWay,
+      colFirst,
+      0,
+      1,
+      2,
+      3,
+    ].filter((idx) => idx >= 0);
+    if (checkSummaryCols.some((idx) => isSummaryLabel(row[idx]))) {
+      activeStart = 0;
+      activeEnd = 0;
+      continue;
+    }
+
+    const rowWsv = colWsvPo >= 0 ? cleanWsvPo(row[colWsvPo]) : '';
+    const rowOn = colFactoryPo >= 0 ? cleanOnPo(row[colFactoryPo]) : '';
+    const rowItem = colBuyerItem >= 0 ? normalizeText(row[colBuyerItem]) : '';
+    const rowColor = colColorWay >= 0 ? normalizeText(row[colColorWay]) : '';
+
+    if (rowWsv) activeWsvPo = rowWsv;
+    if (rowOn) activeFactoryPo = rowOn;
+    if (rowItem) activeBuyerItem = rowItem;
+    if (rowColor) activeColorWay = rowColor;
+
+    const sizeValues: { size: string; qty: number }[] = [];
+    for (const sc of sizeCols) {
+      const q = parseNumeric(row[sc.col]);
+      if (q > 0) {
+        sizeValues.push({ size: sc.size, qty: q });
+      }
+    }
+
+    const parsedRange =
+      colFirst === colLast
+        ? parseCartonRange(row[colFirst])
+        : parseCartonRange(row[colFirst], row[colLast]);
+
+    if (parsedRange) {
+      activeStart = parsedRange.start;
+      activeEnd = parsedRange.end;
+    } else if (sizeValues.length === 0) {
+      // Dòng trống hoàn toàn -> ngắt chuỗi thùng hiện tại
+      activeStart = 0;
+      activeEnd = 0;
+      continue;
+    }
+
+    if (
+      sizeValues.length === 0 ||
+      activeStart <= 0 ||
+      activeEnd < activeStart
+    ) {
+      continue;
+    }
+
+    const span = activeEnd - activeStart + 1;
+    const rowSizeSum = sizeValues.reduce((s, item) => s + item.qty, 0);
+    const ppcVal = colPairPerCtn >= 0 ? parseNumeric(row[colPairPerCtn]) : 0;
+    const tpVal = colTotalPair >= 0 ? parseNumeric(row[colTotalPair]) : 0;
+
+    // Tự nhận diện ô size đang ghi số đôi/thùng hay tổng đôi của cả dải thùng
+    const divideBySpan =
+      span > 1 &&
+      tpVal > 0 &&
+      Math.abs(rowSizeSum - tpVal) < 0.01 &&
+      (ppcVal === 0 || Math.abs(rowSizeSum / span - ppcVal) < 0.01);
+
+    const wsvPo = activeWsvPo || fallbackWsvPo;
+    const factoryPo = activeFactoryPo || fallbackFactoryPo;
+    if (!wsvPo && !factoryPo) continue;
+
+    for (let cNo = activeStart; cNo <= activeEnd; cNo++) {
+      for (const sv of sizeValues) {
+        const perCtnQty = divideBySpan
+          ? Math.round(sv.qty / span)
+          : Math.round(sv.qty);
+        if (perCtnQty <= 0) continue;
+        rowsOut.push({
+          wsvPo,
+          factoryPo,
+          buyerItem: activeBuyerItem,
+          colorWay: activeColorWay,
+          cartonNo: cNo,
+          size: sv.size,
+          qty: perCtnQty,
+          isMix: false,
+        });
+      }
+    }
+  }
+
+  return rowsOut;
+}
+
+/**
+ * Format 1: Bảng dọc theo danh sách thùng (sheet General)
+ * Cột: First carton # | Last carton # | Size | Quantity (pair) ...
+ */
 function parseGeneralCartonSheet(
   matrix: SheetMatrix,
-  wsvPo: string,
-  factoryPo: string
-): PPCartonRow[] {
-  const rowsOut: PPCartonRow[] = [];
+  fallbackWsvPo: string,
+  fallbackFactoryPo: string
+): ParsedCartonEntry[] {
+  const rowsOut: ParsedCartonEntry[] = [];
 
   let headerIdx = -1;
   let colFirst = -1;
   let colLast = -1;
   let colSize = -1;
   let colQty = -1;
+  let colWsvPo = -1;
+  let colFactoryPo = -1;
+  let colBuyerItem = -1;
+  let colColorWay = -1;
 
   for (let r = 0; r < Math.min(matrix.length, 25); r++) {
     const row = matrix[r] || [];
     let fIdx = -1;
     let lIdx = -1;
+    let ctnNoIdx = -1;
     let sIdx = -1;
     let qIdx = -1;
+    let wsvIdx = -1;
+    let onIdx = -1;
+    let itemIdx = -1;
+    let colorIdx = -1;
 
     for (let c = 0; c < row.length; c++) {
       const h = normalizeHeader(row[c]);
@@ -394,6 +757,11 @@ function parseGeneralCartonSheet(
       ) {
         lIdx = c;
       } else if (
+        ctnNoIdx < 0 &&
+        (h === 'cartonno' || h === 'ctnno' || h === 'cartonnumber')
+      ) {
+        ctnNoIdx = c;
+      } else if (
         sIdx < 0 &&
         (h === 'shoessize' || h === 'size' || h === 'sz' || h.includes('size'))
       ) {
@@ -410,15 +778,57 @@ function parseGeneralCartonSheet(
           h.includes('pair'))
       ) {
         qIdx = c;
+      } else if (
+        wsvIdx < 0 &&
+        (h === 'factoryponumber' ||
+          h === 'factorypo' ||
+          h === 'wsvpo' ||
+          h === 'wsvpono' ||
+          h.includes('wsvpo'))
+      ) {
+        wsvIdx = c;
+      } else if (
+        onIdx < 0 &&
+        (h === 'customerpono' ||
+          h === 'customerpo' ||
+          h === 'onpo' ||
+          h === 'onpono' ||
+          h === 'buyerpo' ||
+          h.includes('customerpo') ||
+          h.includes('onpo'))
+      ) {
+        onIdx = c;
+      } else if (
+        itemIdx < 0 &&
+        (h === 'buyeritemnumber' ||
+          h === 'buyeritem' ||
+          h === 'sku' ||
+          h === 'item' ||
+          h.includes('buyeritem'))
+      ) {
+        itemIdx = c;
+      } else if (
+        colorIdx < 0 &&
+        (h === 'color' ||
+          h === 'colour' ||
+          h === 'colorway' ||
+          h.includes('colorway'))
+      ) {
+        colorIdx = c;
       }
     }
 
-    if (sIdx >= 0 && qIdx >= 0 && (fIdx >= 0 || lIdx >= 0)) {
+    const hasCartonCol = fIdx >= 0 || lIdx >= 0 || ctnNoIdx >= 0;
+    if (sIdx >= 0 && qIdx >= 0 && hasCartonCol) {
       headerIdx = r;
-      colFirst = fIdx >= 0 ? fIdx : lIdx;
-      colLast = lIdx >= 0 ? lIdx : fIdx;
+      colFirst = fIdx >= 0 ? fIdx : lIdx >= 0 ? lIdx : ctnNoIdx;
+      colLast = lIdx >= 0 ? lIdx : fIdx >= 0 ? fIdx : ctnNoIdx;
       colSize = sIdx;
       colQty = qIdx;
+      colWsvPo = wsvIdx;
+      colFactoryPo = onIdx;
+      colBuyerItem = itemIdx;
+      colColorWay = colorIdx;
       break;
     }
   }
@@ -427,28 +837,54 @@ function parseGeneralCartonSheet(
 
   let activeStart = 0;
   let activeEnd = 0;
+  let activeWsvPo = fallbackWsvPo;
+  let activeFactoryPo = fallbackFactoryPo;
+  let activeBuyerItem = '';
+  let activeColorWay = '';
 
   for (let r = headerIdx + 1; r < matrix.length; r++) {
     const row = matrix[r] || [];
-    const rawFirst = row[colFirst];
-    const rawLast = row[colLast];
+
+    if (
+      isSummaryLabel(row[colSize]) ||
+      isSummaryLabel(row[colFirst]) ||
+      (colWsvPo >= 0 && isSummaryLabel(row[colWsvPo]))
+    ) {
+      activeStart = 0;
+      activeEnd = 0;
+      continue;
+    }
+
+    const rowWsv = colWsvPo >= 0 ? cleanWsvPo(row[colWsvPo]) : '';
+    const rowOn = colFactoryPo >= 0 ? cleanOnPo(row[colFactoryPo]) : '';
+    const rowItem = colBuyerItem >= 0 ? normalizeText(row[colBuyerItem]) : '';
+    const rowColor = colColorWay >= 0 ? normalizeText(row[colColorWay]) : '';
+
+    if (rowWsv) activeWsvPo = rowWsv;
+    if (rowOn) activeFactoryPo = rowOn;
+    if (rowItem) activeBuyerItem = rowItem;
+    if (rowColor) activeColorWay = rowColor;
+
     const sz = normalizeSizeLabel(row[colSize]);
     const qty = Math.round(parseNumeric(row[colQty]));
 
-    const firstNum = Math.round(parseNumeric(rawFirst));
-    const lastNum = Math.round(parseNumeric(rawLast));
+    const parsedRange =
+      colFirst === colLast
+        ? parseCartonRange(row[colFirst])
+        : parseCartonRange(row[colFirst], row[colLast]);
 
-    if (firstNum > 0) {
-      activeStart = firstNum;
-      activeEnd = lastNum >= firstNum ? lastNum : firstNum;
-    } else if (lastNum > 0 && activeStart === 0) {
-      activeStart = lastNum;
-      activeEnd = lastNum;
+    if (parsedRange) {
+      activeStart = parsedRange.start;
+      activeEnd = parsedRange.end;
     }
 
     if (!sz || qty <= 0 || activeStart <= 0 || activeEnd < activeStart) {
       continue;
     }
+
+    const wsvPo = activeWsvPo || fallbackWsvPo;
+    const factoryPo = activeFactoryPo || fallbackFactoryPo;
+    if (!wsvPo && !factoryPo) continue;
 
     const span = activeEnd - activeStart + 1;
     const perCtnQty =
@@ -458,23 +894,14 @@ function parseGeneralCartonSheet(
       rowsOut.push({
         wsvPo,
         factoryPo,
+        buyerItem: activeBuyerItem,
+        colorWay: activeColorWay,
         cartonNo: cNo,
         size: sz,
         qty: perCtnQty,
         isMix: false,
       });
     }
-  }
-
-  const sizesPerCarton = new Map<number, Set<string>>();
-  for (const item of rowsOut) {
-    if (!sizesPerCarton.has(item.cartonNo)) {
-      sizesPerCarton.set(item.cartonNo, new Set());
-    }
-    sizesPerCarton.get(item.cartonNo)!.add(item.size);
-  }
-  for (const item of rowsOut) {
-    item.isMix = (sizesPerCarton.get(item.cartonNo)?.size || 0) > 1;
   }
 
   return rowsOut;
@@ -493,81 +920,150 @@ export async function parseSinglePPBuffer(
 
   const nowIso = new Date().toISOString();
   const fileInfo = extractPoFromFileName(fileName);
-  const wsvPo = fileInfo.wsvPo;
-  const factoryPo = fileInfo.factoryPo;
+  const visibleMatrices: { name: string; matrix: SheetMatrix }[] = [];
 
-  if (!wsvPo && !factoryPo) {
-    throw new Error(
-      lang === 'vi'
-        ? `Không đọc được mã WSV PO / ON PO từ tên file "${fileName}".`
-        : `Could not extract WSV PO / ON PO from file name "${fileName}".`
-    );
-  }
-
-  let cartons: PPCartonRow[] = [];
   for (const ws of wb.worksheets) {
     if (ws.state === 'hidden' || ws.state === 'veryHidden') continue;
-    const matrix = worksheetToMatrix(ws);
-    const parsed = parseGeneralCartonSheet(matrix, wsvPo, factoryPo);
-    if (parsed.length > 0) {
-      cartons = parsed;
-      if (ws.name.trim().toLowerCase() === 'general') break;
+    visibleMatrices.push({
+      name: ws.name,
+      matrix: worksheetToMatrix(ws),
+    });
+  }
+
+  // Ưu tiên format Details packing list (sheet Template / ma trận size ngang) nếu có
+  let parsedEntries: ParsedCartonEntry[] = [];
+  for (const item of visibleMatrices) {
+    const entries = parseDetailsMatrixSheet(
+      item.matrix,
+      fileInfo.wsvPo,
+      fileInfo.factoryPo
+    );
+    if (entries.length > 0) {
+      parsedEntries.push(...entries);
     }
   }
 
-  if (!cartons.length) {
+  // Fallback sang format dọc (sheet General) nếu không có Details packing list
+  if (parsedEntries.length === 0) {
+    for (const item of visibleMatrices) {
+      const entries = parseGeneralCartonSheet(
+        item.matrix,
+        fileInfo.wsvPo,
+        fileInfo.factoryPo
+      );
+      if (entries.length > 0) {
+        parsedEntries = entries;
+        if (item.name.trim().toLowerCase() === 'general') break;
+      }
+    }
+  }
+
+  if (parsedEntries.length === 0) {
     throw new Error(
       lang === 'vi'
-        ? `Không đọc được dữ liệu thùng hoặc size từ file PP "${fileName}".`
+        ? `Không đọc được dữ liệu PO, thùng hoặc size từ file PP "${fileName}".`
         : `Could not extract PO or carton data from "${fileName}".`
     );
   }
 
-  const cartonNumbers = Array.from(
-    new Set(cartons.map((c) => c.cartonNo))
-  ).sort((a, b) => a - b);
-
-  let sequenceValid = true;
-  let emptyCount = 0;
-  if (cartonNumbers.length > 0) {
-    const minCtn = cartonNumbers[0];
-    const maxCtn = cartonNumbers[cartonNumbers.length - 1];
-    if (minCtn !== 1) sequenceValid = false;
-    emptyCount = Math.max(0, maxCtn - cartonNumbers.length);
-    if (emptyCount > 0) sequenceValid = false;
+  // Gom nhóm theo từng PO trong file (hỗ trợ cả file 1 PO lẫn nhiều PO)
+  const entriesByPo = new Map<string, ParsedCartonEntry[]>();
+  for (const entry of parsedEntries) {
+    const w = cleanWsvPo(entry.wsvPo || fileInfo.wsvPo);
+    const f = cleanOnPo(entry.factoryPo || fileInfo.factoryPo);
+    const key = normPoKey(w, f);
+    if (key === '__') continue;
+    if (!entriesByPo.has(key)) entriesByPo.set(key, []);
+    entriesByPo.get(key)!.push({
+      ...entry,
+      wsvPo: w,
+      factoryPo: f,
+    });
   }
 
-  const totalPairs = cartons.reduce((s, c) => s + c.qty, 0);
-  const totalCtns =
-    cartonNumbers.length > 0 ? cartonNumbers.length : fileInfo.ctnsFromName;
-
-  const sizeQty: Record<string, number> = {};
-  for (const c of cartons) {
-    sizeQty[c.size] = (sizeQty[c.size] || 0) + c.qty;
+  if (entriesByPo.size === 0) {
+    throw new Error(
+      lang === 'vi'
+        ? `Không đọc được mã WSV PO / ON PO từ file "${fileName}".`
+        : `Could not extract WSV PO / ON PO from "${fileName}".`
+    );
   }
 
-  const key = normPoKey(wsvPo, factoryPo);
+  const databaseRows: PPDatabaseRow[] = [];
+  const cartonRowsByPo: Record<string, PPCartonRow[]> = {};
 
-  const databaseRow: PPDatabaseRow = {
-    id: `${key}__${fileName}`,
-    wsvPo,
-    factoryPo,
-    buyerItem: '',
-    colorWay: '',
-    totalCtns,
-    totalPairs,
-    emptyCount,
-    sequenceValid,
-    sizeQty,
-    sourceFile: fileName,
-    importedAt: nowIso,
-  };
+  for (const [key, poEntries] of entriesByPo.entries()) {
+    const sizesPerCarton = new Map<number, Set<string>>();
+    for (const item of poEntries) {
+      if (!sizesPerCarton.has(item.cartonNo)) {
+        sizesPerCarton.set(item.cartonNo, new Set());
+      }
+      sizesPerCarton.get(item.cartonNo)!.add(item.size);
+    }
+
+    const cartons: PPCartonRow[] = poEntries.map((item) => ({
+      wsvPo: item.wsvPo,
+      factoryPo: item.factoryPo,
+      cartonNo: item.cartonNo,
+      size: item.size,
+      qty: item.qty,
+      isMix: (sizesPerCarton.get(item.cartonNo)?.size || 0) > 1,
+    }));
+
+    const cartonNumbers = Array.from(
+      new Set(cartons.map((c) => c.cartonNo))
+    ).sort((a, b) => a - b);
+
+    let sequenceValid = true;
+    let emptyCount = 0;
+    if (cartonNumbers.length > 0) {
+      const minCtn = cartonNumbers[0];
+      const maxCtn = cartonNumbers[cartonNumbers.length - 1];
+      if (minCtn !== 1) sequenceValid = false;
+      emptyCount = Math.max(0, maxCtn - cartonNumbers.length);
+      if (emptyCount > 0) sequenceValid = false;
+    }
+
+    const totalPairs = cartons.reduce((s, c) => s + c.qty, 0);
+    const totalCtns =
+      cartonNumbers.length > 0
+        ? cartonNumbers.length
+        : entriesByPo.size === 1
+        ? fileInfo.ctnsFromName
+        : 0;
+
+    const sizeQty: Record<string, number> = {};
+    for (const c of cartons) {
+      sizeQty[c.size] = (sizeQty[c.size] || 0) + c.qty;
+    }
+
+    const firstEntry = poEntries[0];
+    const buyerItem =
+      poEntries.find((e) => e.buyerItem)?.buyerItem || '';
+    const colorWay =
+      poEntries.find((e) => e.colorWay)?.colorWay || '';
+
+    databaseRows.push({
+      id: `${key}__${fileName}`,
+      wsvPo: firstEntry.wsvPo,
+      factoryPo: firstEntry.factoryPo,
+      buyerItem,
+      colorWay,
+      totalCtns,
+      totalPairs,
+      emptyCount,
+      sequenceValid,
+      sizeQty,
+      sourceFile: fileName,
+      importedAt: nowIso,
+    });
+
+    cartonRowsByPo[key] = cartons;
+  }
 
   return {
-    databaseRows: [databaseRow],
-    cartonRowsByPo: {
-      [key]: cartons,
-    },
+    databaseRows,
+    cartonRowsByPo,
   };
 }
 
@@ -697,7 +1193,7 @@ export async function generatePhieuInWorkbook(
       { width: 13.0 },
     ];
 
-    // 1. Title A1:H2 (gán border 4 cạnh trực tiếp trên ô gốc merge để không bị vòng lặp ghi đè mất nét trên & trái)
+    // 1. Title A1:H2
     ws.mergeCells('A1:H2');
     const titleCell = ws.getCell('A1');
     titleCell.value = 'PACKING LIST';
@@ -975,7 +1471,7 @@ export async function generatePhieuInWorkbook(
     };
     chkCell.alignment = { vertical: 'middle' };
 
-    // 6. CARTON BREAKDOWN A14:H14 (gán border trực tiếp trên ô gốc merge để giữ nguyên viền trái/phải)
+    // 6. CARTON BREAKDOWN A14:H14
     ws.mergeCells('A14:H14');
     const secCell = ws.getCell('A14');
     secCell.value = 'CARTON BREAKDOWN';
@@ -999,7 +1495,7 @@ export async function generatePhieuInWorkbook(
     };
     ws.getRow(14).height = 35;
 
-    // 7. Table Header Row 15 (D15 giữ trắng/trống)
+    // 7. Table Header Row 15
     const r15 = ws.getRow(15);
     r15.height = 32;
     const headLabels: Record<number, string> = {
@@ -1029,12 +1525,17 @@ export async function generatePhieuInWorkbook(
       cell.border = {
         top: c !== 4 ? borderThin : undefined,
         bottom: c !== 4 ? borderThin : undefined,
-        left: c === 1 ? borderOuter : [5, 6, 8].includes(c) ? gridHair : undefined,
+        left:
+          c === 1
+            ? borderOuter
+            : [5, 6, 8].includes(c)
+            ? gridHair
+            : undefined,
         right: c === 8 ? borderOuter : [5, 6].includes(c) ? gridHair : undefined,
       };
     }
 
-    // 8. Data Rows starting Row 16 (chạy nối tiếp số thứ tự thùng qua các trang)
+    // 8. Data Rows starting Row 16
     sortedCartonNos.forEach((cNo, idx) => {
       const entries = Array.from(byCarton.get(cNo)!.entries()).sort(([a], [b]) =>
         compareSizes(a, b)
