@@ -3,6 +3,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
+  ChevronLeft,
+  ChevronRight,
   Download,
   Eye,
   FileSpreadsheet,
@@ -229,6 +231,14 @@ export default function PPPackingWorkspace({
   }, []);
 
   useEffect(() => {
+    if (!isShowModalOpen || !activeModalKey) return;
+    const el = document.querySelector(
+      `[data-modal-po-key="${CSS.escape(activeModalKey)}"]`
+    );
+    el?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }, [isShowModalOpen, activeModalKey]);
+
+  useEffect(() => {
     if (!onRefreshWorkspace) return;
     Promise.resolve(onRefreshWorkspace()).catch(() => {});
   }, [isAdmin]);
@@ -429,7 +439,6 @@ export default function PPPackingWorkspace({
     [selectedRows, normalizedCartonsMap]
   );
 
-  // Chỉ bật sáng Show & Export khi có ít nhất 1 PO được chọn VÀ tất cả PO được chọn đều có PP
   const allSelectedHavePp = useMemo(
     () =>
       validSelectedKeys.length > 0 &&
@@ -706,6 +715,11 @@ export default function PPPackingWorkspace({
     [mainPackingRows, activeModalKey]
   );
 
+  const activeModalIndex = useMemo(() => {
+    const idx = modalPoKeys.indexOf(activeModalKey);
+    return idx >= 0 ? idx : 0;
+  }, [modalPoKeys, activeModalKey]);
+
   const activeModalCartons = useMemo(() => {
     if (!activeModalKey) return [];
     return normalizedCartonsMap.get(activeModalKey) || [];
@@ -942,6 +956,9 @@ export default function PPPackingWorkspace({
     try {
       const batchDbRows: PPDatabaseRow[] = [];
       const batchCartonsByPo: Record<string, PPCartonRow[]> = {};
+      const duplicateOnWebLabels: string[] = [];
+      const duplicateInBatchLabels: string[] = [];
+      const seenInBatch = new Set<string>();
 
       for (const file of files) {
         const buf = await file.arrayBuffer();
@@ -954,6 +971,19 @@ export default function PPPackingWorkspace({
           const cleanW = cleanWsvPo(dbRow.wsvPo);
           const cleanF = cleanOnPo(dbRow.factoryPo);
           const cleanKey = normPoKey(cleanW, cleanF);
+          const poLabel = cleanF ? `${cleanW} (${cleanF})` : cleanW;
+
+          if (ppDataByPoKey.has(cleanKey)) {
+            if (!duplicateOnWebLabels.includes(poLabel)) {
+              duplicateOnWebLabels.push(poLabel);
+            }
+          } else if (seenInBatch.has(cleanKey)) {
+            if (!duplicateInBatchLabels.includes(poLabel)) {
+              duplicateInBatchLabels.push(poLabel);
+            }
+          }
+          seenInBatch.add(cleanKey);
+
           batchDbRows.push({
             ...dbRow,
             wsvPo: cleanW,
@@ -976,6 +1006,30 @@ export default function PPPackingWorkspace({
             normalizedCartons
           );
         }
+      }
+
+      if (duplicateOnWebLabels.length > 0) {
+        throw new Error(
+          vi
+            ? `Từ chối nhập PP: Các PO sau đã có PP trên web (${duplicateOnWebLabels.join(
+                ', '
+              )}). Toàn bộ lần nhập (kể cả các PO mới chọn cùng lúc) đã bị hủy. Vui lòng xóa PP cũ trước khi nhập lại.`
+            : `Import rejected: The following POs already exist on the web (${duplicateOnWebLabels.join(
+                ', '
+              )}). The entire batch (including new POs selected together) was cancelled. Please delete existing PP records first.`
+        );
+      }
+
+      if (duplicateInBatchLabels.length > 0) {
+        throw new Error(
+          vi
+            ? `Từ chối nhập PP: Các file vừa chọn bị trùng lặp cùng PO (${duplicateInBatchLabels.join(
+                ', '
+              )}). Toàn bộ lần nhập đã bị hủy.`
+            : `Import rejected: Duplicate POs detected across the selected files (${duplicateInBatchLabels.join(
+                ', '
+              )}). The entire batch was cancelled.`
+        );
       }
 
       const merged = mergePPWorkspace(ppWorkspace, {
@@ -1995,17 +2049,18 @@ export default function PPPackingWorkspace({
 
       {isShowModalOpen && activeModalRow && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-[1px]"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-3 sm:p-5 backdrop-blur-[1px]"
           onClick={() => setIsShowModalOpen(false)}
         >
           <div
-            className="flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl"
+            className="flex h-[90vh] max-h-[92vh] w-[96vw] max-w-6xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="bg-[#14263D] px-5 py-3 text-center text-white">
-              <div className="flex items-center justify-between">
-                <div className="w-24" />
-                <div>
+            {/* Header */}
+            <div className="bg-[#14263D] px-6 py-3 text-white">
+              <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-3">
+                <div />
+                <div className="text-center">
                   <h2 className="text-lg font-bold tracking-wide">
                     PACKING LIST
                   </h2>
@@ -2013,7 +2068,7 @@ export default function PPPackingWorkspace({
                     CARTON DETAIL • SHIPMENT PACKING RECORD
                   </p>
                 </div>
-                <div className="row">
+                <div className="flex items-center justify-end gap-2">
                   <button
                     type="button"
                     disabled={isExporting}
@@ -2033,29 +2088,81 @@ export default function PPPackingWorkspace({
               </div>
             </div>
 
+            {/* Compact Uniform PO Switcher */}
             {modalPoKeys.length > 1 && (
-              <div className="row wrap border-b border-slate-200 bg-white px-5 py-2">
-                {modalPoKeys.map((k) => {
-                  const po = mainPackingRows.find((r) => r.key === k);
-                  if (!po) return null;
-                  const active = k === activeModalKey;
-                  return (
+              <div className="border-b border-slate-200 bg-slate-50/90 px-6 py-2.5">
+                <div className="mb-2 flex items-center justify-between gap-2 text-xs">
+                  <span className="font-semibold text-slate-600 tabular-nums">
+                    {vi ? 'Danh sách PO đã chọn' : 'Selected POs'}:{' '}
+                    <b className="text-[#14263D]">
+                      {activeModalIndex + 1} / {modalPoKeys.length}
+                    </b>
+                  </span>
+                  <div className="flex items-center gap-1.5">
                     <button
-                      key={k}
                       type="button"
-                      className={active ? 'primary' : ''}
-                      onClick={() => setActiveModalKey(k)}
+                      className="inline-flex h-7 items-center gap-1 px-2.5 text-xs"
+                      disabled={activeModalIndex <= 0}
+                      onClick={() =>
+                        setActiveModalKey(modalPoKeys[activeModalIndex - 1])
+                      }
                     >
-                      {po.wsvPo} ({po.factoryPo})
+                      <ChevronLeft size={14} />
+                      <span>{vi ? 'Trước' : 'Prev'}</span>
                     </button>
-                  );
-                })}
+                    <button
+                      type="button"
+                      className="inline-flex h-7 items-center gap-1 px-2.5 text-xs"
+                      disabled={activeModalIndex >= modalPoKeys.length - 1}
+                      onClick={() =>
+                        setActiveModalKey(modalPoKeys[activeModalIndex + 1])
+                      }
+                    >
+                      <span>{vi ? 'Sau' : 'Next'}</span>
+                      <ChevronRight size={14} />
+                    </button>
+                  </div>
+                </div>
+
+                <div className="max-h-[116px] overflow-y-auto pr-1">
+                  <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
+                    {modalPoKeys.map((k) => {
+                      const po = mainPackingRows.find((r) => r.key === k);
+                      if (!po) return null;
+                      const active = k === activeModalKey;
+                      return (
+                        <button
+                          key={k}
+                          type="button"
+                          data-modal-po-key={k}
+                          title={`${po.wsvPo} (${po.factoryPo})`}
+                          onClick={() => setActiveModalKey(k)}
+                          className={`flex h-8 w-full items-center justify-between gap-1.5 rounded-lg border px-2.5 text-[11px] tabular-nums transition-colors ${
+                            active
+                              ? 'border-[#14263D] bg-[#14263D] text-white shadow-xs'
+                              : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-100'
+                          }`}
+                        >
+                          <span className="truncate font-bold">{po.wsvPo}</span>
+                          <span
+                            className={`shrink-0 truncate text-[10px] ${
+                              active ? 'text-[#7CE0EC]' : 'text-slate-500'
+                            }`}
+                          >
+                            {po.factoryPo}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
               </div>
             )}
 
-            <div className="border-b border-slate-200 bg-white px-5 py-3 space-y-2.5 text-xs">
-              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                <div className="rounded bg-slate-100 px-2.5 py-1.5">
+            {/* Metadata & Summary */}
+            <div className="space-y-2.5 border-b border-slate-200 bg-white px-6 py-3 text-xs">
+              <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+                <div className="rounded-lg bg-slate-100 px-3 py-1.5">
                   <div className="text-[10px] font-bold text-slate-500">
                     CUSTOMER PO
                   </div>
@@ -2063,7 +2170,7 @@ export default function PPPackingWorkspace({
                     {activeModalRow.factoryPo || '—'}
                   </div>
                 </div>
-                <div className="rounded bg-slate-100 px-2.5 py-1.5">
+                <div className="rounded-lg bg-slate-100 px-3 py-1.5">
                   <div className="text-[10px] font-bold text-slate-500">
                     FACTORY PO
                   </div>
@@ -2071,7 +2178,7 @@ export default function PPPackingWorkspace({
                     {activeModalRow.wsvPo || '—'}
                   </div>
                 </div>
-                <div className="rounded bg-slate-100 px-2.5 py-1.5">
+                <div className="rounded-lg bg-slate-100 px-3 py-1.5">
                   <div className="text-[10px] font-bold text-slate-500">
                     COLOR
                   </div>
@@ -2079,7 +2186,7 @@ export default function PPPackingWorkspace({
                     {activeModalRow.colorWay || '—'}
                   </div>
                 </div>
-                <div className="rounded bg-slate-100 px-2.5 py-1.5">
+                <div className="rounded-lg bg-slate-100 px-3 py-1.5">
                   <div className="text-[10px] font-bold text-slate-500">
                     BUYER ITEM
                   </div>
@@ -2090,7 +2197,7 @@ export default function PPPackingWorkspace({
               </div>
 
               <div className="row spread wrap">
-                <div className="row wrap">
+                <div className="row wrap tabular-nums">
                   <span className="rounded bg-[#DCEEF1] px-2.5 py-1 font-bold text-[#143A4B]">
                     TOTAL SIZE: {activeModalSizeSummary.length}
                   </span>
@@ -2114,7 +2221,7 @@ export default function PPPackingWorkspace({
               </div>
 
               {activeModalSizeSummary.length > 0 && (
-                <div className="row wrap">
+                <div className="row wrap tabular-nums">
                   <b>{vi ? 'Tổng theo size:' : 'Size Breakdown:'}</b>
                   {activeModalSizeSummary.map(([sz, qty]) => (
                     <span key={sz} className="badge">
@@ -2125,12 +2232,18 @@ export default function PPPackingWorkspace({
               )}
             </div>
 
-            <div className="flex-1 overflow-auto p-5">
+            {/* Carton Breakdown Table */}
+            <div className="flex-1 overflow-auto px-6 py-4">
               <div className="overflow-hidden rounded-xl border border-[#14263D]">
                 <div className="bg-[#14263D] py-2 text-center text-xs font-bold tracking-wider text-white">
                   CARTON BREAKDOWN
                 </div>
-                <table className="w-full border-collapse text-xs">
+                <table className="w-full table-fixed border-collapse text-xs">
+                  <colgroup>
+                    <col style={{ width: '25%' }} />
+                    <col style={{ width: '50%' }} />
+                    <col style={{ width: '25%' }} />
+                  </colgroup>
                   <thead className="sticky top-0 z-10">
                     <tr className="bg-[#087E8B] text-white">
                       <th className="border-r border-slate-300/30 px-3 py-2.5 text-center">
@@ -2150,17 +2263,17 @@ export default function PPPackingWorkspace({
                           idx % 2 === 1 ? 'bg-[#F2F4F7]' : 'bg-white'
                         }
                       >
-                        <td className="border-t border-r border-slate-300 px-3 py-2 text-center font-medium text-[#24364B]">
+                        <td className="border-t border-r border-slate-300 px-3 py-2 text-center font-medium text-[#24364B] tabular-nums">
                           {row.cartonNo}
                         </td>
                         <td
-                          className={`border-t border-r border-slate-300 px-3 py-2 text-center text-[#24364B] ${
+                          className={`border-t border-r border-slate-300 px-3 py-2 text-center text-[#24364B] tabular-nums ${
                             row.isMix ? 'font-semibold' : ''
                           }`}
                         >
                           {row.sizeDisplay}
                         </td>
-                        <td className="border-t border-slate-300 px-3 py-2 text-center font-medium text-[#24364B]">
+                        <td className="border-t border-slate-300 px-3 py-2 text-center font-medium text-[#24364B] tabular-nums">
                           {row.totalQty.toLocaleString()}
                         </td>
                       </tr>
