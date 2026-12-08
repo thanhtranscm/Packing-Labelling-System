@@ -9,6 +9,12 @@ import {
 
 type SheetMatrix = (string | number | boolean | null | undefined)[][];
 
+interface FastWorksheetData {
+  name: string;
+  state: string;
+  matrix: SheetMatrix;
+}
+
 interface HeaderDetection {
   headerRowIdx: number;
   colWsvPo: number;
@@ -184,6 +190,273 @@ function compareSizes(a: string, b: string): number {
   return a.localeCompare(b);
 }
 
+// ============================================================================
+// FAST BROWSER-NATIVE XLSX READER (Bỏ qua calcChain, styles & dòng trống)
+// ============================================================================
+
+interface ZipCentralEntry {
+  method: number;
+  compSize: number;
+  localHeaderOffset: number;
+}
+
+function isZipBuffer(buffer: ArrayBuffer): boolean {
+  if (buffer.byteLength < 4) return false;
+  const view = new DataView(buffer);
+  return view.getUint32(0, true) === 0x04034b50;
+}
+
+function indexZipEntries(buffer: ArrayBuffer): Map<string, ZipCentralEntry> {
+  const bytes = new Uint8Array(buffer);
+  const view = new DataView(buffer);
+  const len = bytes.length;
+  const decoder = new TextDecoder('utf-8');
+  const entries = new Map<string, ZipCentralEntry>();
+
+  const minSearch = Math.max(0, len - 65557);
+  let eocdPos = -1;
+  for (let i = len - 22; i >= minSearch; i--) {
+    if (view.getUint32(i, true) === 0x06054b50) {
+      eocdPos = i;
+      break;
+    }
+  }
+  if (eocdPos < 0) return entries;
+
+  const cdCount = view.getUint16(eocdPos + 10, true);
+  let ptr = view.getUint32(eocdPos + 16, true);
+
+  for (let i = 0; i < cdCount && ptr + 46 <= len; i++) {
+    if (view.getUint32(ptr, true) !== 0x02014b50) break;
+    const method = view.getUint16(ptr + 10, true);
+    const compSize = view.getUint32(ptr + 20, true);
+    const nameLen = view.getUint16(ptr + 28, true);
+    const extraLen = view.getUint16(ptr + 30, true);
+    const commentLen = view.getUint16(ptr + 32, true);
+    const localHeaderOffset = view.getUint32(ptr + 42, true);
+
+    const name = decoder.decode(bytes.subarray(ptr + 46, ptr + 46 + nameLen));
+    entries.set(name, { method, compSize, localHeaderOffset });
+
+    ptr += 46 + nameLen + extraLen + commentLen;
+  }
+
+  return entries;
+}
+
+async function readZipEntryText(
+  buffer: ArrayBuffer,
+  entry: ZipCentralEntry
+): Promise<string> {
+  const view = new DataView(buffer);
+  const offset = entry.localHeaderOffset;
+  if (offset + 30 > buffer.byteLength) return '';
+
+  const localNameLen = view.getUint16(offset + 26, true);
+  const localExtraLen = view.getUint16(offset + 28, true);
+  const dataStart = offset + 30 + localNameLen + localExtraLen;
+  const compressedSlice = new Uint8Array(
+    buffer,
+    dataStart,
+    Math.min(entry.compSize, buffer.byteLength - dataStart)
+  );
+
+  if (entry.method === 0) {
+    return new TextDecoder('utf-8').decode(compressedSlice);
+  }
+
+  if (entry.method === 8 && typeof DecompressionStream !== 'undefined') {
+    const ds = new DecompressionStream('deflate-raw');
+    const stream = new Blob([compressedSlice]).stream().pipeThrough(ds);
+    return await new Response(stream).text();
+  }
+
+  throw new Error('UNSUPPORTED_ZIP_COMPRESSION');
+}
+
+function colRefToZeroBasedIndex(cellRef: string): number {
+  let col = 0;
+  for (let i = 0; i < cellRef.length; i++) {
+    const code = cellRef.charCodeAt(i);
+    if (code >= 65 && code <= 90) {
+      col = col * 26 + (code - 64);
+    } else if (code >= 97 && code <= 122) {
+      col = col * 26 + (code - 96);
+    } else {
+      break;
+    }
+  }
+  return col - 1;
+}
+
+function parseSharedStringsXml(xmlText: string): string[] {
+  if (!xmlText) return [];
+  const doc = new DOMParser().parseFromString(xmlText, 'application/xml');
+  const siNodes = doc.getElementsByTagName('si');
+  const strings: string[] = new Array(siNodes.length);
+
+  for (let i = 0; i < siNodes.length; i++) {
+    const si = siNodes[i];
+    let text = '';
+    for (let child = si.firstElementChild; child; child = child.nextElementSibling) {
+      const tag = child.localName || child.nodeName;
+      if (tag === 't') {
+        text += child.textContent || '';
+      } else if (tag === 'r') {
+        const tNodes = child.getElementsByTagName('t');
+        for (let j = 0; j < tNodes.length; j++) {
+          text += tNodes[j].textContent || '';
+        }
+      }
+    }
+    strings[i] = text;
+  }
+
+  return strings;
+}
+
+function parseWorksheetXmlToMatrix(
+  xmlText: string,
+  sharedStrings: string[]
+): SheetMatrix {
+  const doc = new DOMParser().parseFromString(xmlText, 'application/xml');
+  const rowNodes = doc.getElementsByTagName('row');
+  const matrix: SheetMatrix = [];
+  let maxRowIdx = -1;
+
+  for (let r = 0; r < rowNodes.length; r++) {
+    const rowEl = rowNodes[r];
+    const rAttr = rowEl.getAttribute('r');
+    const rowIdx = rAttr ? Number(rAttr) - 1 : r;
+    if (rowIdx < 0) continue;
+
+    const cells = rowEl.getElementsByTagName('c');
+    if (cells.length === 0) continue;
+
+    let rowArr: (string | number | boolean | null)[] | null = null;
+    let fallbackCol = 0;
+
+    for (let c = 0; c < cells.length; c++) {
+      const cEl = cells[c];
+      const ref = cEl.getAttribute('r');
+      const colIdx = ref ? colRefToZeroBasedIndex(ref) : fallbackCol;
+      fallbackCol = colIdx + 1;
+      if (colIdx < 0) continue;
+
+      const type = cEl.getAttribute('t');
+      let parsedVal: string | number | boolean | null = null;
+
+      if (type === 'inlineStr') {
+        const tNodes = cEl.getElementsByTagName('t');
+        let joined = '';
+        for (let k = 0; k < tNodes.length; k++) {
+          joined += tNodes[k].textContent || '';
+        }
+        if (joined !== '') parsedVal = joined;
+      } else {
+        const vNodes = cEl.getElementsByTagName('v');
+        const rawV = vNodes.length > 0 ? vNodes[0].textContent : null;
+        if (rawV !== null && rawV !== '') {
+          if (type === 's') {
+            const sIdx = Number(rawV);
+            parsedVal = sharedStrings[sIdx] ?? '';
+          } else if (type === 'b') {
+            parsedVal = rawV === '1';
+          } else if (type === 'str' || type === 'e') {
+            parsedVal = rawV;
+          } else {
+            const num = Number(rawV);
+            parsedVal = Number.isFinite(num) ? num : rawV;
+          }
+        }
+      }
+
+      if (parsedVal !== null && parsedVal !== '') {
+        if (!rowArr) rowArr = [];
+        rowArr[colIdx] = parsedVal;
+      }
+    }
+
+    if (rowArr) {
+      matrix[rowIdx] = rowArr;
+      if (rowIdx > maxRowIdx) maxRowIdx = rowIdx;
+    }
+  }
+
+  for (let i = 0; i <= maxRowIdx; i++) {
+    if (!matrix[i]) matrix[i] = [];
+  }
+  return matrix;
+}
+
+async function loadFastXlsxSheets(
+  buffer: ArrayBuffer,
+  skipSheetPredicate?: (sheetName: string) => boolean
+): Promise<FastWorksheetData[]> {
+  const entries = indexZipEntries(buffer);
+  const wbEntry = entries.get('xl/workbook.xml');
+  const relsEntry = entries.get('xl/_rels/workbook.xml.rels');
+  if (!wbEntry || !relsEntry) {
+    throw new Error('INVALID_XLSX_STRUCTURE');
+  }
+
+  const [wbXml, relsXml, ssXml] = await Promise.all([
+    readZipEntryText(buffer, wbEntry),
+    readZipEntryText(buffer, relsEntry),
+    entries.has('xl/sharedStrings.xml')
+      ? readZipEntryText(buffer, entries.get('xl/sharedStrings.xml')!)
+      : Promise.resolve(''),
+  ]);
+
+  const relDoc = new DOMParser().parseFromString(relsXml, 'application/xml');
+  const relMap = new Map<string, string>();
+  const relNodes = relDoc.getElementsByTagName('Relationship');
+  for (let i = 0; i < relNodes.length; i++) {
+    const rel = relNodes[i];
+    const id = rel.getAttribute('Id') || '';
+    const target = rel.getAttribute('Target') || '';
+    if (!id || !target) continue;
+    const normalizedPath = target.startsWith('/')
+      ? target.slice(1)
+      : target.startsWith('xl/')
+      ? target
+      : `xl/${target}`;
+    relMap.set(id, normalizedPath);
+  }
+
+  const wbDoc = new DOMParser().parseFromString(wbXml, 'application/xml');
+  const sheetNodes = wbDoc.getElementsByTagName('sheet');
+  const sharedStrings = parseSharedStringsXml(ssXml);
+
+  const sheetsOut: FastWorksheetData[] = [];
+  for (let i = 0; i < sheetNodes.length; i++) {
+    const sh = sheetNodes[i];
+    const name = sh.getAttribute('name') || `Sheet${i + 1}`;
+    const state = sh.getAttribute('state') || 'visible';
+    if (state === 'hidden' || state === 'veryHidden') continue;
+    if (skipSheetPredicate && skipSheetPredicate(name)) continue;
+
+    const rid =
+      sh.getAttribute('r:id') ||
+      sh.getAttributeNS(
+        'http://schemas.openxmlformats.org/officeDocument/2006/relationships',
+        'id'
+      ) ||
+      '';
+    const targetPath = relMap.get(rid);
+    if (!targetPath) continue;
+
+    const sheetEntry = entries.get(targetPath);
+    if (!sheetEntry) continue;
+
+    const sheetXml = await readZipEntryText(buffer, sheetEntry);
+    const matrix = parseWorksheetXmlToMatrix(sheetXml, sharedStrings);
+    sheetsOut.push({ name, state, matrix });
+  }
+
+  return sheetsOut;
+}
+
 function unwrapCellValue(
   val: ExcelJS.CellValue
 ): string | number | boolean | null {
@@ -206,20 +479,45 @@ function unwrapCellValue(
   return val;
 }
 
-function worksheetToMatrix(ws: ExcelJS.Worksheet): SheetMatrix {
-  const matrix: SheetMatrix = [];
-  ws.eachRow({ includeEmpty: true }, (row, rowNumber) => {
-    const rowArr: (string | number | boolean | null)[] = [];
-    const maxCol = Math.max(row.cellCount, ws.columnCount || 0, 50);
-    for (let c = 1; c <= maxCol; c++) {
-      rowArr.push(unwrapCellValue(row.getCell(c).value));
+async function loadWorkbookSheetsFallback(
+  buffer: ArrayBuffer,
+  skipSheetPredicate?: (sheetName: string) => boolean
+): Promise<FastWorksheetData[]> {
+  if (isZipBuffer(buffer) && typeof DOMParser !== 'undefined') {
+    try {
+      return await loadFastXlsxSheets(buffer, skipSheetPredicate);
+    } catch {
+      // Fallback sang ExcelJS nếu gặp cấu trúc zip đặc biệt
     }
-    matrix[rowNumber - 1] = rowArr;
-  });
-  for (let i = 0; i < matrix.length; i++) {
-    if (!matrix[i]) matrix[i] = [];
   }
-  return matrix;
+
+  const wb = new ExcelJS.Workbook();
+  await wb.xlsx.load(buffer);
+  const sheetsOut: FastWorksheetData[] = [];
+
+  for (const ws of wb.worksheets) {
+    if (ws.state === 'hidden' || ws.state === 'veryHidden') continue;
+    if (skipSheetPredicate && skipSheetPredicate(ws.name)) continue;
+
+    const matrix: SheetMatrix = [];
+    ws.eachRow({ includeEmpty: false }, (row, rowNumber) => {
+      const rowArr: (string | number | boolean | null)[] = [];
+      row.eachCell({ includeEmpty: false }, (cell, colNumber) => {
+        rowArr[colNumber - 1] = unwrapCellValue(cell.value);
+      });
+      matrix[rowNumber - 1] = rowArr;
+    });
+    for (let i = 0; i < matrix.length; i++) {
+      if (!matrix[i]) matrix[i] = [];
+    }
+    sheetsOut.push({
+      name: ws.name,
+      state: ws.state || 'visible',
+      matrix,
+    });
+  }
+
+  return sheetsOut;
 }
 
 function isIgnoredPoSheet(sheetName: string): boolean {
@@ -266,7 +564,8 @@ function detectHeaderRow(
     let colCtns = -1;
     let colPairs = -1;
 
-    for (let c = 0; c < row.length; c++) {
+    const maxCols = Math.min(Math.max(row.length, nextRow.length), 120);
+    for (let c = 0; c < maxCols; c++) {
       const h =
         normalizeHeader(row[c]) ||
         (row[c] ? '' : normalizeHeader(nextRow[c]));
@@ -391,26 +690,32 @@ export async function parseMasterPlanBuffer(
   fileName: string,
   lang: 'vi' | 'en' = 'vi'
 ): Promise<MasterPORecord[]> {
-  const wb = new ExcelJS.Workbook();
-  await wb.xlsx.load(buffer);
+  const sheets = await loadWorkbookSheetsFallback(buffer, isIgnoredPoSheet);
 
   const results: MasterPORecord[] = [];
   const seenKeys = new Set<string>();
 
-  for (const ws of wb.worksheets) {
-    if (ws.state === 'hidden' || ws.state === 'veryHidden') continue;
-    if (isIgnoredPoSheet(ws.name)) continue;
-
-    const matrix = worksheetToMatrix(ws);
+  for (const sh of sheets) {
+    const matrix = sh.matrix;
     const header = detectHeaderRow(matrix, 30);
     if (!header) continue;
 
     for (let r = header.headerRowIdx + 1; r < matrix.length; r++) {
-      const row = matrix[r] || [];
-      const wsvPo =
-        header.colWsvPo >= 0 ? cleanWsvPo(row[header.colWsvPo]) : '';
-      const factoryPo =
-        header.colFactoryPo >= 0 ? cleanOnPo(row[header.colFactoryPo]) : '';
+      const row = matrix[r];
+      if (!row || row.length === 0) continue;
+
+      const rawWsv = header.colWsvPo >= 0 ? row[header.colWsvPo] : null;
+      const rawFactory =
+        header.colFactoryPo >= 0 ? row[header.colFactoryPo] : null;
+      if (
+        (rawWsv === null || rawWsv === undefined || rawWsv === '') &&
+        (rawFactory === null || rawFactory === undefined || rawFactory === '')
+      ) {
+        continue;
+      }
+
+      const wsvPo = cleanWsvPo(rawWsv);
+      const factoryPo = cleanOnPo(rawFactory);
       if (isInvalidPoRow(wsvPo, factoryPo)) continue;
 
       const buyerItem =
@@ -466,7 +771,6 @@ export function mergeCartonListsSafely(
     incomingCartonNos.has(Number(c.cartonNo))
   );
 
-  // Nếu trùng số thùng (import lại file đổi tên hoặc sheet trùng), thay thế bằng dữ liệu mới để không nhân đôi số đôi/thùng
   if (hasOverlap) {
     return incoming;
   }
@@ -923,22 +1227,11 @@ export async function parseSinglePPBuffer(
   databaseRows: PPDatabaseRow[];
   cartonRowsByPo: Record<string, PPCartonRow[]>;
 }> {
-  const wb = new ExcelJS.Workbook();
-  await wb.xlsx.load(buffer);
+  const visibleMatrices = await loadWorkbookSheetsFallback(buffer);
 
   const nowIso = new Date().toISOString();
   const fileInfo = extractPoFromFileName(fileName);
-  const visibleMatrices: { name: string; matrix: SheetMatrix }[] = [];
 
-  for (const ws of wb.worksheets) {
-    if (ws.state === 'hidden' || ws.state === 'veryHidden') continue;
-    visibleMatrices.push({
-      name: ws.name,
-      matrix: worksheetToMatrix(ws),
-    });
-  }
-
-  // Ưu tiên sheet "Template" lên đầu, tránh đọc trùng nếu workbook có sheet copy
   const sortedMatrices = [...visibleMatrices].sort((a, b) => {
     const aIsTpl = a.name.trim().toLowerCase() === 'template' ? 0 : 1;
     const bIsTpl = b.name.trim().toLowerCase() === 'template' ? 0 : 1;
@@ -981,7 +1274,6 @@ export async function parseSinglePPBuffer(
     }
   }
 
-  // Fallback sang format dọc (sheet General) nếu không có Details packing list
   if (parsedEntries.length === 0) {
     for (const item of visibleMatrices) {
       const entries = parseGeneralCartonSheet(
@@ -1156,11 +1448,6 @@ export function mergePPWorkspace(
   };
 }
 
-/**
- * Xuất workbook Excel Packing List:
- * - Khung viền ngoài 4 cạnh (trên, dưới, trái, phải) liền mạch từ A1 đến dòng cuối
- * - Lặp lại toàn bộ phần thông tin trên (dòng 1:15) từ trang thứ 2 trở đi khi in
- */
 export async function generatePhieuInWorkbook(
   items: {
     wsvPo: string;
