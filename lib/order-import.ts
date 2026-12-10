@@ -28,6 +28,7 @@ const headerAliases:Record<string,string[]>={
   CREATEDATE:['CREATE DATE','CREATED DATE','RECEIVED','RECEIVED DATE'],
   POCATEGORY:['PO CATEGORY','CATEGORY'],
   DELIVERYFORM:['DELIVERY FORM','DELIVERYFORM'],
+  BRAND:['BRAND','BRAND NAME','BUYER','BUYER NAME'],
 };
 const aliases=new Map(Object.entries(headerAliases).flatMap(([key,names])=>names.map(name=>[headerKey(name),key] as [string,string])));
 const canonicalHeader=(name:string)=>aliases.get(headerKey(name))||headerKey(name);
