@@ -155,11 +155,14 @@ function compareSizes(a: string, b: string): number {
 function CenteredLeftAlignedNumber({
   value,
   minCh = 5,
+  showZero = false,
 }: {
   value: number;
   minCh?: number;
+  showZero?: boolean;
 }) {
-  const text = Number(value || 0) > 0 ? Number(value).toLocaleString() : '—';
+  const num = Number(value || 0);
+  const text = num > 0 || showZero ? num.toLocaleString() : '—';
   return (
     <div className="flex w-full justify-center tabular-nums leading-none">
       <span
@@ -433,6 +436,16 @@ export default function PPPackingWorkspace({
     });
   }, [mainPackingRows, searchQuery, filter]);
 
+  const filteredMainTotals = useMemo(() => {
+    let totalCtns = 0;
+    let totalPairs = 0;
+    for (const r of filteredRows) {
+      totalCtns += Number(r.totalCtns || 0);
+      totalPairs += Number(r.totalPairs || 0);
+    }
+    return { totalCtns, totalPairs };
+  }, [filteredRows]);
+
   const validSelectedKeys = useMemo(
     () =>
       selectedKeys.filter((k) => mainPackingRows.some((d) => d.key === k)),
@@ -534,6 +547,16 @@ export default function PPPackingWorkspace({
       });
     });
   }, [stagingMasterRecords, masterSearchQuery, masterFilter]);
+
+  const filteredMasterTotals = useMemo(() => {
+    let totalCtns = 0;
+    let totalPairs = 0;
+    for (const r of filteredMasterRows) {
+      totalCtns += Number(r.totalCtns || 0);
+      totalPairs += Number(r.totalPairs || 0);
+    }
+    return { totalCtns, totalPairs };
+  }, [filteredMasterRows]);
 
   const validMasterSelectedKeys = useMemo(
     () =>
@@ -681,6 +704,16 @@ export default function PPPackingWorkspace({
       });
     });
   }, [ppSummaryRows, ppSearchQuery, ppFilter]);
+
+  const filteredPpTotals = useMemo(() => {
+    let totalCtns = 0;
+    let totalPairs = 0;
+    for (const r of filteredPpRows) {
+      totalCtns += Number(r.totalCtns || 0);
+      totalPairs += Number(r.totalPairs || 0);
+    }
+    return { totalCtns, totalPairs };
+  }, [filteredPpRows]);
 
   const validPpSelectedIds = useMemo(
     () => ppSelectedIds.filter((id) => ppSummaryRows.some((d) => d.id === id)),
@@ -1576,6 +1609,36 @@ export default function PPPackingWorkspace({
               );
             })}
           </TableBody>
+          <tfoot className="sticky bottom-0 z-10 border-t-2 border-slate-300 bg-slate-100/95 font-bold text-[#14263D] backdrop-blur-[1px]">
+            <TableRow className="h-11 box-border hover:bg-slate-100/95">
+              <TableCell
+                colSpan={5}
+                className="h-11 box-border px-4 py-0 text-right align-middle text-xs tracking-wider uppercase tabular-nums"
+              >
+                {vi
+                  ? `TỔNG (${filteredRows.length.toLocaleString()} PO)`
+                  : `TOTAL (${filteredRows.length.toLocaleString()} POs)`}
+              </TableCell>
+              <TableCell className="h-11 box-border overflow-hidden py-0 align-middle">
+                <CenteredLeftAlignedNumber
+                  value={filteredMainTotals.totalCtns}
+                  minCh={4}
+                  showZero
+                />
+              </TableCell>
+              <TableCell className="h-11 box-border overflow-hidden py-0 align-middle">
+                <CenteredLeftAlignedNumber
+                  value={filteredMainTotals.totalPairs}
+                  minCh={5}
+                  showZero
+                />
+              </TableCell>
+              <TableCell
+                colSpan={2}
+                className="h-11 box-border py-0 align-middle"
+              />
+            </TableRow>
+          </tfoot>
         </Table>
       </div>
     </section>
@@ -1839,6 +1902,33 @@ export default function PPPackingWorkspace({
               );
             })}
           </TableBody>
+          <tfoot className="sticky bottom-0 z-10 border-t-2 border-slate-300 bg-slate-100/95 font-bold text-[#14263D] backdrop-blur-[1px]">
+            <TableRow className="h-11 box-border hover:bg-slate-100/95">
+              <TableCell
+                colSpan={5}
+                className="h-11 box-border px-4 py-0 text-right align-middle text-xs tracking-wider uppercase tabular-nums"
+              >
+                {vi
+                  ? `TỔNG (${filteredMasterRows.length.toLocaleString()} PO)`
+                  : `TOTAL (${filteredMasterRows.length.toLocaleString()} POs)`}
+              </TableCell>
+              <TableCell className="h-11 box-border overflow-hidden py-0 align-middle">
+                <CenteredLeftAlignedNumber
+                  value={filteredMasterTotals.totalCtns}
+                  minCh={4}
+                  showZero
+                />
+              </TableCell>
+              <TableCell className="h-11 box-border overflow-hidden py-0 align-middle">
+                <CenteredLeftAlignedNumber
+                  value={filteredMasterTotals.totalPairs}
+                  minCh={5}
+                  showZero
+                />
+              </TableCell>
+              <TableCell className="h-11 box-border py-0 align-middle" />
+            </TableRow>
+          </tfoot>
         </Table>
       </div>
     </section>
@@ -2083,6 +2173,33 @@ export default function PPPackingWorkspace({
               );
             })}
           </TableBody>
+          <tfoot className="sticky bottom-0 z-10 border-t-2 border-slate-300 bg-slate-100/95 font-bold text-[#14263D] backdrop-blur-[1px]">
+            <TableRow className="h-11 box-border hover:bg-slate-100/95">
+              <TableCell
+                colSpan={4}
+                className="h-11 box-border px-4 py-0 text-right align-middle text-xs tracking-wider uppercase tabular-nums"
+              >
+                {vi
+                  ? `TỔNG (${filteredPpRows.length.toLocaleString()} FILE)`
+                  : `TOTAL (${filteredPpRows.length.toLocaleString()} FILES)`}
+              </TableCell>
+              <TableCell className="h-11 box-border overflow-hidden py-0 align-middle">
+                <CenteredLeftAlignedNumber
+                  value={filteredPpTotals.totalCtns}
+                  minCh={4}
+                  showZero
+                />
+              </TableCell>
+              <TableCell className="h-11 box-border overflow-hidden py-0 align-middle">
+                <CenteredLeftAlignedNumber
+                  value={filteredPpTotals.totalPairs}
+                  minCh={5}
+                  showZero
+                />
+              </TableCell>
+              <TableCell className="h-11 box-border py-0 align-middle" />
+            </TableRow>
+          </tfoot>
         </Table>
       </div>
     </section>
