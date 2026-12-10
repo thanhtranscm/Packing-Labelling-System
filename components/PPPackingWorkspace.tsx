@@ -27,6 +27,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import ColumnFilter from '@/app/column-filter';
 import {
   generatePhieuInWorkbook,
+  generateSelectedPOListWorkbook,
   mergeCartonListsSafely,
   mergePPWorkspace,
   parseMasterPlanBuffer,
@@ -464,6 +465,15 @@ export default function PPPackingWorkspace({
     () => mainPackingRows.filter((d) => selectedKeySet.has(d.key)),
     [mainPackingRows, selectedKeySet]
   );
+
+  const orderedSelectedRows = useMemo(() => {
+    const visibleSelected = filteredRows.filter((d) =>
+      selectedKeySet.has(d.key)
+    );
+    const visibleSet = new Set(visibleSelected.map((d) => d.key));
+    const hiddenSelected = selectedRows.filter((d) => !visibleSet.has(d.key));
+    return [...visibleSelected, ...hiddenSelected];
+  }, [filteredRows, selectedRows, selectedKeySet]);
 
   const selectedRowsWithPp = useMemo(
     () =>
@@ -1311,7 +1321,7 @@ export default function PPPackingWorkspace({
     const candidateRows =
       overrideRows && overrideRows.length > 0
         ? overrideRows
-        : selectedRows;
+        : orderedSelectedRows;
 
     const targetRows = candidateRows.filter(
       (d) =>
@@ -1373,6 +1383,50 @@ export default function PPPackingWorkspace({
     }
   };
 
+  const handleExportSelectedPOExcel = async () => {
+    if (orderedSelectedRows.length === 0) return;
+
+    setIsExporting(true);
+    setAlertModal(null);
+    try {
+      const buffer = await generateSelectedPOListWorkbook(
+        orderedSelectedRows.map((row) => ({
+          wsvPo: row.wsvPo,
+          factoryPo: row.factoryPo,
+          buyerItem: row.buyerItem,
+          colorWay: row.colorWay,
+          totalCtns: row.totalCtns,
+          totalPairs: row.totalPairs,
+          packingPlanNo: row.packingPlanNo,
+        }))
+      );
+      const blob = new Blob([buffer], {
+        type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download =
+        orderedSelectedRows.length === 1
+          ? `PO_List_${orderedSelectedRows[0].wsvPo}_${orderedSelectedRows[0].factoryPo}.xlsx`
+          : `PO_List_${orderedSelectedRows.length}_POs.xlsx`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      setAlertModal({
+        title: vi ? 'Lỗi xuất file Excel' : 'Excel Export Error',
+        message:
+          err instanceof Error
+            ? err.message
+            : vi
+            ? 'Không thể xuất danh sách PO.'
+            : 'Failed to export PO list.',
+      });
+    } finally {
+      setIsExporting(false);
+    }
+  };
+
   const renderMainPackingListPanel = () => (
     <section className="panel">
       <div className="panel-body">
@@ -1421,6 +1475,17 @@ export default function PPPackingWorkspace({
           >
             <Download size={16} />
             <span>{vi ? 'Xuất Packing List' : 'Export Packing List'}</span>
+            <ButtonCountSlot count={validSelectedKeys.length} />
+          </button>
+
+          <button
+            type="button"
+            className="orange shrink-0 whitespace-nowrap"
+            disabled={isExporting || validSelectedKeys.length === 0}
+            onClick={handleExportSelectedPOExcel}
+          >
+            <FileSpreadsheet size={16} />
+            <span>{vi ? 'Xuất danh sách PO' : 'Export PO List'}</span>
             <ButtonCountSlot count={validSelectedKeys.length} />
           </button>
 

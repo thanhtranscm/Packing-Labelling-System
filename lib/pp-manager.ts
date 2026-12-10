@@ -2055,3 +2055,137 @@ export async function generatePhieuInWorkbook(
 
   return await wb.xlsx.writeBuffer();
 }
+
+export async function generateSelectedPOListWorkbook(
+  rows: {
+    wsvPo: string;
+    factoryPo: string;
+    buyerItem: string;
+    colorWay: string;
+    totalCtns: number;
+    totalPairs: number;
+    packingPlanNo: string;
+  }[]
+): Promise<ArrayBuffer> {
+  const wb = new ExcelJS.Workbook();
+  wb.creator = 'WSV Packing Workspace';
+  wb.created = new Date();
+
+  const ws = wb.addWorksheet('PO LIST', {
+    views: [{ state: 'frozen', ySplit: 1 }],
+  });
+
+  ws.columns = [
+    { key: 'wsvPo', width: 18 },
+    { key: 'factoryPo', width: 18 },
+    { key: 'buyerItem', width: 18 },
+    { key: 'colorWay', width: 28 },
+    { key: 'totalCtns', width: 12 },
+    { key: 'totalPairs', width: 14 },
+    { key: 'packingPlanNo', width: 22 },
+  ];
+
+  const headers = [
+    'WSV PO',
+    'ON PO',
+    'BUYER ITEM',
+    'COLOR WAY',
+    'CTNS',
+    'PAIRS',
+    'PACKING PLAN NO',
+  ];
+
+  const borderThin: Partial<ExcelJS.Border> = {
+    style: 'thin',
+    color: { argb: 'FFCBD5E1' },
+  };
+  const headerBorder: Partial<ExcelJS.Border> = {
+    style: 'thin',
+    color: { argb: 'FF0F172A' },
+  };
+
+  const headerRow = ws.getRow(1);
+  headerRow.height = 28;
+  headers.forEach((label, idx) => {
+    const cell = headerRow.getCell(idx + 1);
+    cell.value = label;
+    cell.font = {
+      name: 'Aptos',
+      size: 11,
+      bold: true,
+      color: { argb: 'FFFFFFFF' },
+    };
+    cell.fill = {
+      type: 'pattern',
+      pattern: 'solid',
+      fgColor: { argb: 'FF14263D' },
+    };
+    cell.alignment = {
+      horizontal: 'center',
+      vertical: 'middle',
+    };
+    cell.border = {
+      top: headerBorder,
+      bottom: headerBorder,
+      left: headerBorder,
+      right: headerBorder,
+    };
+  });
+
+  rows.forEach((item, idx) => {
+    const r = ws.getRow(idx + 2);
+    r.height = 24;
+
+    const ctns = Number(item.totalCtns || 0);
+    const pairs = Number(item.totalPairs || 0);
+
+    r.getCell(1).value = item.wsvPo || '';
+    r.getCell(2).value = item.factoryPo || '';
+    r.getCell(3).value = item.buyerItem || '';
+    r.getCell(4).value = item.colorWay || '';
+    r.getCell(5).value = ctns > 0 ? ctns : 0;
+    r.getCell(6).value = pairs > 0 ? pairs : 0;
+    r.getCell(7).value = item.packingPlanNo || '';
+
+    const rowBg = idx % 2 === 1 ? 'FFF8FAFC' : 'FFFFFFFF';
+
+    for (let c = 1; c <= 7; c++) {
+      const cell = r.getCell(c);
+      cell.font = {
+        name: 'Aptos',
+        size: 11,
+        bold: c === 1,
+        color: { argb: 'FF1E293B' },
+      };
+      cell.fill = {
+        type: 'pattern',
+        pattern: 'solid',
+        fgColor: { argb: rowBg },
+      };
+      cell.border = {
+        top: borderThin,
+        bottom: borderThin,
+        left: borderThin,
+        right: borderThin,
+      };
+
+      if (c === 5 || c === 6) {
+        cell.numFmt = '#,##0';
+        cell.alignment = { horizontal: 'right', vertical: 'middle' };
+      } else if (c === 7) {
+        cell.numFmt = '@';
+        cell.alignment = { horizontal: 'center', vertical: 'middle' };
+      } else if (c === 4) {
+        cell.alignment = {
+          horizontal: 'left',
+          vertical: 'middle',
+          wrapText: true,
+        };
+      } else {
+        cell.alignment = { horizontal: 'left', vertical: 'middle' };
+      }
+    }
+  });
+
+  return await wb.xlsx.writeBuffer();
+}
