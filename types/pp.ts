@@ -30,6 +30,7 @@ export interface PPCartonRow {
   size: string;
   qty: number;
   isMix: boolean;
+  capacity?: number;
 }
 
 export interface PPWorkspaceState {

@@ -74,6 +74,8 @@ const INVALID_SIZE_TOKENS = new Set([
   'ttl',
   'sum',
   'empty',
+  'emptybox',
+  'emptyboxes',
   'color',
   'colour',
   'colorway',
@@ -146,6 +148,35 @@ function isSummaryLabel(val: unknown): boolean {
   );
 }
 
+function isPairPerCartonHeader(h: string): boolean {
+  return (
+    h === 'pairpercarton' ||
+    h === 'pairspercarton' ||
+    h === 'pairperctn' ||
+    h === 'pairsperctn' ||
+    h === 'pairctn' ||
+    h === 'pairsctn' ||
+    h === 'prsperctn' ||
+    h === 'prspercarton' ||
+    h === 'qtypercarton' ||
+    h === 'qtyperctn' ||
+    h === 'pcsperctn' ||
+    h === 'pcspercarton' ||
+    h === 'stdpack'
+  );
+}
+
+function isEmptyBoxHeader(h: string): boolean {
+  return (
+    h === 'empty' ||
+    h === 'emptybox' ||
+    h === 'emptyboxes' ||
+    h === 'emptyctn' ||
+    h === 'emptyctns' ||
+    h === 'emptyqty'
+  );
+}
+
 function parseCartonRange(
   firstVal: unknown,
   lastVal?: unknown
@@ -189,10 +220,6 @@ function compareSizes(a: string, b: string): number {
   if (Number.isFinite(na) && Number.isFinite(nb)) return na - nb;
   return a.localeCompare(b);
 }
-
-// ============================================================================
-// FAST BROWSER-NATIVE XLSX READER (Bỏ qua calcChain, styles & dòng trống)
-// ============================================================================
 
 interface ZipCentralEntry {
   method: number;
@@ -487,7 +514,7 @@ async function loadWorkbookSheetsFallback(
     try {
       return await loadFastXlsxSheets(buffer, skipSheetPredicate);
     } catch {
-      // Fallback sang ExcelJS nếu gặp cấu trúc zip đặc biệt
+      // Fallback
     }
   }
 
@@ -794,6 +821,7 @@ function parseDetailsMatrixSheet(
   let colColorWay = -1;
   let colPairPerCtn = -1;
   let colTotalPair = -1;
+  let colEmpty = -1;
   let sizeCols: { col: number; size: string }[] = [];
 
   for (let r = 0; r < Math.min(matrix.length, 40); r++) {
@@ -807,6 +835,7 @@ function parseDetailsMatrixSheet(
     let colorIdx = -1;
     let ppcIdx = -1;
     let tpIdx = -1;
+    let emptyIdx = -1;
     const foundSizes: { col: number; size: string }[] = [];
 
     for (let c = 0; c < row.length; c++) {
@@ -871,14 +900,7 @@ function parseDetailsMatrixSheet(
           h.includes('colorway'))
       ) {
         colorIdx = c;
-      } else if (
-        ppcIdx < 0 &&
-        (h === 'pairpercarton' ||
-          h === 'pairspercarton' ||
-          h === 'prsperctn' ||
-          h === 'qtypercarton' ||
-          h === 'qtyperctn')
-      ) {
+      } else if (ppcIdx < 0 && isPairPerCartonHeader(h)) {
         ppcIdx = c;
       } else if (
         tpIdx < 0 &&
@@ -889,6 +911,8 @@ function parseDetailsMatrixSheet(
           h === 'ttlpairs')
       ) {
         tpIdx = c;
+      } else if (emptyIdx < 0 && isEmptyBoxHeader(h)) {
+        emptyIdx = c;
       } else {
         const sz = normalizeSizeLabel(row[c]);
         if (sz) {
@@ -908,6 +932,7 @@ function parseDetailsMatrixSheet(
       colColorWay = colorIdx;
       colPairPerCtn = ppcIdx;
       colTotalPair = tpIdx;
+      colEmpty = emptyIdx;
       sizeCols = foundSizes;
       break;
     }
@@ -986,12 +1011,21 @@ function parseDetailsMatrixSheet(
     const rowSizeSum = sizeValues.reduce((s, item) => s + item.qty, 0);
     const ppcVal = colPairPerCtn >= 0 ? parseNumeric(row[colPairPerCtn]) : 0;
     const tpVal = colTotalPair >= 0 ? parseNumeric(row[colTotalPair]) : 0;
+    const emptyVal = colEmpty >= 0 ? parseNumeric(row[colEmpty]) : 0;
 
     const divideBySpan =
       span > 1 &&
       tpVal > 0 &&
       Math.abs(rowSizeSum - tpVal) < 0.01 &&
       (ppcVal === 0 || Math.abs(rowSizeSum / span - ppcVal) < 0.01);
+
+    const perCtnTotalPairs = divideBySpan ? rowSizeSum / span : rowSizeSum;
+    const rowCapacity =
+      ppcVal > 0
+        ? Math.round(ppcVal)
+        : emptyVal > 0 && span > 0
+        ? Math.round(perCtnTotalPairs + emptyVal / span)
+        : undefined;
 
     const wsvPo = activeWsvPo || fallbackWsvPo;
     const factoryPo = activeFactoryPo || fallbackFactoryPo;
@@ -1012,6 +1046,7 @@ function parseDetailsMatrixSheet(
           size: sv.size,
           qty: perCtnQty,
           isMix: false,
+          ...(rowCapacity && rowCapacity > 0 ? { capacity: rowCapacity } : {}),
         });
       }
     }
@@ -1036,6 +1071,8 @@ function parseGeneralCartonSheet(
   let colFactoryPo = -1;
   let colBuyerItem = -1;
   let colColorWay = -1;
+  let colPairPerCtn = -1;
+  let colEmpty = -1;
 
   for (let r = 0; r < Math.min(matrix.length, 25); r++) {
     const row = matrix[r] || [];
@@ -1048,6 +1085,8 @@ function parseGeneralCartonSheet(
     let onIdx = -1;
     let itemIdx = -1;
     let colorIdx = -1;
+    let ppcIdx = -1;
+    let emptyIdx = -1;
 
     for (let c = 0; c < row.length; c++) {
       const h = normalizeHeader(row[c]);
@@ -1080,6 +1119,7 @@ function parseGeneralCartonSheet(
         sIdx = c;
       } else if (
         qIdx < 0 &&
+        !isPairPerCartonHeader(h) &&
         (h === 'quantitypair' ||
           h === 'quantitypairs' ||
           h === 'qtypair' ||
@@ -1127,6 +1167,10 @@ function parseGeneralCartonSheet(
           h.includes('colorway'))
       ) {
         colorIdx = c;
+      } else if (ppcIdx < 0 && isPairPerCartonHeader(h)) {
+        ppcIdx = c;
+      } else if (emptyIdx < 0 && isEmptyBoxHeader(h)) {
+        emptyIdx = c;
       }
     }
 
@@ -1141,6 +1185,8 @@ function parseGeneralCartonSheet(
       colFactoryPo = onIdx;
       colBuyerItem = itemIdx;
       colColorWay = colorIdx;
+      colPairPerCtn = ppcIdx;
+      colEmpty = emptyIdx;
       break;
     }
   }
@@ -1179,6 +1225,8 @@ function parseGeneralCartonSheet(
 
     const sz = normalizeSizeLabel(row[colSize]);
     const qty = Math.round(parseNumeric(row[colQty]));
+    const ppcVal = colPairPerCtn >= 0 ? parseNumeric(row[colPairPerCtn]) : 0;
+    const emptyVal = colEmpty >= 0 ? parseNumeric(row[colEmpty]) : 0;
 
     const parsedRange =
       colFirst === colLast
@@ -1201,6 +1249,12 @@ function parseGeneralCartonSheet(
     const span = activeEnd - activeStart + 1;
     const perCtnQty =
       span > 1 && qty % span === 0 ? Math.round(qty / span) : qty;
+    const rowCapacity =
+      ppcVal > 0
+        ? Math.round(ppcVal)
+        : emptyVal > 0 && span > 0
+        ? Math.round(perCtnQty + emptyVal / span)
+        : undefined;
 
     for (let cNo = activeStart; cNo <= activeEnd; cNo++) {
       rowsOut.push({
@@ -1212,11 +1266,45 @@ function parseGeneralCartonSheet(
         size: sz,
         qty: perCtnQty,
         isMix: false,
+        ...(rowCapacity && rowCapacity > 0 ? { capacity: rowCapacity } : {}),
       });
     }
   }
 
   return rowsOut;
+}
+
+export function calculateEmptyBoxCount(cartons: PPCartonRow[]): number {
+  const byCarton = new Map<number, { qty: number; capacity: number }>();
+
+  for (const c of cartons || []) {
+    const cNo = Number(c.cartonNo);
+    const qty = Number(c.qty || 0);
+    if (!Number.isFinite(cNo) || cNo <= 0 || qty <= 0) continue;
+
+    const cap = Number(c.capacity || 0);
+    const prev = byCarton.get(cNo);
+    if (prev) {
+      prev.qty += qty;
+      if (cap > prev.capacity) prev.capacity = cap;
+    } else {
+      byCarton.set(cNo, { qty, capacity: cap > 0 ? cap : 0 });
+    }
+  }
+
+  const grouped = Array.from(byCarton.values());
+  if (!grouped.length) return 0;
+
+  const fallbackCapacity = grouped.reduce(
+    (max, item) => Math.max(max, item.qty),
+    0
+  );
+
+  return grouped.reduce((sum, item) => {
+    const effectiveCap =
+      item.capacity > 0 ? item.capacity : fallbackCapacity;
+    return sum + Math.max(0, effectiveCap - item.qty);
+  }, 0);
 }
 
 export async function parseSinglePPBuffer(
@@ -1337,6 +1425,7 @@ export async function parseSinglePPBuffer(
       size: item.size,
       qty: item.qty,
       isMix: (sizesPerCarton.get(item.cartonNo)?.size || 0) > 1,
+      ...(item.capacity && item.capacity > 0 ? { capacity: item.capacity } : {}),
     }));
 
     const cartonNumbers = Array.from(
@@ -1344,15 +1433,14 @@ export async function parseSinglePPBuffer(
     ).sort((a, b) => a - b);
 
     let sequenceValid = true;
-    let emptyCount = 0;
     if (cartonNumbers.length > 0) {
       const minCtn = cartonNumbers[0];
       const maxCtn = cartonNumbers[cartonNumbers.length - 1];
-      if (minCtn !== 1) sequenceValid = false;
-      emptyCount = Math.max(0, maxCtn - cartonNumbers.length);
-      if (emptyCount > 0) sequenceValid = false;
+      const missingCartons = Math.max(0, maxCtn - cartonNumbers.length);
+      if (minCtn !== 1 || missingCartons > 0) sequenceValid = false;
     }
 
+    const emptyCount = calculateEmptyBoxCount(cartons);
     const totalPairs = cartons.reduce((s, c) => s + c.qty, 0);
     const totalCtns =
       cartonNumbers.length > 0

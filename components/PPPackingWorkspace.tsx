@@ -73,6 +73,7 @@ interface GroupedModalCarton {
   sizeDisplay: string;
   totalQty: number;
   isMix: boolean;
+  capacity: number;
 }
 
 interface PpImportSummaryItem {
@@ -768,6 +769,7 @@ export default function PPPackingWorkspace({
 
   const groupedModalCartons = useMemo<GroupedModalCarton[]>(() => {
     const byCarton = new Map<number, Map<string, number>>();
+    const capacityByCarton = new Map<number, number>();
 
     for (const c of activeModalCartons) {
       const cNo = Number(c.cartonNo);
@@ -781,6 +783,11 @@ export default function PPPackingWorkspace({
         byCarton.set(cNo, szMap);
       }
       szMap.set(sz, (szMap.get(sz) || 0) + qty);
+
+      const cap = Number(c.capacity || 0);
+      if (cap > (capacityByCarton.get(cNo) || 0)) {
+        capacityByCarton.set(cNo, cap);
+      }
     }
 
     return Array.from(byCarton.keys())
@@ -800,9 +807,24 @@ export default function PPPackingWorkspace({
           sizeDisplay,
           totalQty,
           isMix,
+          capacity: capacityByCarton.get(cNo) || 0,
         };
       });
   }, [activeModalCartons]);
+
+  const activeModalEmptyCount = useMemo(() => {
+    if (!groupedModalCartons.length) {
+      return Number(activeModalRow?.emptyCount || 0);
+    }
+    const fallbackCapacity = groupedModalCartons.reduce(
+      (max, r) => Math.max(max, r.totalQty),
+      0
+    );
+    return groupedModalCartons.reduce((sum, r) => {
+      const cap = r.capacity > 0 ? r.capacity : fallbackCapacity;
+      return sum + Math.max(0, cap - r.totalQty);
+    }, 0);
+  }, [groupedModalCartons, activeModalRow]);
 
   const handleImportMasterFiles = async (
     e: React.ChangeEvent<HTMLInputElement>
@@ -2382,8 +2404,7 @@ export default function PPPackingWorkspace({
                       .toLocaleString()}
                   </span>
                   <span className="rounded bg-slate-100 px-2.5 py-1 font-semibold text-slate-700">
-                    EMPTY:{' '}
-                    {Number(activeModalRow.emptyCount || 0).toLocaleString()}
+                    EMPTY: {activeModalEmptyCount.toLocaleString()}
                   </span>
                 </div>
                 <span className="text-slate-500">
