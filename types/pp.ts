@@ -5,6 +5,7 @@ export interface MasterPORecord {
   colorWay: string;
   totalCtns: number;
   totalPairs: number;
+  packingPlanNo?: string;
   sourceFile: string;
 }
 

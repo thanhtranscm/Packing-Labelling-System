@@ -21,6 +21,8 @@ interface HeaderDetection {
   colFactoryPo: number;
   colBuyerItem: number;
   colColorWay: number;
+  colPackingPlanNo: number;
+  colNewPackingPlanNo: number;
   colCtns: number;
   colPairs: number;
 }
@@ -36,6 +38,27 @@ function normalizeText(val: unknown): string {
     .replace(/[\r\n\t]+/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
+}
+
+function normalizePackingPlanNo(raw: unknown): string {
+  if (raw === null || raw === undefined) return '';
+  if (typeof raw === 'number') {
+    if (!Number.isFinite(raw) || raw === 0) return '';
+    return Number.isInteger(raw)
+      ? String(raw)
+      : raw.toLocaleString('fullwide', { useGrouping: false });
+  }
+  const text = normalizeText(raw);
+  if (
+    !text ||
+    text === '-' ||
+    text === '—' ||
+    text === '0' ||
+    text.toLowerCase() === 'n/a'
+  ) {
+    return '';
+  }
+  return text;
 }
 
 export function cleanWsvPo(raw: unknown): string {
@@ -588,6 +611,8 @@ function detectHeaderRow(
     let colFactoryPo = -1;
     let colBuyerItem = -1;
     let colColorWay = -1;
+    let colPackingPlanNo = -1;
+    let colNewPackingPlanNo = -1;
     let colCtns = -1;
     let colPairs = -1;
 
@@ -634,6 +659,20 @@ function detectHeaderRow(
       ) {
         colColorWay = c;
       } else if (
+        colNewPackingPlanNo < 0 &&
+        (h === 'newpackingplanno' ||
+          h === 'newpackingplan' ||
+          (h.includes('new') && h.includes('packingplan')))
+      ) {
+        colNewPackingPlanNo = c;
+      } else if (
+        colPackingPlanNo < 0 &&
+        (h === 'packingplanno' ||
+          h === 'packingplan' ||
+          h.includes('packingplan'))
+      ) {
+        colPackingPlanNo = c;
+      } else if (
         colCtns < 0 &&
         (h === 'ctns' ||
           h === 'ctn' ||
@@ -667,6 +706,8 @@ function detectHeaderRow(
     if (colFactoryPo >= 0) score += 3;
     if (colBuyerItem >= 0) score += 1;
     if (colColorWay >= 0) score += 1;
+    if (colPackingPlanNo >= 0) score += 1;
+    if (colNewPackingPlanNo >= 0) score += 1;
     if (colCtns >= 0) score += 2;
     if (colPairs >= 0) score += 3;
 
@@ -678,6 +719,8 @@ function detectHeaderRow(
         colFactoryPo,
         colBuyerItem,
         colColorWay,
+        colPackingPlanNo,
+        colNewPackingPlanNo,
         colCtns,
         colPairs,
       };
@@ -753,6 +796,16 @@ export async function parseMasterPlanBuffer(
         header.colColorWay >= 0
           ? normalizeText(row[header.colColorWay])
           : '';
+      const basePackingPlanNo =
+        header.colPackingPlanNo >= 0
+          ? normalizePackingPlanNo(row[header.colPackingPlanNo])
+          : '';
+      const newPackingPlanNo =
+        header.colNewPackingPlanNo >= 0
+          ? normalizePackingPlanNo(row[header.colNewPackingPlanNo])
+          : '';
+      const packingPlanNo = newPackingPlanNo || basePackingPlanNo;
+
       const totalCtns =
         header.colCtns >= 0 ? Math.round(parseNumeric(row[header.colCtns])) : 0;
       const totalPairs =
@@ -771,6 +824,7 @@ export async function parseMasterPlanBuffer(
         colorWay,
         totalCtns,
         totalPairs,
+        packingPlanNo,
         sourceFile: fileName,
       });
     }
@@ -1493,7 +1547,12 @@ export function mergePPWorkspace(
     masterMap.set(normPoKey(m.wsvPo, m.factoryPo), m);
   }
   for (const m of incoming.masterRecords || []) {
-    masterMap.set(normPoKey(m.wsvPo, m.factoryPo), m);
+    const key = normPoKey(m.wsvPo, m.factoryPo);
+    const prev = masterMap.get(key);
+    masterMap.set(key, {
+      ...m,
+      packingPlanNo: m.packingPlanNo || prev?.packingPlanNo || '',
+    });
   }
 
   const activeMasterMap = new Map<string, MasterPORecord>();
@@ -1501,7 +1560,12 @@ export function mergePPWorkspace(
     activeMasterMap.set(normPoKey(m.wsvPo, m.factoryPo), m);
   }
   for (const m of incoming.activeMasterRecords || []) {
-    activeMasterMap.set(normPoKey(m.wsvPo, m.factoryPo), m);
+    const key = normPoKey(m.wsvPo, m.factoryPo);
+    const prev = activeMasterMap.get(key);
+    activeMasterMap.set(key, {
+      ...m,
+      packingPlanNo: m.packingPlanNo || prev?.packingPlanNo || '',
+    });
   }
 
   const dbMap = new Map<string, PPDatabaseRow>();

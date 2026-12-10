@@ -63,6 +63,7 @@ interface MainPORow {
   sequenceValid: boolean;
   sizeQty: Record<string, number>;
   checkStatus: '' | 'CHECK';
+  packingPlanNo: string;
   sourceFile: string;
   ppSourceFile: string;
   hasPp: boolean;
@@ -102,7 +103,7 @@ type ColumnKey =
   | 'totalCtns'
   | 'totalPairs'
   | 'checkStatus'
-  | 'sourceFile';
+  | 'packingPlanNo';
 
 type MasterColumnKey =
   | 'wsvPo'
@@ -361,6 +362,7 @@ export default function PPPackingWorkspace({
         sequenceValid: pp?.sequenceValid !== false,
         sizeQty: pp?.sizeQty || {},
         checkStatus,
+        packingPlanNo: m.packingPlanNo || '',
         sourceFile: m.sourceFile || 'Master Plan',
         ppSourceFile: pp?.sourceFile || '',
         hasPp: Boolean(pp),
@@ -376,7 +378,7 @@ export default function PPPackingWorkspace({
     ['totalCtns', 'CTNS'],
     ['totalPairs', 'PAIRS'],
     ['checkStatus', 'CHECK'],
-    ['sourceFile', 'SOURCE FILE'],
+    ['packingPlanNo', 'PACKING PLAN NO'],
   ];
 
   const cellFilterDisplayValue = (
@@ -418,6 +420,7 @@ export default function PPPackingWorkspace({
           d.factoryPo,
           d.buyerItem,
           d.colorWay,
+          d.packingPlanNo,
           d.sourceFile,
           d.ppSourceFile,
           d.checkStatus,
@@ -532,6 +535,7 @@ export default function PPPackingWorkspace({
           m.factoryPo,
           m.buyerItem,
           m.colorWay,
+          m.packingPlanNo || '',
           m.sourceFile,
         ]
           .join(' ')
@@ -895,9 +899,33 @@ export default function PPPackingWorkspace({
         );
       }
 
-      const merged = mergePPWorkspace(ppWorkspace, {
-        masterRecords: importedMasterRecords,
-      });
+      const importedByKey = new Map<string, MasterPORecord>();
+      for (const rec of importedMasterRecords) {
+        importedByKey.set(normPoKey(rec.wsvPo, rec.factoryPo), rec);
+      }
+
+      const syncedActiveMaster = (ppWorkspace.activeMasterRecords || []).map(
+        (existing) => {
+          const k = normPoKey(existing.wsvPo, existing.factoryPo);
+          const fresh = importedByKey.get(k);
+          if (!fresh) return existing;
+          return {
+            ...existing,
+            packingPlanNo: fresh.packingPlanNo || existing.packingPlanNo || '',
+            sourceFile: fresh.sourceFile || existing.sourceFile,
+          };
+        }
+      );
+
+      const merged = mergePPWorkspace(
+        {
+          ...ppWorkspace,
+          activeMasterRecords: syncedActiveMaster,
+        },
+        {
+          masterRecords: importedMasterRecords,
+        }
+      );
 
       await onSavePPWorkspace(merged);
     } catch (err) {
@@ -1405,8 +1433,8 @@ export default function PPPackingWorkspace({
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder={
                 vi
-                  ? 'Tìm WSV PO, ON PO, Buyer Item, Color...'
-                  : 'Search WSV PO, ON PO, Buyer Item, Color...'
+                  ? 'Tìm WSV PO, ON PO, Buyer Item, Color, Packing Plan No...'
+                  : 'Search WSV PO, ON PO, Buyer Item, Color, Packing Plan No...'
               }
             />
           </div>
@@ -1602,8 +1630,8 @@ export default function PPPackingWorkspace({
                       </span>
                     )}
                   </TableCell>
-                  <TableCell className="h-11 box-border truncate py-0 align-middle">
-                    {d.sourceFile || '—'}
+                  <TableCell className="h-11 box-border truncate py-0 align-middle tabular-nums">
+                    {d.packingPlanNo || '—'}
                   </TableCell>
                 </TableRow>
               );
