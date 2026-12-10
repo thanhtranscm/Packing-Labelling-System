@@ -112,7 +112,7 @@ type MasterColumnKey =
   | 'colorWay'
   | 'totalCtns'
   | 'totalPairs'
-  | 'sourceFile';
+  | 'packingPlanNo';
 
 type PpColumnKey =
   | 'sourceFile'
@@ -491,7 +491,7 @@ export default function PPPackingWorkspace({
     ['colorWay', 'COLOR WAY'],
     ['totalCtns', 'CTNS'],
     ['totalPairs', 'PAIRS'],
-    ['sourceFile', 'SOURCE FILE'],
+    ['packingPlanNo', 'PACKING PLAN NO'],
   ];
 
   const masterCellDisplayValue = (
@@ -1737,8 +1737,8 @@ export default function PPPackingWorkspace({
               onChange={(e) => setMasterSearchQuery(e.target.value)}
               placeholder={
                 vi
-                  ? 'Tìm WSV PO, ON PO, Buyer Item, Color...'
-                  : 'Search WSV PO, ON PO, Buyer Item, Color...'
+                  ? 'Tìm WSV PO, ON PO, Buyer Item, Color, Packing Plan No...'
+                  : 'Search WSV PO, ON PO, Buyer Item, Color, Packing Plan No...'
               }
             />
           </div>
@@ -1923,8 +1923,8 @@ export default function PPPackingWorkspace({
                   <TableCell className="h-11 box-border overflow-hidden py-0 align-middle">
                     <CenteredLeftAlignedNumber value={m.totalPairs} minCh={5} />
                   </TableCell>
-                  <TableCell className="h-11 box-border truncate py-0 align-middle">
-                    {m.sourceFile || '—'}
+                  <TableCell className="h-11 box-border truncate py-0 align-middle tabular-nums">
+                    {m.packingPlanNo || '—'}
                   </TableCell>
                 </TableRow>
               );
