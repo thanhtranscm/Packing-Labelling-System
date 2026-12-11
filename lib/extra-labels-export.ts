@@ -1,8 +1,8 @@
 import ExcelJS from 'exceljs';
-import {calculate} from './model';
+import {calculate,unresolvedMaterialVersions} from './model';
 import {itemMaterialTone} from './material-state';
 import {productionExportOrders} from './production-export';
-import {compareExgoMonths,exgoLabel} from './month-order';
+import {compareExgoMonths,exgoLabel,monthExgoCalendar} from './month-order';
 import {download} from './download';
 
 const thin={style:'thin',color:{argb:'FF000000'}} as const;
@@ -46,22 +46,52 @@ function safeName(value:string){
   return value.replace(/[<>:"/\\|?*\u0000-\u001f]/g,'-').replace(/\s+/g,'_').replace(/[. ]+$/g,'');
 }
 
-function extraLabelsFilename(orders:any[],company:string,calendar:any){
-  const periods=[...new Set<string>(
-    orders.map(o=>exgoLabel(String(o.exgo||'').trim(),calendar)).filter(Boolean)
-  )].sort((a,b)=>compareExgoMonths(a,b,calendar));
-  return `Extra Labels Cost_${safeName(company||'WSV')}_${periods.length?periods.map(safeName).join('__'):'No_EXGO'}.xlsx`;
+function extraLabelsFilename(entries:{order:any;calendar:any}[],company:string){
+  const seen=new Set<string>();
+  const periods:{label:string;calendar:any}[]=[];
+  for(const {order,calendar} of entries){
+    const label=exgoLabel(String(order.exgo||'').trim(),calendar);
+    if(label&&!seen.has(label)){
+      seen.add(label);
+      periods.push({label,calendar});
+    }
+  }
+  periods.sort((a,b)=>compareExgoMonths(a.label,b.label,a.calendar));
+  return `Extra Labels Cost_${safeName(company||'WSV')}_${periods.length?periods.map(p=>safeName(p.label)).join('__'):'No_EXGO'}.xlsx`;
 }
 
-export async function exportExtraLabels(ws:any,month:any,orders:any[]){
-  // buffer = false -> chỉ lấy số lượng thực tế tương ứng với đơn hàng, không cộng buffer
-  const exportedOrders=productionExportOrders(orders,ws.calendar);
-  const result=calculate(ws,month,exportedOrders,false);
+export async function exportExtraLabels(
+  ws:any,
+  selections:{month:any;order:any}[],
+  company='WSV'
+):Promise<string>{
+  if(!selections.length){
+    throw Error('Select at least one PO.');
+  }
 
   const outputRows:any[]=[];
+  const exportedEntries:{order:any;calendar:any}[]=[];
 
-  // Duyệt theo đúng trình tự từ trên xuống của từng PO đã chọn
-  for(const o of result.orders){
+  // Duyệt qua từng PO đã chọn (có thể thuộc nhiều tháng khác nhau) theo đúng thứ tự
+  for(const {month,order} of selections){
+    const latestOrder=(month.latest||[]).find((o:any)=>o.id===order.id)||order;
+    const calendar=monthExgoCalendar(month,ws);
+    const [normalizedOrder]=productionExportOrders([latestOrder],calendar);
+    if(!normalizedOrder)continue;
+
+    const unresolved=unresolvedMaterialVersions(ws,month,[normalizedOrder]);
+    if(unresolved.length){
+      const detail=unresolved.map((u:any)=>`${u.country} No.${u.no}`).join(', ');
+      throw Error(`Unresolved material version in ${month.name}: ${detail}.`);
+    }
+
+    exportedEntries.push({order:normalizedOrder,calendar});
+
+    // buffer = false -> chỉ lấy số lượng thực tế tương ứng với đơn hàng, không cộng buffer
+    const result=calculate(ws,month,[normalizedOrder],false);
+    const o=result.orders[0];
+    if(!o)continue;
+
     const matchPo=(r:any)=>(o.id&&r.po?.id?r.po.id===o.id:r.po===o);
 
     // 1. Lấy các mục thuộc label & special chỉ khi là 'extra' (bỏ 'replace' và hàng STANDARD thường)
@@ -87,7 +117,7 @@ export async function exportExtraLabels(ws:any,month:any,orders:any[]){
 
     for(const r of poItems){
       const cleanDesc=String(r.item.description||'')
-        .replace(/\s*\[QTY BASIS: CARTON\]/gi,'')
+        .replace(/\s*[QTY BASIS: CARTON]/gi,'')
         .trim();
       const rawPrice=r.item.unit_price??r.item.price;
       const unitPrice=rawPrice!==''&&rawPrice!=null&&!Number.isNaN(Number(rawPrice))?Number(rawPrice):null;
@@ -202,5 +232,7 @@ export async function exportExtraLabels(ws:any,month:any,orders:any[]){
   sh.autoFilter={from:{row:2,column:1},to:{row:lastDataRow,column:27}};
   sh.pageSetup={orientation:'landscape',paperSize:9,fitToPage:true,fitToWidth:1,fitToHeight:0};
 
-  download(await book.xlsx.writeBuffer(),extraLabelsFilename(exportedOrders,ws.company,ws.calendar));
+  const filename=extraLabelsFilename(exportedEntries,company||ws.name||'WSV');
+  download(await book.xlsx.writeBuffer(),filename);
+  return filename;
 }
