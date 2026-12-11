@@ -6,6 +6,7 @@ const thin={style:'thin',color:{argb:'FF000000'}} as any;
 const border={top:thin,bottom:thin,left:thin,right:thin};
 function styleSheet(sh:any,last:number,from:number=1){for(let r=from;r<=sh.rowCount;r++){const row=sh.getRow(r);if(r>=8||from===1)for(let c=1;c<=last;c++){const cell=row.getCell(c);cell.border=border;cell.font={name:'Times New Roman',size:12,bold:r<8};cell.alignment={vertical:'middle',wrapText:true};}row.height=r<8?24:32;}for(let c=1;c<=last;c++){const col=sh.getColumn(c);let width=Math.max(col.width||9,9);col.eachCell((cell:any)=>{if(cell.value!=null)width=Math.max(width,Math.min(45,text(cell.value).length+2));});col.width=width;}sh.views=[{state:'frozen',xSplit:0,ySplit:7}];sh.pageSetup={orientation:'landscape',paperSize:9,fitToPage:true,fitToWidth:1,fitToHeight:0};}
 export {exportTemplate as exportWorkbook} from './template-export';
+export {exportExtraLabels} from './extra-labels-export';
 export {download} from './download';
 import {download} from './download';
 import {comparisonReport,type ReportTable} from './comparison-report';
