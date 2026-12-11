@@ -72,7 +72,7 @@ export async function exportExtraLabels(
 
   const outputRows:any[]=[];
   const exportedEntries:{order:any;calendar:any}[]=[];
-  const customEmptyCode=String(options?.emptyBoxCode||'').trim();
+  const customEmptyCode=String(options?.emptyBoxCode??ws?.extraLabelEmptyBoxCode??'').trim();
 
   // Duyệt qua từng PO đã chọn (có thể thuộc nhiều tháng khác nhau) theo đúng thứ tự
   for(const {month,order} of selections){
@@ -137,19 +137,15 @@ export async function exportExtraLabels(
       });
     }
 
-    // 3. Hàng cuối cùng của mỗi đơn: số lượng & item code của Empty Box
+    // 3. Hàng cuối cùng của mỗi đơn: số lượng Empty Box & tên item code độc lập đã lưu
     const packEntry=result.pack.find((p:any)=>matchPo(p));
-    const emptyGroups=(packEntry?.groups||[]).filter((g:any)=>(Number(g.empty)||0)>0);
-    const emptyBoxQty=emptyGroups.reduce((sum:number,g:any)=>sum+(Number(g.empty)||0),0);
-    const defaultEmptyCode=String(
-      emptyGroups.find((g:any)=>String(g.emptyCode||'').trim())?.emptyCode||
-      (packEntry?.groups||[]).find((g:any)=>String(g.emptyCode||'').trim())?.emptyCode||
-      (month.settings?.groups||[]).find((g:any)=>String(g.empty||'').trim())?.empty||
-      ''
-    ).trim();
-    const finalEmptyCode=customEmptyCode||defaultEmptyCode;
+    const emptyBoxQty=(packEntry?.groups||[]).reduce(
+      (sum:number,g:any)=>sum+(Number(g.empty)||0),
+      0
+    );
 
-    if(emptyBoxQty>0&&finalEmptyCode){
+    if(emptyBoxQty>0){
+      const finalEmptyCode=customEmptyCode||'EMPTY BOX';
       const matchedEmptyItem=(ws.items||[]).find(
         (m:any)=>String(m.item_code||'').trim().toUpperCase()===finalEmptyCode.toUpperCase()
       );

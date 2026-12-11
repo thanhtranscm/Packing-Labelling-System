@@ -1,7 +1,7 @@
 'use client';
 import {CountryLabel} from './country-tone';
 import {useEffect,useMemo,useState} from 'react';
-import {Download} from 'lucide-react';
+import {Download,Save} from 'lucide-react';
 import {toast} from 'sonner';
 import {noticeKey} from '@/lib/po-month-notices';
 import {sortMonths,formatIsoDate,formatMonthName} from '@/lib/month-order';
@@ -11,12 +11,15 @@ const MONTH_NAMES=['January','February','March','April','May','June','July','Aug
 const showValue=(v:string)=>v;
 const fieldStackStyle={display:'flex',flexDirection:'column' as const,gap:'6px'};
 const controlBoxStyle={height:'40px',border:'1px solid #cbd5e1',borderRadius:'10px',backgroundColor:'#ffffff',color:'#0f172a',padding:'0 12px',fontSize:'14px'};
-export default function PoMonthNotices({workspace,language,company,admin=false,onSave,onLogDownload}:any){
+export default function PoMonthNotices({workspace,language,company,admin=false,onSave,onSaveEmptyBoxCode,onLogDownload}:any){
  const vi=language==='VI',tr=(en:string,vn:string)=>vi?vn:en;
  const sortedMonths=useMemo(()=>sortMonths<any>((workspace.months||[]).filter((m:any)=>admin||m.show)),[workspace.months,admin]);
  const latestMonth=sortedMonths[sortedMonths.length-1];
  const storageKey='pls-po-notices-filter:'+String(company||'');
- const [query,setQuery]=useState(''),[selected,setSelected]=useState<string[]>([]),[hoveredKey,setHoveredKey]=useState<string|null>(null),[targetYear,setTargetYear]=useState<number|''>(latestMonth?.year||2026),[targetMonth,setTargetMonth]=useState<number>(latestMonth?.month||1),[targetDay,setTargetDay]=useState<number|''>(''),[emptyBoxCode,setEmptyBoxCode]=useState(''),[emptyBoxTouched,setEmptyBoxTouched]=useState(false),[saving,setSaving]=useState(false),[exporting,setExporting]=useState(false),[error,setError]=useState(''),[limit,setLimit]=useState(100),[showSelected,setShowSelected]=useState(false),[filters,setFilters]=useState<Record<string,string[]>>({}),[filterReady,setFilterReady]=useState(false);
+ const emptyCodeStorageKey='pls-empty-box-code:'+String(company||'');
+ const serverEmptyCode=String(workspace?.extraLabelEmptyBoxCode??'').trim();
+
+ const [query,setQuery]=useState(''),[selected,setSelected]=useState<string[]>([]),[hoveredKey,setHoveredKey]=useState<string|null>(null),[targetYear,setTargetYear]=useState<number|''>(latestMonth?.year||2026),[targetMonth,setTargetMonth]=useState<number>(latestMonth?.month||1),[targetDay,setTargetDay]=useState<number|''>(''),[emptyBoxCode,setEmptyBoxCode]=useState(''),[persistedEmptyCode,setPersistedEmptyCode]=useState(''),[savingEmptyCode,setSavingEmptyCode]=useState(false),[saving,setSaving]=useState(false),[exporting,setExporting]=useState(false),[error,setError]=useState(''),[limit,setLimit]=useState(100),[showSelected,setShowSelected]=useState(false),[filters,setFilters]=useState<Record<string,string[]>>({}),[filterReady,setFilterReady]=useState(false);
 
  useEffect(()=>{
   try{
@@ -34,6 +37,14 @@ export default function PoMonthNotices({workspace,language,company,admin=false,o
   if(!filterReady)return;
   try{sessionStorage.setItem(storageKey,JSON.stringify({query,filters}));}catch{}
  },[storageKey,query,filters,filterReady]);
+
+ useEffect(()=>{
+  let localCode='';
+  try{localCode=String(localStorage.getItem(emptyCodeStorageKey)||'').trim();}catch{}
+  const resolved=serverEmptyCode||localCode;
+  setEmptyBoxCode(resolved);
+  setPersistedEmptyCode(resolved);
+ },[emptyCodeStorageKey,serverEmptyCode]);
 
  const notes=useMemo(()=>new Map((workspace.poMonthNotices||[]).map((n:any)=>[noticeKey(n.sourceMonthId,n.poId),n.newMonth])),[workspace.poMonthNotices]);
  const rows=useMemo(()=>sortedMonths.flatMap((m:any)=>{const current=m.controlCleared?[]:m.orders||[],ids=new Set(current.map((o:any)=>o.id));return [...current,...(m.latest||[]).filter((o:any)=>!ids.has(o.id))].map((o:any)=>({month:m,order:o,key:noticeKey(m.id,o.id)}));}),[sortedMonths]);
@@ -57,17 +68,6 @@ export default function PoMonthNotices({workspace,language,company,admin=false,o
 
  const hasActiveFilters=!!normalizedQuery||filterFields.some(k=>(filters[k]?.length||0)>0);
  const selectedSet=new Set(selected),selectedRows=rows.filter((r:any)=>selectedSet.has(r.key)),visibleRows=showSelected?selectedRows:shown;
- const defaultEmptyBoxCode=useMemo(()=>{
-  const sourceMonth=selectedRows[0]?.month||latestMonth;
-  const groups=sourceMonth?.settings?.groups||[];
-  return String(groups.find((g:any)=>String(g?.empty||'').trim())?.empty||'').trim();
- },[selectedRows,latestMonth]);
-
- useEffect(()=>{
-  if(!emptyBoxTouched){
-   setEmptyBoxCode(defaultEmptyBoxCode);
-  }
- },[defaultEmptyBoxCode,emptyBoxTouched]);
 
  const yearNum=Number(targetYear);
  const validYear=Number.isInteger(yearNum)&&yearNum>=2020&&yearNum<=2100;
@@ -81,6 +81,27 @@ export default function PoMonthNotices({workspace,language,company,admin=false,o
  const previewIso=validYear&&validMonth&&validDay&&hasDay?formatIsoDate(yearNum,targetMonth,dayNum):'';
 
  async function save(value:string,exgoDate=''){if(!admin||!selectedRows.length)return;setSaving(true);setError('');try{await onSave(selectedRows.map((r:any)=>({sourceMonthId:r.month.id,poId:r.order.id,newMonth:value,...(exgoDate?{exgoDate}:{})})));setSelected([]);}catch(e:any){setError(e.message);}finally{setSaving(false);}}
+
+ async function handleSaveEmptyBoxCode(){
+  const trimmed=emptyBoxCode.trim();
+  if(savingEmptyCode)return;
+  setSavingEmptyCode(true);
+  setError('');
+  try{
+   try{localStorage.setItem(emptyCodeStorageKey,trimmed);}catch{}
+   if(onSaveEmptyBoxCode){
+    await onSaveEmptyBoxCode(trimmed);
+   }
+   setEmptyBoxCode(trimmed);
+   setPersistedEmptyCode(trimmed);
+   toast.success(tr('Saved Empty Box Item Code.','Đã lưu mã Empty Box.'));
+  }catch(e:any){
+   setError(e.message);
+  }finally{
+   setSavingEmptyCode(false);
+  }
+ }
+
  async function handleExportExtraLabels(){
   if(!selectedRows.length||exporting)return;
   setExporting(true);
@@ -91,7 +112,7 @@ export default function PoMonthNotices({workspace,language,company,admin=false,o
     workspace,
     selectedRows.map((r:any)=>({month:r.month,order:r.order})),
     company,
-    {emptyBoxCode:emptyBoxCode.trim()||defaultEmptyBoxCode}
+    {emptyBoxCode:emptyBoxCode.trim()}
    );
    await onLogDownload?.(name);
    toast.success(tr('Exported Extra Labels & Cards.','Đã xuất file Extra Label & Card.'));
@@ -101,5 +122,5 @@ export default function PoMonthNotices({workspace,language,company,admin=false,o
    setExporting(false);
   }
  }
- return <section className="panel po-month-notices"><div className="panel-body"><div className="row wrap" style={{alignItems:'flex-end',gap:'12px'}}><label className="grow" style={fieldStackStyle}><span>{tr('Search PO, country or month','Tìm PO, quốc gia hoặc tháng')}</span><input style={{height:'40px'}} value={query} onChange={e=>{setQuery(e.target.value);setShowSelected(false);setLimit(100);}}/></label>{admin&&<><label style={fieldStackStyle}><span>{tr('New EXGO year','Năm EXGO mới')}</span><input type="number" min="2020" max="2100" style={{...controlBoxStyle,width:'104px'}} value={targetYear} onChange={e=>setTargetYear(e.target.value===''?'':+e.target.value)}/></label><label style={fieldStackStyle}><span>{tr('New EXGO month','Tháng EXGO mới')}</span><select style={{...controlBoxStyle,minWidth:'160px',cursor:'pointer'}} value={targetMonth} onChange={e=>setTargetMonth(+e.target.value)}>{MONTH_NAMES.map((name,i)=><option key={i+1} value={i+1}>{String(i+1).padStart(2,'0')} - {name}</option>)}</select></label><label style={fieldStackStyle}><span>{tr('New EXGO day','Ngày EXGO mới')}</span><input type="number" min="1" max={maxDay} style={{...controlBoxStyle,width:'130px'}} placeholder={tr(`1–${maxDay} (opt.)`,`1–${maxDay} (tùy chọn)`)} value={targetDay} onChange={e=>setTargetDay(e.target.value===''?'':+e.target.value)}/></label><button className="primary" style={{height:'40px'}} disabled={saving||!selectedRows.length||!previewLabel} onClick={()=>void save(previewLabel,previewIso)}>{saving?tr('Saving…','Đang lưu…'):tr('Save new EXGO','Lưu EXGO mới')}</button><button style={{height:'40px'}} disabled={saving||!selectedRows.length} onClick={()=>void save('')}>{tr('Clear notice','Xóa thông báo')}</button></>}</div>{admin&&(dateError?<p className="error" role="alert">{dateError}</p>:previewLabel&&<p style={{margin:'6px 0 0',fontSize:'13px',color:'#0369a1',fontWeight:600}}>{tr('Preview new EXGO: ','Xem trước EXGO mới: ')}{previewLabel}{previewIso?` (${previewIso})`:''}</p>)}{error&&<p className="error" role="alert">{error}</p>}<div className="row wrap mt"><button disabled={saving||showSelected||!shown.length} onClick={()=>setSelected(prev=>Array.from(new Set([...prev,...shown.map((r:any)=>r.key)])))}>{tr('Select filtered','Chọn tất cả đang lọc')}</button><button disabled={saving||!selected.length} onClick={()=>setSelected([])}>{tr('Clear selection','Bỏ chọn')}</button><button disabled={!hasActiveFilters} onClick={()=>{setQuery('');setFilters({});setShowSelected(false);setLimit(100);}}>{tr('Clear filter','Xóa bộ lọc')}</button><button disabled={!selectedRows.length&&!showSelected} onClick={()=>{setShowSelected(!showSelected);setLimit(100);}}>{showSelected?tr('Show search results','Hiện kết quả tìm kiếm'):tr('View selected','Xem PO đã chọn')}</button><label style={{display:'inline-flex',alignItems:'center',gap:'6px',fontSize:'13px',fontWeight:600}}><span>{tr('Empty Box Item Code','Mã Empty Box')}:</span><input style={{...controlBoxStyle,height:'34px',width:'175px',padding:'0 10px',fontSize:'13px',fontWeight:500}} placeholder={defaultEmptyBoxCode||'O-BXC-CTNFILL-01'} value={emptyBoxCode} onChange={e=>{setEmptyBoxTouched(true);setEmptyBoxCode(e.target.value);}}/></label><button className="export-usage" disabled={saving||exporting||!selectedRows.length} onClick={()=>void handleExportExtraLabels()}><Download size={16}/>{exporting?tr('Exporting…','Đang xuất…'):tr('Extra Labels & Cards','Extra Label & Card')}</button><b>{selectedRows.length} {tr('selected','đã chọn')}</b><span>{visibleRows.length} PO</span></div><div className="po-month-notices-table" onScroll={e=>{const el=e.currentTarget;if(el.scrollTop+el.clientHeight>=el.scrollHeight-120)setLimit(current=>Math.min(current+100,visibleRows.length));}}><table><thead><tr><th>{tr('Select','Chọn')}</th>{filterFields.map(k=>{const label=k==='factoryPo'?company+' PO':k==='onPo'?'ON PO':k==='country'?tr('Country','Quốc gia'):k==='sku'?'SKU':k==='month'?tr('Current month','Tháng hiện tại'):tr('New EXGO','EXGO mới');return <th key={k}><div className="notice-filter-heading"><span>{label}</span><ColumnFilter label={label} values={options[k]||[]} selected={filters[k]||[]} onChange={values=>{setFilters(prev=>({...prev,[k]:values}));setShowSelected(false);setLimit(100);}} display={showValue} renderValue={k==='country'?(value=><CountryLabel value={value}/>):undefined} language={language}/></div></th>})}</tr></thead><tbody>{visibleRows.slice(0,limit).map(({month,order,key}:any,idx:number)=>{const isSelected=selectedSet.has(key);const isHovered=hoveredKey===key;const rowBg=isSelected?(isHovered?'#dbeafe':'#eff6ff'):isHovered?'#f1f5f9':idx%2===1?'#f8fafc':'#ffffff';return <tr key={key} className="selectable-po-row" data-selected={isSelected} onMouseEnter={()=>setHoveredKey(key)} onMouseLeave={()=>setHoveredKey(cur=>cur===key?null:cur)} onClick={e=>{if(saving||(e.target as HTMLElement).closest('button,a,input,[role=checkbox]'))return;setSelected(prev=>prev.includes(key)?prev.filter(x=>x!==key):[...prev,key]);}} style={{cursor:saving?'default':'pointer',backgroundColor:rowBg,transition:'background-color 0.15s ease'}}><td><input type="checkbox" checked={isSelected} disabled={saving} aria-label={tr('Select PO ','Chọn PO ')+(order.factoryPo||order.onPo)} onChange={e=>setSelected(prev=>e.target.checked?[...prev,key]:prev.filter(x=>x!==key))}/></td><td><b>{order.factoryPo||'—'}</b></td><td>{order.onPo||'—'}</td><td><CountryLabel value={order.country}/></td><td>{order.sku||'—'}</td><td>{month.name}</td><td className="po-month-notice-value">{String(notes.get(key)||'—')}</td></tr>;})}</tbody></table></div></div></section>;
+ return <section className="panel po-month-notices"><div className="panel-body"><div className="row wrap" style={{alignItems:'flex-end',gap:'12px'}}><label className="grow" style={fieldStackStyle}><span>{tr('Search PO, country or month','Tìm PO, quốc gia hoặc tháng')}</span><input style={{height:'40px'}} value={query} onChange={e=>{setQuery(e.target.value);setShowSelected(false);setLimit(100);}}/></label>{admin&&<><label style={fieldStackStyle}><span>{tr('New EXGO year','Năm EXGO mới')}</span><input type="number" min="2020" max="2100" style={{...controlBoxStyle,width:'104px'}} value={targetYear} onChange={e=>setTargetYear(e.target.value===''?'':+e.target.value)}/></label><label style={fieldStackStyle}><span>{tr('New EXGO month','Tháng EXGO mới')}</span><select style={{...controlBoxStyle,minWidth:'160px',cursor:'pointer'}} value={targetMonth} onChange={e=>setTargetMonth(+e.target.value)}>{MONTH_NAMES.map((name,i)=><option key={i+1} value={i+1}>{String(i+1).padStart(2,'0')} - {name}</option>)}</select></label><label style={fieldStackStyle}><span>{tr('New EXGO day','Ngày EXGO mới')}</span><input type="number" min="1" max={maxDay} style={{...controlBoxStyle,width:'130px'}} placeholder={tr(`1–${maxDay} (opt.)`,`1–${maxDay} (tùy chọn)`)} value={targetDay} onChange={e=>setTargetDay(e.target.value===''?'':+e.target.value)}/></label><button className="primary" style={{height:'40px'}} disabled={saving||!selectedRows.length||!previewLabel} onClick={()=>void save(previewLabel,previewIso)}>{saving?tr('Saving…','Đang lưu…'):tr('Save new EXGO','Lưu EXGO mới')}</button><button style={{height:'40px'}} disabled={saving||!selectedRows.length} onClick={()=>void save('')}>{tr('Clear notice','Xóa thông báo')}</button></>}</div>{admin&&(dateError?<p className="error" role="alert">{dateError}</p>:previewLabel&&<p style={{margin:'6px 0 0',fontSize:'13px',color:'#0369a1',fontWeight:600}}>{tr('Preview new EXGO: ','Xem trước EXGO mới: ')}{previewLabel}{previewIso?` (${previewIso})`:''}</p>)}{error&&<p className="error" role="alert">{error}</p>}<div className="row wrap mt"><button disabled={saving||showSelected||!shown.length} onClick={()=>setSelected(prev=>Array.from(new Set([...prev,...shown.map((r:any)=>r.key)])))}>{tr('Select filtered','Chọn tất cả đang lọc')}</button><button disabled={saving||!selected.length} onClick={()=>setSelected([])}>{tr('Clear selection','Bỏ chọn')}</button><button disabled={!hasActiveFilters} onClick={()=>{setQuery('');setFilters({});setShowSelected(false);setLimit(100);}}>{tr('Clear filter','Xóa bộ lọc')}</button><button disabled={!selectedRows.length&&!showSelected} onClick={()=>{setShowSelected(!showSelected);setLimit(100);}}>{showSelected?tr('Show search results','Hiện kết quả tìm kiếm'):tr('View selected','Xem PO đã chọn')}</button><div style={{display:'inline-flex',alignItems:'center',gap:'6px'}}><label style={{display:'inline-flex',alignItems:'center',gap:'6px',fontSize:'13px',fontWeight:600}}><span>{tr('Empty Box Item Code','Mã Empty Box')}:</span><input style={{...controlBoxStyle,height:'34px',width:'180px',padding:'0 10px',fontSize:'13px',fontWeight:500}} placeholder={tr('Enter Empty Box code','Nhập mã Empty Box')} value={emptyBoxCode} onChange={e=>setEmptyBoxCode(e.target.value)}/></label><button type="button" className="primary" style={{height:'34px',padding:'0 12px',display:'inline-flex',alignItems:'center',gap:'5px'}} disabled={savingEmptyCode||emptyBoxCode.trim()===persistedEmptyCode} onClick={()=>void handleSaveEmptyBoxCode()}><Save size={14}/>{savingEmptyCode?tr('Saving…','Đang lưu…'):tr('Save','Lưu')}</button></div><button className="export-usage" disabled={saving||exporting||!selectedRows.length} onClick={()=>void handleExportExtraLabels()}><Download size={16}/>{exporting?tr('Exporting…','Đang xuất…'):tr('Extra Labels & Cards','Extra Label & Card')}</button><b>{selectedRows.length} {tr('selected','đã chọn')}</b><span>{visibleRows.length} PO</span></div><div className="po-month-notices-table" onScroll={e=>{const el=e.currentTarget;if(el.scrollTop+el.clientHeight>=el.scrollHeight-120)setLimit(current=>Math.min(current+100,visibleRows.length));}}><table><thead><tr><th>{tr('Select','Chọn')}</th>{filterFields.map(k=>{const label=k==='factoryPo'?company+' PO':k==='onPo'?'ON PO':k==='country'?tr('Country','Quốc gia'):k==='sku'?'SKU':k==='month'?tr('Current month','Tháng hiện tại'):tr('New EXGO','EXGO mới');return <th key={k}><div className="notice-filter-heading"><span>{label}</span><ColumnFilter label={label} values={options[k]||[]} selected={filters[k]||[]} onChange={values=>{setFilters(prev=>({...prev,[k]:values}));setShowSelected(false);setLimit(100);}} display={showValue} renderValue={k==='country'?(value=><CountryLabel value={value}/>):undefined} language={language}/></div></th>})}</tr></thead><tbody>{visibleRows.slice(0,limit).map(({month,order,key}:any,idx:number)=>{const isSelected=selectedSet.has(key);const isHovered=hoveredKey===key;const rowBg=isSelected?(isHovered?'#dbeafe':'#eff6ff'):isHovered?'#f1f5f9':idx%2===1?'#f8fafc':'#ffffff';return <tr key={key} className="selectable-po-row" data-selected={isSelected} onMouseEnter={()=>setHoveredKey(key)} onMouseLeave={()=>setHoveredKey(cur=>cur===key?null:cur)} onClick={e=>{if(saving||(e.target as HTMLElement).closest('button,a,input,[role=checkbox]'))return;setSelected(prev=>prev.includes(key)?prev.filter(x=>x!==key):[...prev,key]);}} style={{cursor:saving?'default':'pointer',backgroundColor:rowBg,transition:'background-color 0.15s ease'}}><td><input type="checkbox" checked={isSelected} disabled={saving} aria-label={tr('Select PO ','Chọn PO ')+(order.factoryPo||order.onPo)} onChange={e=>setSelected(prev=>e.target.checked?[...prev,key]:prev.filter(x=>x!==key))}/></td><td><b>{order.factoryPo||'—'}</b></td><td>{order.onPo||'—'}</td><td><CountryLabel value={order.country}/></td><td>{order.sku||'—'}</td><td>{month.name}</td><td className="po-month-notice-value">{String(notes.get(key)||'—')}</td></tr>;})}</tbody></table></div></div></section>;
 }
