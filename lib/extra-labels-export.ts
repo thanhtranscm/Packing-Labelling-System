@@ -63,7 +63,8 @@ function extraLabelsFilename(entries:{order:any;calendar:any}[],company:string){
 export async function exportExtraLabels(
   ws:any,
   selections:{month:any;order:any}[],
-  company='WSV'
+  company='WSV',
+  options?:{emptyBoxCode?:string}
 ):Promise<string>{
   if(!selections.length){
     throw Error('Select at least one PO.');
@@ -71,6 +72,7 @@ export async function exportExtraLabels(
 
   const outputRows:any[]=[];
   const exportedEntries:{order:any;calendar:any}[]=[];
+  const customEmptyCode=String(options?.emptyBoxCode||'').trim();
 
   // Duyệt qua từng PO đã chọn (có thể thuộc nhiều tháng khác nhau) theo đúng thứ tự
   for(const {month,order} of selections){
@@ -116,9 +118,7 @@ export async function exportExtraLabels(
     );
 
     for(const r of poItems){
-      const cleanDesc=String(r.item.description||'')
-        .replace(/\s*[QTY BASIS: CARTON]/gi,'')
-        .trim();
+      const itemCode=String(r.item.item_code||r.item.description||'').trim();
       const rawPrice=r.item.unit_price??r.item.price;
       const unitPrice=rawPrice!==''&&rawPrice!=null&&!Number.isNaN(Number(rawPrice))?Number(rawPrice):null;
 
@@ -132,14 +132,48 @@ export async function exportExtraLabels(
         gender:o.gender||'',
         oldDest:o.country||'',
         orderQty:Number(r.requiredTotal??r.total??0),
-        packagingItem:cleanDesc,
+        packagingItem:itemCode,
         unitPrice
+      });
+    }
+
+    // 3. Hàng cuối cùng của mỗi đơn: số lượng & item code của Empty Box
+    const packEntry=result.pack.find((p:any)=>matchPo(p));
+    const emptyGroups=(packEntry?.groups||[]).filter((g:any)=>(Number(g.empty)||0)>0);
+    const emptyBoxQty=emptyGroups.reduce((sum:number,g:any)=>sum+(Number(g.empty)||0),0);
+    const defaultEmptyCode=String(
+      emptyGroups.find((g:any)=>String(g.emptyCode||'').trim())?.emptyCode||
+      (packEntry?.groups||[]).find((g:any)=>String(g.emptyCode||'').trim())?.emptyCode||
+      (month.settings?.groups||[]).find((g:any)=>String(g.empty||'').trim())?.empty||
+      ''
+    ).trim();
+    const finalEmptyCode=customEmptyCode||defaultEmptyCode;
+
+    if(emptyBoxQty>0&&finalEmptyCode){
+      const matchedEmptyItem=(ws.items||[]).find(
+        (m:any)=>String(m.item_code||'').trim().toUpperCase()===finalEmptyCode.toUpperCase()
+      );
+      const rawEmptyPrice=matchedEmptyItem?.unit_price??matchedEmptyItem?.price;
+      const emptyUnitPrice=rawEmptyPrice!==''&&rawEmptyPrice!=null&&!Number.isNaN(Number(rawEmptyPrice))?Number(rawEmptyPrice):null;
+
+      outputRows.push({
+        ftyPo:o.factoryPo||o.onPo||'',
+        customerPo:o.onPo||'',
+        pts:o.pts??'',
+        booking:o.booking??'',
+        model:o.model||'',
+        article:o.sku||'',
+        gender:o.gender||'',
+        oldDest:o.country||'',
+        orderQty:emptyBoxQty,
+        packagingItem:finalEmptyCode,
+        unitPrice:emptyUnitPrice
       });
     }
   }
 
   if(!outputRows.length){
-    throw Error('No extra labels or cards found for the selected POs.');
+    throw Error('No extra labels, cards, or empty boxes found for the selected POs.');
   }
 
   const book=new ExcelJS.Workbook();
