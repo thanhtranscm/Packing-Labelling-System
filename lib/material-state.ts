@@ -237,6 +237,7 @@ function buildDirectOrderMaterialRefs(items:any[],orders:any[],monthId:string){
 }
 
 export function missingMaterialImages(versions:any[],items:any[],monthId:string,latestVersion:string,fallbackOrders:any[]=[]){
+  if(!Array.isArray(versions)||!versions.length)return [];
   const rows=new Map<string,any>(),imageChecks=new Map<string,boolean>();
   const poSkuMap=new Map<string,string>();
   const skuPoIdsMap=new Map<string,Set<string>>();
@@ -271,7 +272,7 @@ export function missingMaterialImages(versions:any[],items:any[],monthId:string,
     }
   };
 
-  for(const version of [...(versions||[])].sort((a,b)=>Number(a.id===latestVersion)-Number(b.id===latestVersion))){
+  for(const version of [...versions].sort((a,b)=>Number(a.id===latestVersion)-Number(b.id===latestVersion))){
     const isNewest=version.id===latestVersion;
     const result=version.result||{};
     const versionOrders=(version.orders&&version.orders.length?version.orders:fallbackOrders).filter((o:any)=>o&&!o.previousOnly&&!/cancel/i.test(o.status||''));
@@ -317,10 +318,6 @@ export function missingMaterialImages(versions:any[],items:any[],monthId:string,
       }
     }
     checkMaterialList(expanded,isNewest);
-  }
-
-  if(fallbackOrders?.length){
-    checkMaterialList(buildDirectOrderMaterialRefs(items,fallbackOrders,monthId),true);
   }
 
   return [...rows.values()];

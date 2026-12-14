@@ -26,6 +26,26 @@ function markHeavy(bytes:number){
  }
 }
 
+function purgeDeletedMonthRefs(data:any,targetMonthId:string){
+ if(!targetMonthId)return;
+ for(const item of data.items||[]){
+  for(const v of item.versions||[]){
+   if(Array.isArray(v.months)){
+    v.months=v.months.filter((id:string)=>id!==targetMonthId);
+   }
+   for(const im of v.images||[]){
+    if(Array.isArray(im.months)&&im.months.includes(targetMonthId)){
+     im.months=im.months.filter((id:string)=>id!==targetMonthId);
+     if(!im.months.length)im.poIds=[];
+    }
+   }
+  }
+ }
+ if(Array.isArray(data.poMonthNotices)){
+  data.poMonthNotices=data.poMonthNotices.filter((n:any)=>n?.sourceMonthId!==targetMonthId);
+ }
+}
+
 function parseValidatedExgoSlots(year:number,month:number,rawSlots:any):ExgoSlot[]{
  if(!Array.isArray(rawSlots))return [];
  if(rawSlots.length>31)throw Error('Too many EXGO dates.');
@@ -261,6 +281,7 @@ export async function PATCH(req:Request){
   const baseId=makeMonthId(year,month,slots);
   const id=!slots.length&&meta.prefix?`${baseId}-${meta.prefix.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')}`:baseId;
   if((data.months||[]).some((m:any)=>m.id===id||sameMonthSlotIdentity(m,year,month,slots,meta.prefix)))throw Error('Month with the same EXGO date(s) and prefix already exists.');
+  purgeDeletedMonthRefs(data,id);
   const templateMonth=(data.defaultSettingsMonthId&&(data.months||[]).find((m:any)=>m.id===data.defaultSettingsMonthId))||(input.fallbackMonthId&&(data.months||[]).find((m:any)=>m.id===input.fallbackMonthId))||data.months?.[0];
   const templateProfiles=templateMonth?.profiles?.length?templateMonth.profiles:data.profiles;
   const templateProfileId=templateMonth?.profileId||templateProfiles?.[0]?.id||'adult';
@@ -275,15 +296,16 @@ export async function PATCH(req:Request){
   };
   newMonth=prepareMonthSettings(newMonth,data);
   data.months=sortMonths([...(data.months||[]),newMonth]);
-  return commitSlim('Created month',{changes:[{path:'months / '+newMonth.name,before:null,after:{id:newMonth.id,name:newMonth.name,exgoSlots:slots,prefix:meta.prefix}}]},{month:newMonth});
+  return commitSlim('Created month',{changes:[{path:'months / '+newMonth.name,before:null,after:{id:newMonth.id,name:newMonth.name,exgoSlots:slots,prefix:meta.prefix}}]},{month:newMonth,items:data.items,poMonthNotices:data.poMonthNotices||[]});
  }
 
  if(operation==='delete-month'){
   const target=(data.months||[]).find((m:any)=>m.id===input.targetMonthId);
   if(!target)throw Error('Month unavailable');
   data.months=(data.months||[]).filter((m:any)=>m.id!==input.targetMonthId);
+  purgeDeletedMonthRefs(data,input.targetMonthId);
   if(data.defaultSettingsMonthId===input.targetMonthId)data.defaultSettingsMonthId='';
-  return commitSlim('Deleted month',{changes:[{path:'months / '+target.name,before:{id:target.id,name:target.name},after:null}]},{deletedMonthId:input.targetMonthId,defaultSettingsMonthId:data.defaultSettingsMonthId||''});
+  return commitSlim('Deleted month',{changes:[{path:'months / '+target.name,before:{id:target.id,name:target.name},after:null}]},{deletedMonthId:input.targetMonthId,defaultSettingsMonthId:data.defaultSettingsMonthId||'',items:data.items,poMonthNotices:data.poMonthNotices||[]});
  }
 
  if(operation==='default-settings-month'){
