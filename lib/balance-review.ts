@@ -6,6 +6,10 @@ const genderKey=(v:any)=>{const value=key(v);return ({UNISEX:'U',U:'U',WOMEN:'W'
 const fields=[['factoryPo','Factory PO'],['onPo','ON PO'],['sku','SKU'],['country','Country'],['mos','MOS'],['exgo','EXGO'],['total','QTY'],['brand','Brand'],['season','Season'],['createDate','Create date'],['price','Price'],['type','Order type'],['category','PO category'],['color','Color'],['warehouse','Warehouse'],['model','Model'],['gender','Gender'],['originalPo','Original PO']] as const;
 const monthShortNames=['JAN','FEB','MAR','APR','MAY','JUN','JUL','AUG','SEP','OCT','NOV','DEC'];
 
+function isBlankToken(v:any):boolean{
+ return ['BLANK','EMPTY','MISSING','NONE','NULL','-','—'].includes(key(v));
+}
+
 function prefixMatches(balancePrefix:string,configuredPrefix:string):boolean{
  const a=key(balancePrefix),b=key(configuredPrefix);
  if(!a||!b)return false;
@@ -22,7 +26,6 @@ function parseBalanceExgo(rawValue:any,inferredYear=0,calendar:any={}){
  if(!raw)return {raw:'',iso:'',year:0,month:0,day:0,prefix:''};
  const upper=raw.toUpperCase();
 
- // Extract embedded full date (YYYY-MM-DD, DD/MM/YYYY, or DD Mon YYYY) plus any accompanying prefix.
  let iso='',matchedSpan='';
  const ymd=/\b(20\d{2})[-/.](\d{1,2})[-/.](\d{1,2})\b/.exec(upper);
  if(ymd){
@@ -85,12 +88,10 @@ function checkMonthExgoMatch(month:any,o:any,fresh:any,calendar:any):{ok:boolean
   return {ok:key(expected)===key(parsed.raw),before:expected,after:parsed.raw};
  }
 
- // Case 1: Month has configured EXGO date slot(s) (each with required day + optional prefix).
  if(slots.length){
   if(parsed.iso){
    const matchedSlot=slots.find(s=>formatIsoDate(month.year,month.month,s.day)===parsed.iso);
    if(!matchedSlot)return {ok:false,before:expected,after:afterDisplay};
-   // Date matches; if this slot has a prefix configured AND Balance also states a prefix, verify it matches.
    if(matchedSlot.prefix&&parsed.prefix&&!prefixMatches(parsed.prefix,matchedSlot.prefix)){
     const slotExpected=`${parsed.iso} (${matchedSlot.prefix})`;
     return {ok:false,before:slotExpected,after:afterDisplay};
@@ -98,7 +99,6 @@ function checkMonthExgoMatch(month:any,o:any,fresh:any,calendar:any):{ok:boolean
    return {ok:true,before:expected,after:afterDisplay};
   }
 
-  // Balance only provides Month (+ optional Prefix), without a specific day.
   if(parsed.year!==Number(month.year)||parsed.month!==Number(month.month)){
    return {ok:false,before:expected,after:afterDisplay};
   }
@@ -109,11 +109,9 @@ function checkMonthExgoMatch(month:any,o:any,fresh:any,calendar:any):{ok:boolean
    }
    return {ok:true,before:expected,after:afterDisplay};
   }
-  // No prefix configured on the website slots, yet Balance omitted the required EXGO day.
   return {ok:false,before:expected,after:afterDisplay};
  }
 
- // Case 2: Legacy month without day slots.
  const legacyIso=monthIsoDate(month);
  if(legacyIso){
   if(parsed.iso){
@@ -161,6 +159,7 @@ function matchesNoticeOverride(overrides:Record<string,string>|undefined,field:s
  const noticed=overrides[key(field)]??overrides[key(label)];
  if(!noticed)return false;
  const n=key(noticed);
+ if(isBlankToken(n)&&!key(fresh[field])&&!key(afterDisplay))return true;
  if(n===key(afterDisplay)||n===key(fresh[field]))return true;
  if(field==='exgo'){
   const parsedFresh=parseBalanceExgo(fresh.exgo);
@@ -293,7 +292,6 @@ function assignNewOrders(result:any,months:any[],calendar:any){
     if(target)matches=sameMonth.filter(m=>monthMatchesPrefix(m,target));
    }
   }
-  // If a single month in that calendar period has NO prefixes configured anywhere, allow standard Mid/End or unprefixed labels.
   if(!matches.length&&sameMonth.length===1){
    const onlyMonth=sameMonth[0];
    const hasAnyPrefix=getMonthExgoSlots(onlyMonth).some(s=>!!s.prefix)||!!String(onlyMonth.prefix||'').trim();
