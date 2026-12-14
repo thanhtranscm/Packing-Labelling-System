@@ -23,7 +23,9 @@ const NOTICE_COLUMNS=[
 ];
 const showValue=(v:string)=>v;
 const fieldStackStyle={display:'flex',flexDirection:'column' as const,gap:'5px',margin:0,fontSize:'12.5px',fontWeight:600,color:'#475569'};
+const labelTextStyle={whiteSpace:'nowrap' as const,lineHeight:'18px'};
 const controlBoxStyle={width:'100%',height:'38px',boxSizing:'border-box' as const,border:'1px solid #cbd5e1',borderRadius:'8px',backgroundColor:'#ffffff',color:'#0f172a',padding:'0 10px',fontSize:'13.5px'};
+const actionBtnStyle={height:'38px',padding:'0 14px',whiteSpace:'nowrap' as const,display:'inline-flex',alignItems:'center',justifyContent:'center',boxSizing:'border-box' as const};
 const cardBoxStyle={backgroundColor:'#f8fafc',border:'1px solid #e2e8f0',borderRadius:'10px',padding:'12px',display:'flex',flexDirection:'column' as const,justifyContent:'space-between',gap:'8px'};
 
 function parseNoticeParts(raw:string){
@@ -189,16 +191,16 @@ export default function PoMonthNotices({workspace,language,company,admin=false,o
  }
 
  return <section className="panel po-month-notices"><div className="panel-body">
-  {admin&&<div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit, minmax(460px, 1fr))',gap:'12px',marginBottom:'10px'}}>
+  {admin&&<div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit, minmax(480px, 1fr))',gap:'12px',marginBottom:'12px'}}>
    <div style={cardBoxStyle}>
-    <div style={{display:'grid',gridTemplateColumns:'88px 136px 96px auto auto',gap:'8px',alignItems:'end'}}>
-     <label style={fieldStackStyle}><span>{tr('New EXGO year','Năm EXGO')}</span><input type="number" min="2020" max="2100" style={controlBoxStyle} value={targetYear} onChange={e=>setTargetYear(e.target.value===''?'':+e.target.value)}/></label>
-     <label style={fieldStackStyle}><span>{tr('New EXGO month','Tháng EXGO')}</span><select style={{...controlBoxStyle,cursor:'pointer'}} value={targetMonth} onChange={e=>setTargetMonth(+e.target.value)}>{MONTH_NAMES.map((name,i)=><option key={i+1} value={i+1}>{String(i+1).padStart(2,'0')} - {name}</option>)}</select></label>
-     <label style={fieldStackStyle}><span>{tr('Day (opt.)','Ngày (tùy chọn)')}</span><input type="number" min="1" max={maxDay} style={controlBoxStyle} placeholder={`1–${maxDay}`} value={targetDay} onChange={e=>setTargetDay(e.target.value===''?'':+e.target.value)}/></label>
-     <button className="primary" style={{height:'38px',padding:'0 12px',whiteSpace:'nowrap'}} disabled={saving||!selectedRows.length||!previewLabel} onClick={()=>void save(previewLabel,previewIso)}>{saving?tr('Saving…','Đang lưu…'):tr('Save new EXGO','Lưu EXGO mới')}</button>
-     <button style={{height:'38px',padding:'0 12px',whiteSpace:'nowrap'}} disabled={saving||!selectedRows.length} onClick={()=>void save('')}>{tr('Clear notice','Xóa thông báo')}</button>
+    <div style={{display:'grid',gridTemplateColumns:'96px 136px 96px auto auto',gap:'8px',alignItems:'end'}}>
+     <label style={fieldStackStyle}><span style={labelTextStyle}>{tr('New EXGO year','Năm EXGO')}</span><input type="number" min="2020" max="2100" style={controlBoxStyle} value={targetYear} onChange={e=>setTargetYear(e.target.value===''?'':+e.target.value)}/></label>
+     <label style={fieldStackStyle}><span style={labelTextStyle}>{tr('New EXGO month','Tháng EXGO')}</span><select style={{...controlBoxStyle,cursor:'pointer'}} value={targetMonth} onChange={e=>setTargetMonth(+e.target.value)}>{MONTH_NAMES.map((name,i)=><option key={i+1} value={i+1}>{String(i+1).padStart(2,'0')} - {name}</option>)}</select></label>
+     <label style={fieldStackStyle}><span style={labelTextStyle}>{tr('Day (opt.)','Ngày (tùy chọn)')}</span><input type="number" min="1" max={maxDay} style={controlBoxStyle} placeholder={`1–${maxDay}`} value={targetDay} onChange={e=>setTargetDay(e.target.value===''?'':+e.target.value)}/></label>
+     <button className="primary" style={actionBtnStyle} disabled={saving||!selectedRows.length||!previewLabel} onClick={()=>void save(previewLabel,previewIso)}>{saving?tr('Saving…','Đang lưu…'):tr('Save new EXGO','Lưu EXGO mới')}</button>
+     <button style={actionBtnStyle} disabled={saving||!selectedRows.length} onClick={()=>void save('')}>{tr('Clear notice','Xóa thông báo')}</button>
     </div>
-    <div style={{fontSize:'12px',color:dateError?'#dc2626':'#0369a1',fontWeight:600,minHeight:'16px'}}>
+    <div style={{fontSize:'12px',color:dateError?'#dc2626':'#0369a1',fontWeight:600,minHeight:'18px',lineHeight:'18px'}}>
      {dateError?dateError:previewLabel?`${tr('Preview: ','Xem trước: ')}${previewLabel}${previewIso?` (${previewIso})`:''}`:''}
     </div>
    </div>
@@ -206,18 +208,18 @@ export default function PoMonthNotices({workspace,language,company,admin=false,o
    <div style={cardBoxStyle}>
     <div style={{display:'grid',gridTemplateColumns:'168px minmax(150px, 1fr) auto',gap:'8px',alignItems:'end'}}>
      <label style={fieldStackStyle}>
-      <span>{tr('Balance column','Cột trên Balance')}</span>
+      <span style={labelTextStyle}>{tr('Balance column','Cột trên Balance')}</span>
       <select style={{...controlBoxStyle,cursor:'pointer'}} value={noticeCol} onChange={e=>setNoticeCol(e.target.value)}>
        {NOTICE_COLUMNS.map(c=><option key={c.value} value={c.value}>{c.label}</option>)}
       </select>
      </label>
      <label style={fieldStackStyle}>
-      <span>{tr('New value in Balance','Giá trị mới trên Balance')}</span>
+      <span style={labelTextStyle}>{tr('New value in Balance','Giá trị mới trên Balance')}</span>
       <input style={controlBoxStyle} placeholder={tr('e.g. MID NOV, END MAR…','VD: MID NOV, END MAR…')} value={noticeColVal} onChange={e=>setNoticeColVal(e.target.value)}/>
      </label>
-     <button type="button" className="primary" style={{height:'38px',padding:'0 14px',whiteSpace:'nowrap'}} disabled={saving||!selectedRows.length||!noticeColVal.trim()} onClick={()=>void saveColumnNotice()}>{saving?tr('Saving…','Đang lưu…'):tr('Save column notice','Lưu thông tin cột')}</button>
+     <button type="button" className="primary" style={actionBtnStyle} disabled={saving||!selectedRows.length||!noticeColVal.trim()} onClick={()=>void saveColumnNotice()}>{saving?tr('Saving…','Đang lưu…'):tr('Save column notice','Lưu thông tin cột')}</button>
     </div>
-    <div style={{minHeight:'16px'}}/>
+    <div style={{minHeight:'18px',lineHeight:'18px'}}/>
    </div>
   </div>}
 
@@ -246,7 +248,7 @@ export default function PoMonthNotices({workspace,language,company,admin=false,o
 
   <div className="po-month-notices-table" onScroll={e=>{const el=e.currentTarget;if(el.scrollTop+el.clientHeight>=el.scrollHeight-120)setLimit(current=>Math.min(current+100,visibleRows.length));}}>
    <table>
-    <thead><tr><th>{tr('Select','Chọn')}</th>{filterFields.map(k=>{const label=k==='factoryPo'?company+' PO':k==='onPo'?'ON PO':k==='country'?tr('Country','Quốc gia'):k==='sku'?'SKU':k==='month'?tr('Current month','Tháng hiện tại'):tr('New EXGO / Notice','EXGO mới / Ghi chú');return <th key={k}><div className="notice-filter-heading"><span>{label}</span><ColumnFilter label={label} values={options[k]||[]} selected={filters[k]||[]} onChange={values=>{setFilters(prev=>({...prev,[k]:values}));setShowSelected(false);setLimit(100);}} display={showValue} renderValue={k==='country'?(value=><CountryLabel value={value}/>):undefined} language={language}/></div></th>})}</tr></thead>
+    <thead><tr><th style={{verticalAlign:'bottom'}}>{tr('Select','Chọn')}</th>{filterFields.map(k=>{const label=k==='factoryPo'?company+' PO':k==='onPo'?'ON PO':k==='country'?tr('Country','Quốc gia'):k==='sku'?'SKU':k==='month'?tr('Current month','Tháng hiện tại'):tr('New EXGO','EXGO mới');return <th key={k} style={{verticalAlign:'bottom'}}><div className="notice-filter-heading" style={{display:'flex',flexDirection:'column',gap:'4px'}}><span style={{whiteSpace:'nowrap'}}>{label}</span><ColumnFilter label={label} values={options[k]||[]} selected={filters[k]||[]} onChange={values=>{setFilters(prev=>({...prev,[k]:values}));setShowSelected(false);setLimit(100);}} display={showValue} renderValue={k==='country'?(value=><CountryLabel value={value}/>):undefined} language={language}/></div></th>})}</tr></thead>
     <tbody>{visibleRows.slice(0,limit).map(({month,order,key}:any,idx:number)=>{const isSelected=selectedSet.has(key);const isHovered=hoveredKey===key;const rowBg=isSelected?(isHovered?'#dbeafe':'#eff6ff'):isHovered?'#f1f5f9':idx%2===1?'#f8fafc':'#ffffff';return <tr key={key} className="selectable-po-row" data-selected={isSelected} onMouseEnter={()=>setHoveredKey(key)} onMouseLeave={()=>setHoveredKey(cur=>cur===key?null:cur)} onClick={e=>{if(saving||(e.target as HTMLElement).closest('button,a,input,[role=checkbox]'))return;setSelected(prev=>prev.includes(key)?prev.filter(x=>x!==key):[...prev,key]);}} style={{cursor:saving?'default':'pointer',backgroundColor:rowBg,transition:'background-color 0.15s ease'}}><td><input type="checkbox" checked={isSelected} disabled={saving} aria-label={tr('Select PO ','Chọn PO ')+(order.factoryPo||order.onPo)} onChange={e=>setSelected(prev=>prev.includes(key)?prev.filter(x=>x!==key):[...prev,key])}/></td><td><b>{order.factoryPo||'—'}</b></td><td>{order.onPo||'—'}</td><td><CountryLabel value={order.country}/></td><td>{order.sku||'—'}</td><td>{month.name}</td><td className="po-month-notice-value">{String(notes.get(key)||'—')}</td></tr>;})}</tbody>
    </table>
   </div>
