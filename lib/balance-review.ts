@@ -1,5 +1,6 @@
 // Read-only comparison. Source rows must have passed the normal PO importer.
 import {exgoPeriod,formatIsoDate,getMonthExgoSlots,monthIsoDate,parseIsoDate} from './month-order';
+import {noticeKey} from './po-month-notices';
 const key=(v:any)=>String(v??'').normalize('NFKC').trim().replace(/\s+/g,' ').toUpperCase();
 const genderKey=(v:any)=>{const value=key(v);return ({UNISEX:'U',U:'U',WOMEN:'W',W:'W',MEN:'M',M:'M'} as Record<string,string>)[value]||value;};
 const fields=[['factoryPo','Factory PO'],['onPo','ON PO'],['sku','SKU'],['country','Country'],['mos','MOS'],['exgo','EXGO'],['total','QTY'],['brand','Brand'],['season','Season'],['createDate','Create date'],['price','Price'],['type','Order type'],['category','PO category'],['color','Color'],['warehouse','Warehouse'],['model','Model'],['gender','Gender'],['originalPo','Original PO']] as const;
@@ -21,7 +22,6 @@ function parseBalanceExgo(rawValue:any,inferredYear=0,calendar:any={}){
  if(!raw)return {raw:'',iso:'',year:0,month:0,day:0,prefix:''};
  const upper=raw.toUpperCase();
 
- // Extract embedded full date (YYYY-MM-DD, DD/MM/YYYY, or DD Mon YYYY) plus any accompanying prefix.
  let iso='',matchedSpan='';
  const ymd=/\b(20\d{2})[-/.](\d{1,2})[-/.](\d{1,2})\b/.exec(upper);
  if(ymd){
@@ -84,12 +84,10 @@ function checkMonthExgoMatch(month:any,o:any,fresh:any,calendar:any):{ok:boolean
   return {ok:key(expected)===key(parsed.raw),before:expected,after:parsed.raw};
  }
 
- // Case 1: Month has configured EXGO date slot(s) (each with required day + optional prefix).
  if(slots.length){
   if(parsed.iso){
    const matchedSlot=slots.find(s=>formatIsoDate(month.year,month.month,s.day)===parsed.iso);
    if(!matchedSlot)return {ok:false,before:expected,after:afterDisplay};
-   // Date matches; if this slot has a prefix configured AND Balance also states a prefix, verify it matches.
    if(matchedSlot.prefix&&parsed.prefix&&!prefixMatches(parsed.prefix,matchedSlot.prefix)){
     const slotExpected=`${parsed.iso} (${matchedSlot.prefix})`;
     return {ok:false,before:slotExpected,after:afterDisplay};
@@ -97,7 +95,6 @@ function checkMonthExgoMatch(month:any,o:any,fresh:any,calendar:any):{ok:boolean
    return {ok:true,before:expected,after:afterDisplay};
   }
 
-  // Balance only provides Month (+ optional Prefix), without a specific day.
   if(parsed.year!==Number(month.year)||parsed.month!==Number(month.month)){
    return {ok:false,before:expected,after:afterDisplay};
   }
@@ -108,11 +105,9 @@ function checkMonthExgoMatch(month:any,o:any,fresh:any,calendar:any):{ok:boolean
    }
    return {ok:true,before:expected,after:afterDisplay};
   }
-  // No prefix configured on the website slots, yet Balance omitted the required EXGO day.
   return {ok:false,before:expected,after:afterDisplay};
  }
 
- // Case 2: Legacy month without day slots.
  const legacyIso=monthIsoDate(month);
  if(legacyIso){
   if(parsed.iso){
@@ -130,8 +125,44 @@ function checkMonthExgoMatch(month:any,o:any,fresh:any,calendar:any):{ok:boolean
  return {ok:key(webExgoVal)===key(afterDisplay),before:webExgoVal,after:afterDisplay};
 }
 
+function buildNoticeOverrideMap(notices:any[]){
+ const map=new Map<string,Record<string,string>>();
+ for(const n of notices||[]){
+  if(!n?.sourceMonthId||!n?.poId)continue;
+  const k=noticeKey(n.sourceMonthId,n.poId);
+  const cols:Record<string,string>={...(map.get(k)||{})};
+  if(n.columnOverrides&&typeof n.columnOverrides==='object'){
+   for(const [col,val] of Object.entries(n.columnOverrides)){
+    if(String(val??'').trim())cols[key(col)]=String(val).trim();
+   }
+  }
+  if(String(n.newMonth||'').trim()){
+   cols['NEWMONTH']=String(n.newMonth).trim();
+  }
+  if(Object.keys(cols).length)map.set(k,cols);
+ }
+ return map;
+}
+
+function matchesNoticeOverride(overrides:Record<string,string>|undefined,field:string,label:string,fresh:any,afterDisplay:string):boolean{
+ if(!overrides)return false;
+ const noticed=overrides[key(field)]??overrides[key(label)];
+ if(!noticed)return false;
+ const n=key(noticed);
+ if(n===key(afterDisplay)||n===key(fresh[field]))return true;
+ if(field==='exgo'){
+  const parsedFresh=parseBalanceExgo(fresh.exgo);
+  const parsedNoticed=parseBalanceExgo(noticed);
+  if(parsedFresh.iso&&parsedNoticed.iso&&parsedFresh.iso===parsedNoticed.iso)return true;
+  if(!parsedFresh.iso&&!parsedNoticed.iso&&parsedFresh.month>0&&parsedFresh.month===parsedNoticed.month&&(!parsedNoticed.year||parsedFresh.year===parsedNoticed.year)&&prefixMatches(parsedFresh.prefix,parsedNoticed.prefix))return true;
+ }
+ return false;
+}
+
 function sizes(o:any){const map=new Map<string,number>();const list=o.source?.sizes,qty=o.source?.qty;if(Array.isArray(list)&&Array.isArray(qty)&&list.length===qty.length){list.forEach((s:any,i:number)=>map.set(String(+s.uk),+qty[i]));}else (o.sizes||[]).forEach((s:any,i:number)=>map.set(String(+s.uk),+(o.qty?.[i]||0)));return map;}
-export function reviewBalance(months:any[],orders:any[],company:string,calendar:any={}){
+
+export function reviewBalance(months:any[],orders:any[],company:string,calendar:any={},notices:any[]=[]){
+ const noticeMap=buildNoticeOverrideMap(notices);
  const byFactory=new Map<string,number[]>(),byOn=new Map<string,number[]>();
  const add=(map:Map<string,number[]>,k:string,i:number)=>{if(k)map.set(k,[...(map.get(k)||[]),i]);};
  orders.forEach((o,i)=>{add(byFactory,key(o.factoryPo),i);add(byOn,key(o.onPo),i);});
@@ -144,14 +175,19 @@ export function reviewBalance(months:any[],orders:any[],company:string,calendar:
    if(company==='CTC'&&candidates.length>1)matches=candidates.filter(i=>key(orders[i].mos)===key(o.mos));
    if(matches.length!==1){if(candidates.length)for(const i of candidates)uncertain.add(i);return {old:o,origin,status:candidates.length?'ambiguous':'missing',changes:[]};}
    const idx=matches[0],fresh=orders[idx];used.add(idx);const changes:any[]=[];
+   const overrides=noticeMap.get(noticeKey(month.id,o.id));
    for(const [field,label] of fields){
     if(field==='exgo'){
      const check=checkMonthExgoMatch(month,o,fresh,calendar);
-     if(!check.ok)changes.push({label,before:check.before,after:check.after,unverified:!!check.unverified});
+     if(!check.ok&&!matchesNoticeOverride(overrides,'exgo',label,fresh,check.after)){
+      changes.push({label,before:check.before,after:check.after,unverified:!!check.unverified});
+     }
      continue;
     }
     const compare=field==='gender'?genderKey:key;
-    if(compare(o[field])!==compare(fresh[field]))changes.push({label,before:String(o[field]??''),after:String(fresh[field]??''),unverified:!['factoryPo','onPo','sku','country','mos','total'].includes(field)&&!key(fresh[field])});
+    if(compare(o[field])!==compare(fresh[field])&&!matchesNoticeOverride(overrides,field,label,fresh,String(fresh[field]??''))){
+     changes.push({label,before:String(o[field]??''),after:String(fresh[field]??''),unverified:!['factoryPo','onPo','sku','country','mos','total'].includes(field)&&!key(fresh[field])});
+    }
    }
    const oldSizes=sizes(o),newSizes=sizes(fresh);for(const size of new Set([...oldSizes.keys(),...newSizes.keys()])){const a=oldSizes.get(size)||0,b=newSizes.get(size)||0;if(a!==b)changes.push({label:'UK '+size,before:String(a),after:String(b)});}
    return {old:o,fresh,origin,status:changes.some(c=>!c.unverified)?'changed':changes.length?'unverified':'same',changes};
@@ -245,7 +281,6 @@ function assignNewOrders(result:any,months:any[],calendar:any){
     if(target)matches=sameMonth.filter(m=>monthMatchesPrefix(m,target));
    }
   }
-  // If a single month in that calendar period has NO prefixes configured anywhere, allow standard Mid/End or unprefixed labels.
   if(!matches.length&&sameMonth.length===1){
    const onlyMonth=sameMonth[0];
    const hasAnyPrefix=getMonthExgoSlots(onlyMonth).some(s=>!!s.prefix)||!!String(onlyMonth.prefix||'').trim();
@@ -262,8 +297,18 @@ function assignNewOrders(result:any,months:any[],calendar:any){
 }
 
 // Refresh only the display result saved in this browser session; never modify POs.
-export function reclassifySavedBalance(result:any,months:any[]=[],calendar:any={}){const normalized={...result,reports:(result.reports||[]).map((report:any)=>({...report,rows:(report.rows||[]).map((row:any)=>{
- if(!['same','changed','unverified'].includes(row.status))return row;
- const changes=(row.changes||[]).filter((c:any)=>c.label!=='Gender'||genderKey(c.before)!==genderKey(c.after));
- return {...row,changes,status:changes.some((c:any)=>!c.unverified)?'changed':changes.length?'unverified':'same'};
-})}))};return months.length?assignNewOrders(normalized,months,calendar):normalized;}
+export function reclassifySavedBalance(result:any,months:any[]=[],calendar:any={},notices:any[]=[]){
+ const noticeMap=buildNoticeOverrideMap(notices);
+ const normalized={...result,reports:(result.reports||[]).map((report:any)=>({...report,rows:(report.rows||[]).map((row:any)=>{
+  if(!['same','changed','unverified'].includes(row.status))return row;
+  const overrides=row.old?.id&&report.month?.id?noticeMap.get(noticeKey(report.month.id,row.old.id)):undefined;
+  const changes=(row.changes||[]).filter((c:any)=>{
+   if(c.label==='Gender'&&genderKey(c.before)===genderKey(c.after))return false;
+   const fieldEntry=fields.find(([,lbl])=>lbl===c.label);
+   if(fieldEntry&&row.fresh&&matchesNoticeOverride(overrides,fieldEntry[0],c.label,row.fresh,c.after))return false;
+   return true;
+  });
+  return {...row,changes,status:changes.some((c:any)=>!c.unverified)?'changed':changes.length?'unverified':'same'};
+ })}))};
+ return months.length?assignNewOrders(normalized,months,calendar):normalized;
+}
