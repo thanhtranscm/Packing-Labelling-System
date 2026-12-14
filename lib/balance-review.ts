@@ -22,6 +22,7 @@ function parseBalanceExgo(rawValue:any,inferredYear=0,calendar:any={}){
  if(!raw)return {raw:'',iso:'',year:0,month:0,day:0,prefix:''};
  const upper=raw.toUpperCase();
 
+ // Extract embedded full date (YYYY-MM-DD, DD/MM/YYYY, or DD Mon YYYY) plus any accompanying prefix.
  let iso='',matchedSpan='';
  const ymd=/\b(20\d{2})[-/.](\d{1,2})[-/.](\d{1,2})\b/.exec(upper);
  if(ymd){
@@ -84,10 +85,12 @@ function checkMonthExgoMatch(month:any,o:any,fresh:any,calendar:any):{ok:boolean
   return {ok:key(expected)===key(parsed.raw),before:expected,after:parsed.raw};
  }
 
+ // Case 1: Month has configured EXGO date slot(s) (each with required day + optional prefix).
  if(slots.length){
   if(parsed.iso){
    const matchedSlot=slots.find(s=>formatIsoDate(month.year,month.month,s.day)===parsed.iso);
    if(!matchedSlot)return {ok:false,before:expected,after:afterDisplay};
+   // Date matches; if this slot has a prefix configured AND Balance also states a prefix, verify it matches.
    if(matchedSlot.prefix&&parsed.prefix&&!prefixMatches(parsed.prefix,matchedSlot.prefix)){
     const slotExpected=`${parsed.iso} (${matchedSlot.prefix})`;
     return {ok:false,before:slotExpected,after:afterDisplay};
@@ -95,6 +98,7 @@ function checkMonthExgoMatch(month:any,o:any,fresh:any,calendar:any):{ok:boolean
    return {ok:true,before:expected,after:afterDisplay};
   }
 
+  // Balance only provides Month (+ optional Prefix), without a specific day.
   if(parsed.year!==Number(month.year)||parsed.month!==Number(month.month)){
    return {ok:false,before:expected,after:afterDisplay};
   }
@@ -105,9 +109,11 @@ function checkMonthExgoMatch(month:any,o:any,fresh:any,calendar:any):{ok:boolean
    }
    return {ok:true,before:expected,after:afterDisplay};
   }
+  // No prefix configured on the website slots, yet Balance omitted the required EXGO day.
   return {ok:false,before:expected,after:afterDisplay};
  }
 
+ // Case 2: Legacy month without day slots.
  const legacyIso=monthIsoDate(month);
  if(legacyIso){
   if(parsed.iso){
@@ -136,8 +142,14 @@ function buildNoticeOverrideMap(notices:any[]){
     if(String(val??'').trim())cols[key(col)]=String(val).trim();
    }
   }
-  if(String(n.newMonth||'').trim()){
-   cols['NEWMONTH']=String(n.newMonth).trim();
+  const rawMonth=String(n.newMonth||'').trim();
+  if(rawMonth){
+   const cleanMonth=rawMonth.replace(/\[([^\]:]+):\s*([^\]]+)\]/g,(_,col,val)=>{
+    const c=key(col),v=String(val).trim();
+    if(c&&v)cols[c]=v;
+    return '';
+   }).replace(/\s*·\s*/g,' ').trim();
+   if(cleanMonth)cols['NEWMONTH']=cleanMonth;
   }
   if(Object.keys(cols).length)map.set(k,cols);
  }
@@ -281,6 +293,7 @@ function assignNewOrders(result:any,months:any[],calendar:any){
     if(target)matches=sameMonth.filter(m=>monthMatchesPrefix(m,target));
    }
   }
+  // If a single month in that calendar period has NO prefixes configured anywhere, allow standard Mid/End or unprefixed labels.
   if(!matches.length&&sameMonth.length===1){
    const onlyMonth=sameMonth[0];
    const hasAnyPrefix=getMonthExgoSlots(onlyMonth).some(s=>!!s.prefix)||!!String(onlyMonth.prefix||'').trim();
