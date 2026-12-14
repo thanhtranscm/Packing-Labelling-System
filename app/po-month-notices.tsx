@@ -138,11 +138,11 @@ export default function PoMonthNotices({workspace,language,company,admin=false,o
   }catch(e:any){setError(e.message);}finally{setSaving(false);}
  }
 
- async function saveColumnNotice(){
-  if(!admin||!selectedRows.length||!noticeColVal.trim())return;
+ async function saveColumnNotice(overrideVal?:string){
+  const val=String(overrideVal??noticeColVal).trim();
+  if(!admin||!selectedRows.length||!val)return;
   setSaving(true);setError('');
   try{
-   const val=noticeColVal.trim();
    await onSave(selectedRows.map((r:any)=>{
     const existing=noticeObjMap.get(r.key);
     const parsed=parseNoticeParts(existing?.newMonth||'');
@@ -206,7 +206,7 @@ export default function PoMonthNotices({workspace,language,company,admin=false,o
    </div>
 
    <div style={cardBoxStyle}>
-    <div style={{display:'grid',gridTemplateColumns:'168px minmax(150px, 1fr) auto',gap:'8px',alignItems:'end'}}>
+    <div style={{display:'grid',gridTemplateColumns:'168px minmax(150px, 1fr) auto auto',gap:'8px',alignItems:'end'}}>
      <label style={fieldStackStyle}>
       <span style={labelTextStyle}>{tr('Balance column','Cột trên Balance')}</span>
       <select style={{...controlBoxStyle,cursor:'pointer'}} value={noticeCol} onChange={e=>setNoticeCol(e.target.value)}>
@@ -215,8 +215,9 @@ export default function PoMonthNotices({workspace,language,company,admin=false,o
      </label>
      <label style={fieldStackStyle}>
       <span style={labelTextStyle}>{tr('New value in Balance','Giá trị mới trên Balance')}</span>
-      <input style={controlBoxStyle} placeholder={tr('e.g. MID NOV, END MAR…','VD: MID NOV, END MAR…')} value={noticeColVal} onChange={e=>setNoticeColVal(e.target.value)}/>
+      <input style={controlBoxStyle} placeholder={tr('e.g. MID NOV, END MAR, BLANK…','VD: MID NOV, END MAR, BLANK…')} value={noticeColVal} onChange={e=>setNoticeColVal(e.target.value)}/>
      </label>
+     <button type="button" style={actionBtnStyle} disabled={saving||!selectedRows.length} onClick={()=>void saveColumnNotice('BLANK')}>{tr('Mark Blank','Note trống')}</button>
      <button type="button" className="primary" style={actionBtnStyle} disabled={saving||!selectedRows.length||!noticeColVal.trim()} onClick={()=>void saveColumnNotice()}>{saving?tr('Saving…','Đang lưu…'):tr('Save column notice','Lưu thông tin cột')}</button>
     </div>
     <div style={{minHeight:'18px',lineHeight:'18px'}}/>
