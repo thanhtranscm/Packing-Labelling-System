@@ -2149,14 +2149,14 @@ export async function generatePhieuInWorkbook(
       const qtySum = entries.reduce((s, [, q]) => s + q, 0);
       const isMix = entries.length > 1;
       const sizeCellValue: string | number = isMix
-        ? entries.map(([sz, q]) => `${sz}(${q})`).join(', ')
+        ? entries.map(([sz, q]) => `${sz}(${q})`).join('\n')
         : Number.isFinite(Number(entries[0]?.[0]))
         ? Number(entries[0][0])
         : entries[0]?.[0] || '';
 
       const rIdx = startDataRow + idx;
       const row = ws.getRow(rIdx);
-      row.height = 38;
+      row.height = isMix ? Math.max(38, entries.length * 22 + 10) : 38;
       row.getCell(1).value = cNo;
       row.getCell(2).value = sizeCellValue;
       row.getCell(3).value = qtySum;
@@ -2174,7 +2174,11 @@ export async function generatePhieuInWorkbook(
           color: { argb: 'FF24364B' },
         };
         if (c <= 3) {
-          cell.alignment = { horizontal: 'center', vertical: 'middle' };
+          cell.alignment = {
+            horizontal: 'center',
+            vertical: 'middle',
+            ...(c === 2 && isMix ? { wrapText: true } : {}),
+          };
         } else {
           cell.alignment = { vertical: 'middle' };
         }

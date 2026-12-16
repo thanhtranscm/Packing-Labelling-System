@@ -162,6 +162,7 @@ type PpColumnKey =
 
 const DEFAULT_PRIMARY_LABEL = 'LightSpray Cloudmonster 3 Hyper';
 const DEFAULT_SECONDARY_LABEL = 'Tango';
+const ACTIVE_PRODUCT_LINE_STORAGE_KEY = 'pp_active_product_line';
 
 function normalizePoText(val: unknown): string {
   return String(val ?? '')
@@ -367,7 +368,7 @@ export default function PPPackingWorkspace({
   const ppInputRef = useRef<HTMLInputElement | null>(null);
   const standalonePpInputRef = useRef<HTMLInputElement | null>(null);
 
-  // Product Line Switcher ('primary' | 'secondary')
+  // Product Line Switcher ('primary' | 'secondary') - persisted across F5
   const [activeProductLine, setActiveProductLine] =
     useState<ProductLineKey>('primary');
   const [isRenameModalOpen, setIsRenameModalOpen] = useState(false);
@@ -422,6 +423,29 @@ export default function PPPackingWorkspace({
     (ppWorkspace.primaryProductLabel || '').trim() || DEFAULT_PRIMARY_LABEL;
   const secondaryButtonLabel =
     (ppWorkspace.secondaryProductLabel || '').trim() || DEFAULT_SECONDARY_LABEL;
+
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem(
+        ACTIVE_PRODUCT_LINE_STORAGE_KEY
+      );
+      if (saved === 'primary' || saved === 'secondary') {
+        setActiveProductLine(saved);
+      }
+    } catch {
+      // Ignore storage access errors
+    }
+  }, []);
+
+  const handleSelectProductLine = (nextLine: ProductLineKey) => {
+    setAlertModal(null);
+    setActiveProductLine(nextLine);
+    try {
+      window.localStorage.setItem(ACTIVE_PRODUCT_LINE_STORAGE_KEY, nextLine);
+    } catch {
+      // Ignore storage access errors
+    }
+  };
 
   useEffect(() => {
     if (!isAdmin && activeTab !== 'main') {
@@ -3587,20 +3611,21 @@ export default function PPPackingWorkspace({
 
   return (
     <>
-      {/* Top Product Line Switcher (Matches WSV / CTC Header Pill) */}
+      {/* Top Product Line Switcher: Equal dynamic width buttons matching label length */}
       <div className="mb-3 flex flex-wrap items-center">
-        <div className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white p-1 shadow-xs">
+        <div
+          className={`inline-grid max-w-full items-center gap-1 rounded-xl border border-slate-200 bg-white p-1 shadow-xs ${
+            isAdmin ? 'grid-cols-[1fr_1fr_auto]' : 'grid-cols-[1fr_1fr]'
+          }`}
+        >
           <button
             type="button"
             className={
               activeProductLine === 'primary'
-                ? 'primary !border-transparent !shadow-none shrink-0 whitespace-nowrap'
-                : '!border-transparent !bg-transparent !shadow-none shrink-0 whitespace-nowrap text-slate-700 hover:!bg-slate-100'
+                ? 'primary !border-transparent !shadow-none w-full justify-center whitespace-nowrap'
+                : '!border-transparent !bg-transparent !shadow-none w-full justify-center whitespace-nowrap text-slate-700 hover:!bg-slate-100'
             }
-            onClick={() => {
-              setAlertModal(null);
-              setActiveProductLine('primary');
-            }}
+            onClick={() => handleSelectProductLine('primary')}
           >
             {primaryButtonLabel}
           </button>
@@ -3609,13 +3634,10 @@ export default function PPPackingWorkspace({
             type="button"
             className={
               activeProductLine === 'secondary'
-                ? 'primary !border-transparent !shadow-none shrink-0 whitespace-nowrap'
-                : '!border-transparent !bg-transparent !shadow-none shrink-0 whitespace-nowrap text-slate-700 hover:!bg-slate-100'
+                ? 'primary !border-transparent !shadow-none w-full justify-center whitespace-nowrap'
+                : '!border-transparent !bg-transparent !shadow-none w-full justify-center whitespace-nowrap text-slate-700 hover:!bg-slate-100'
             }
-            onClick={() => {
-              setAlertModal(null);
-              setActiveProductLine('secondary');
-            }}
+            onClick={() => handleSelectProductLine('secondary')}
           >
             {secondaryButtonLabel}
           </button>
@@ -3623,7 +3645,7 @@ export default function PPPackingWorkspace({
           {isAdmin && (
             <button
               type="button"
-              className="!border-transparent !bg-transparent !shadow-none !px-2.5 shrink-0 text-slate-600 hover:!bg-slate-100 hover:text-slate-900"
+              className="!border-transparent !bg-transparent !shadow-none !px-2.5 justify-center text-slate-600 hover:!bg-slate-100 hover:text-slate-900"
               onClick={handleOpenRenameModal}
               title={vi ? 'Đổi tên mục đang chọn' : 'Rename active section'}
               aria-label={vi ? 'Đổi tên mục đang chọn' : 'Rename active section'}
