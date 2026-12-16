@@ -3557,7 +3557,7 @@ export default function PPPackingWorkspace({
   );
 
   // =========================================================================
-  // PRODUCT LINE SWITCHER BAR
+  // PRODUCT LINE SWITCHER BAR (MATCHES APP NATIVE BUTTONS)
   // =========================================================================
 
   const renderProductLineButton = (
@@ -3570,10 +3570,7 @@ export default function PPPackingWorkspace({
 
     if (isEditing) {
       return (
-        <div
-          key={target}
-          className="inline-flex items-center gap-1.5 rounded-xl border-2 border-[#087E8B] bg-white px-2.5 py-1.5 shadow-sm"
-        >
+        <div key={target} className="row items-center gap-1.5">
           <input
             type="text"
             value={draftLabelText}
@@ -3593,72 +3590,52 @@ export default function PPPackingWorkspace({
                 ? DEFAULT_PRIMARY_LABEL
                 : DEFAULT_SECONDARY_LABEL
             }
-            className="h-7 min-w-[210px] rounded-md border border-slate-300 bg-slate-50 px-2.5 text-xs font-bold text-[#14263D] focus:border-[#087E8B] focus:bg-white focus:outline-none"
+            style={{ width: '240px', maxWidth: '70vw' }}
           />
           <button
             type="button"
+            className="primary shrink-0"
             onClick={handleSaveButtonRename}
             title={vi ? 'Lưu tên' : 'Save name'}
-            className="inline-flex h-7 w-7 items-center justify-center rounded-md bg-[#087E8B] text-white hover:bg-[#066974]"
           >
-            <Check size={14} />
+            <Check size={15} className="shrink-0" />
           </button>
           <button
             type="button"
+            className="shrink-0"
             onClick={() => setEditingLabelTarget(null)}
             title={vi ? 'Hủy' : 'Cancel'}
-            className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-slate-200 bg-slate-100 text-slate-600 hover:bg-slate-200"
           >
-            <X size={14} />
+            <X size={15} className="shrink-0" />
           </button>
         </div>
       );
     }
 
     return (
-      <div
-        key={target}
-        className={`inline-flex items-center rounded-xl border transition-all ${
-          isActive
-            ? 'border-[#14263D] bg-[#14263D] text-white shadow-sm'
-            : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50'
-        }`}
-      >
+      <div key={target} className="inline-flex items-center gap-1">
         <button
           type="button"
+          className={`${isActive ? 'primary ' : ''}shrink-0 whitespace-nowrap tabular-nums`}
           onClick={() => {
             setAlertModal(null);
             setActiveProductLine(target);
           }}
-          className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-bold tracking-wide"
         >
-          <span>{label}</span>
-          <span
-            className={`rounded-full px-2 py-0.5 text-[11px] font-bold tabular-nums ${
-              isActive
-                ? 'bg-[#087E8B] text-white'
-                : 'bg-slate-100 text-slate-600'
-            }`}
-          >
-            {count}
+          <span>
+            {label} ({count})
           </span>
         </button>
 
         {isAdmin && (
           <button
             type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              handleStartRenameButton(target);
-            }}
+            className="shrink-0"
+            style={{ paddingLeft: '10px', paddingRight: '10px' }}
+            onClick={() => handleStartRenameButton(target)}
             title={vi ? 'Đổi tên mục này' : 'Rename this section'}
-            className={`mr-1.5 inline-flex h-7 w-7 items-center justify-center rounded-lg transition-colors ${
-              isActive
-                ? 'text-slate-300 hover:bg-white/15 hover:text-white'
-                : 'text-slate-400 hover:bg-slate-200/70 hover:text-slate-700'
-            }`}
           >
-            <Pencil size={13} />
+            <Pencil size={14} className="shrink-0" />
           </button>
         )}
       </div>
@@ -3668,7 +3645,7 @@ export default function PPPackingWorkspace({
   return (
     <>
       {/* Top Product Line Switcher */}
-      <div className="mb-3 flex flex-wrap items-center gap-2">
+      <div className="row wrap items-center gap-2.5 mb-3">
         {renderProductLineButton(
           'primary',
           primaryButtonLabel,
@@ -3737,10 +3714,12 @@ export default function PPPackingWorkspace({
               </div>
               <button
                 type="button"
+                className="shrink-0"
+                style={{ padding: '6px' }}
                 onClick={() => setPendingMasterImport(null)}
                 aria-label="Close"
               >
-                <X size={15} />
+                <X size={15} className="shrink-0" />
               </button>
             </div>
 
@@ -3861,10 +3840,12 @@ export default function PPPackingWorkspace({
               </div>
               <button
                 type="button"
+                className="shrink-0"
+                style={{ padding: '6px' }}
                 onClick={() => setConfirmClearTarget(null)}
                 aria-label="Close"
               >
-                <X size={15} />
+                <X size={15} className="shrink-0" />
               </button>
             </div>
 
@@ -3920,10 +3901,12 @@ export default function PPPackingWorkspace({
               </div>
               <button
                 type="button"
+                className="shrink-0"
+                style={{ padding: '6px' }}
                 onClick={() => setAlertModal(null)}
                 aria-label="Close"
               >
-                <X size={15} />
+                <X size={15} className="shrink-0" />
               </button>
             </div>
 
@@ -4000,10 +3983,12 @@ export default function PPPackingWorkspace({
                   </button>
                   <button
                     type="button"
+                    className="shrink-0"
+                    style={{ padding: '6px' }}
                     onClick={() => setIsShowModalOpen(false)}
                     aria-label="Close modal"
                   >
-                    <X size={16} />
+                    <X size={16} className="shrink-0" />
                   </button>
                 </div>
               </div>
