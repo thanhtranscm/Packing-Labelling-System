@@ -1681,6 +1681,16 @@ export function mergePPWorkspace(
     activeMasterRecords: Array.from(activeMasterMap.values()),
     databaseRows: Array.from(dbMap.values()),
     cartonRowsByPo: nextCartons,
+    standaloneDatabaseRows:
+      incoming.standaloneDatabaseRows ?? current.standaloneDatabaseRows ?? [],
+    standaloneCartonRowsByPo:
+      incoming.standaloneCartonRowsByPo ??
+      current.standaloneCartonRowsByPo ??
+      {},
+    primaryProductLabel:
+      incoming.primaryProductLabel ?? current.primaryProductLabel,
+    secondaryProductLabel:
+      incoming.secondaryProductLabel ?? current.secondaryProductLabel,
     selectedWsvPo: incoming.selectedWsvPo ?? current.selectedWsvPo ?? '',
     selectedFactoryPo:
       incoming.selectedFactoryPo ?? current.selectedFactoryPo ?? '',
@@ -1820,9 +1830,9 @@ export async function generatePhieuInWorkbook(
     const r5 = ws.getRow(5);
     r5.height = 24;
     r5.getCell(1).value = 'CUSTOMER PO';
-    r5.getCell(2).value = item.factoryPo || '—';
+    r5.getCell(2).value = item.factoryPo || '';
     r5.getCell(4).value = 'FACTORY PO';
-    r5.getCell(7).value = item.wsvPo || '—';
+    r5.getCell(7).value = item.wsvPo || '';
 
     [1, 4, 5, 6].forEach((c) => {
       const cell = r5.getCell(c);
@@ -1867,9 +1877,9 @@ export async function generatePhieuInWorkbook(
     const r7 = ws.getRow(7);
     r7.height = 24;
     r7.getCell(1).value = 'COLOR';
-    r7.getCell(2).value = item.colorWay || '—';
+    r7.getCell(2).value = item.colorWay || '';
     r7.getCell(4).value = 'BUYER ITEM';
-    r7.getCell(7).value = item.buyerItem || '—';
+    r7.getCell(7).value = item.buyerItem || '';
 
     [1, 4, 5, 6].forEach((c) => {
       const cell = r7.getCell(c);
@@ -2049,7 +2059,7 @@ export async function generatePhieuInWorkbook(
 
     [7, 8, 9, 10].forEach((c) => {
       const cell = r9.getCell(c);
-      if (c === 7) cell.value = item.country || '—';
+      if (c === 7) cell.value = item.country || '';
       cell.font = {
         name: 'Aptos',
         size: 12,

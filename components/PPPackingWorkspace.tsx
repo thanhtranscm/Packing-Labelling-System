@@ -4,11 +4,13 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowRight,
+  Check,
   ChevronLeft,
   ChevronRight,
   Download,
   Eye,
   FileSpreadsheet,
+  Pencil,
   RefreshCw,
   Search,
   Trash2,
@@ -118,6 +120,8 @@ interface PendingMasterImportState {
   changedItems: POChangeItem[];
 }
 
+type ProductLineKey = 'primary' | 'secondary';
+
 type ColumnKey =
   | 'wsvPo'
   | 'factoryPo'
@@ -128,6 +132,16 @@ type ColumnKey =
   | 'totalPairs'
   | 'checkStatus'
   | 'packingPlanNo';
+
+type StandaloneColumnKey =
+  | 'wsvPo'
+  | 'factoryPo'
+  | 'buyerItem'
+  | 'colorWay'
+  | 'totalCtns'
+  | 'totalPairs'
+  | 'checkStatus'
+  | 'ppSourceFile';
 
 type MasterColumnKey =
   | 'wsvPo'
@@ -146,6 +160,9 @@ type PpColumnKey =
   | 'totalCtns'
   | 'totalPairs'
   | 'linkedStatus';
+
+const DEFAULT_PRIMARY_LABEL = 'LightSpray Cloudmonster 3 Hyper';
+const DEFAULT_SECONDARY_LABEL = 'Tango';
 
 function normalizePoText(val: unknown): string {
   return String(val ?? '')
@@ -349,6 +366,14 @@ export default function PPPackingWorkspace({
 }: PPPackingWorkspaceProps) {
   const masterInputRef = useRef<HTMLInputElement | null>(null);
   const ppInputRef = useRef<HTMLInputElement | null>(null);
+  const standalonePpInputRef = useRef<HTMLInputElement | null>(null);
+
+  // Product Line Switcher ('primary' = LightSpray Cloudmonster 3 Hyper, 'secondary' = Tango)
+  const [activeProductLine, setActiveProductLine] =
+    useState<ProductLineKey>('primary');
+  const [editingLabelTarget, setEditingLabelTarget] =
+    useState<ProductLineKey | null>(null);
+  const [draftLabelText, setDraftLabelText] = useState('');
 
   const [activeTab, setActiveTab] = useState<'main' | 'master' | 'pp'>('main');
   const [isImporting, setIsImporting] = useState(false);
@@ -357,42 +382,65 @@ export default function PPPackingWorkspace({
   // Small popup modals (Alert, Confirm Clear All & Pending Master Diffs)
   const [alertModal, setAlertModal] = useState<AlertModalState | null>(null);
   const [confirmClearTarget, setConfirmClearTarget] = useState<
-    'main' | 'master' | null
+    'main' | 'master' | 'standalone' | null
   >(null);
   const [pendingMasterImport, setPendingMasterImport] =
     useState<PendingMasterImportState | null>(null);
 
-  // --- Tab 1: Packing List ---
+  // --- Product Line 1 (Primary) Tab 1: Packing List ---
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedKeys, setSelectedKeys] = useState<string[]>([]);
   const [filter, setFilter] = useState<Record<string, string[]>>({});
 
-  // --- Tab 2: Master File ---
+  // --- Product Line 1 (Primary) Tab 2: Master File ---
   const [masterSearchQuery, setMasterSearchQuery] = useState('');
   const [masterSelectedKeys, setMasterSelectedKeys] = useState<string[]>([]);
   const [masterFilter, setMasterFilter] = useState<Record<string, string[]>>({});
 
-  // --- Tab 3: Import PP ---
+  // --- Product Line 1 (Primary) Tab 3: Import PP ---
   const [ppSearchQuery, setPpSearchQuery] = useState('');
   const [ppSelectedIds, setPpSelectedIds] = useState<string[]>([]);
   const [ppFilter, setPpFilter] = useState<Record<string, string[]>>({});
 
-  // Modal Show
+  // --- Product Line 2 (Secondary - PP Only) ---
+  const [standaloneSearchQuery, setStandaloneSearchQuery] = useState('');
+  const [standaloneSelectedKeys, setStandaloneSelectedKeys] = useState<
+    string[]
+  >([]);
+  const [standaloneFilter, setStandaloneFilter] = useState<
+    Record<string, string[]>
+  >({});
+
+  // Modal Show (shared across both product lines)
   const [isShowModalOpen, setIsShowModalOpen] = useState(false);
+  const [modalSourceLine, setModalSourceLine] =
+    useState<ProductLineKey>('primary');
   const [modalPoKeys, setModalPoKeys] = useState<string[]>([]);
   const [activeModalKey, setActiveModalKey] = useState<string>('');
 
   const vi = language === 'VI';
 
+  const primaryButtonLabel =
+    (ppWorkspace.primaryProductLabel || '').trim() || DEFAULT_PRIMARY_LABEL;
+  const secondaryButtonLabel =
+    (ppWorkspace.secondaryProductLabel || '').trim() || DEFAULT_SECONDARY_LABEL;
+
   useEffect(() => {
     if (!isAdmin && activeTab !== 'main') {
       setActiveTab('main');
     }
-  }, [isAdmin, activeTab]);
+    if (!isAdmin && editingLabelTarget) {
+      setEditingLabelTarget(null);
+    }
+  }, [isAdmin, activeTab, editingLabelTarget]);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        if (editingLabelTarget) {
+          setEditingLabelTarget(null);
+          return;
+        }
         if (pendingMasterImport) {
           setPendingMasterImport(null);
           return;
@@ -410,7 +458,7 @@ export default function PPPackingWorkspace({
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [pendingMasterImport, alertModal, confirmClearTarget]);
+  }, [editingLabelTarget, pendingMasterImport, alertModal, confirmClearTarget]);
 
   useEffect(() => {
     if (!isShowModalOpen || !activeModalKey) return;
@@ -432,6 +480,54 @@ export default function PPPackingWorkspace({
     }, 5000);
     return () => window.clearInterval(timer);
   }, [onRefreshWorkspace, isAdmin]);
+
+  const handleStartRenameButton = (target: ProductLineKey) => {
+    if (!isAdmin) return;
+    setEditingLabelTarget(target);
+    setDraftLabelText(
+      target === 'primary' ? primaryButtonLabel : secondaryButtonLabel
+    );
+  };
+
+  const handleSaveButtonRename = async () => {
+    if (!isAdmin || !editingLabelTarget) return;
+    const target = editingLabelTarget;
+    const cleaned = draftLabelText.replace(/\s+/g, ' ').trim();
+    const finalLabel =
+      cleaned ||
+      (target === 'primary' ? DEFAULT_PRIMARY_LABEL : DEFAULT_SECONDARY_LABEL);
+
+    setEditingLabelTarget(null);
+
+    const currentVal =
+      target === 'primary' ? primaryButtonLabel : secondaryButtonLabel;
+    if (finalLabel === currentVal) return;
+
+    try {
+      await onSavePPWorkspace({
+        ...ppWorkspace,
+        primaryProductLabel:
+          target === 'primary' ? finalLabel : primaryButtonLabel,
+        secondaryProductLabel:
+          target === 'secondary' ? finalLabel : secondaryButtonLabel,
+        updatedAt: new Date().toISOString(),
+      });
+    } catch (err) {
+      setAlertModal({
+        title: vi ? 'Lỗi lưu tên mục' : 'Save Section Name Error',
+        message:
+          err instanceof Error
+            ? err.message
+            : vi
+            ? 'Không thể lưu tên nút mới.'
+            : 'Failed to save button name.',
+      });
+    }
+  };
+
+  // =========================================================================
+  // PRODUCT LINE 1 (PRIMARY): MASTER PLAN + PP DATA
+  // =========================================================================
 
   const parentMasterCountryMap = useMemo(() => {
     const byPair = new Map<string, string>();
@@ -514,7 +610,10 @@ export default function PPPackingWorkspace({
   }, [ppWorkspace.masterRecords, parentMasterCountryMap]);
 
   const activeMasterList = useMemo(() => {
-    const map = new Map<string, MasterPORecord & { key: string; country: string }>();
+    const map = new Map<
+      string,
+      MasterPORecord & { key: string; country: string }
+    >();
     for (const m of ppWorkspace.activeMasterRecords || []) {
       const w = cleanWsvPo(m.wsvPo);
       const f = cleanOnPo(m.factoryPo);
@@ -598,6 +697,69 @@ export default function PPPackingWorkspace({
       };
     });
   }, [activeMasterList, ppDataByPoKey]);
+
+  // =========================================================================
+  // PRODUCT LINE 2 (SECONDARY - PP ONLY, NO MASTER PLAN)
+  // =========================================================================
+
+  const standaloneCartonsMap = useMemo(() => {
+    const map = new Map<string, PPCartonRow[]>();
+    const rawMap = ppWorkspace.standaloneCartonRowsByPo || {};
+    for (const [rawKey, rows] of Object.entries(rawMap)) {
+      const [w = '', f = ''] = rawKey.split('__');
+      const key = normPoKey(w, f);
+      if (key !== '__') {
+        map.set(key, rows || []);
+      }
+    }
+    return map;
+  }, [ppWorkspace.standaloneCartonRowsByPo]);
+
+  const standalonePackingRows = useMemo<MainPORow[]>(() => {
+    const map = new Map<string, MainPORow>();
+    for (const d of ppWorkspace.standaloneDatabaseRows || []) {
+      const w = cleanWsvPo(d.wsvPo);
+      const f = cleanOnPo(d.factoryPo);
+      const key = normPoKey(w, f);
+      if (key === '__') continue;
+
+      const cartons = standaloneCartonsMap.get(key) || [];
+      const hasCartons = cartons.some((c) => Number(c.qty || 0) > 0);
+      const checkStatus: '' | 'CHECK' = d.sequenceValid === false ? 'CHECK' : '';
+
+      map.set(key, {
+        key,
+        wsvPo: w,
+        factoryPo: f,
+        buyerItem: d.buyerItem || '',
+        country: '',
+        colorWay: d.colorWay || '',
+        totalCtns: Number(d.totalCtns || 0),
+        totalPairs: Number(d.totalPairs || 0),
+        emptyCount: Number(d.emptyCount || 0),
+        sequenceValid: d.sequenceValid !== false,
+        sizeQty: { ...(d.sizeQty || {}) },
+        checkStatus,
+        packingPlanNo: '',
+        sourceFile: d.sourceFile || '',
+        ppSourceFile: d.sourceFile || '',
+        hasPp: hasCartons || Number(d.totalPairs || 0) > 0,
+      });
+    }
+    return Array.from(map.values());
+  }, [ppWorkspace.standaloneDatabaseRows, standaloneCartonsMap]);
+
+  const standaloneByPoKey = useMemo(() => {
+    const map = new Map<string, MainPORow>();
+    for (const r of standalonePackingRows) {
+      map.set(r.key, r);
+    }
+    return map;
+  }, [standalonePackingRows]);
+
+  // =========================================================================
+  // FILTERS & SELECTIONS: PRIMARY PRODUCT LINE
+  // =========================================================================
 
   const columns: [ColumnKey, string][] = [
     ['wsvPo', 'WSV PO'],
@@ -723,6 +885,147 @@ export default function PPPackingWorkspace({
       selectedRowsWithPp.length === validSelectedKeys.length,
     [validSelectedKeys.length, selectedRowsWithPp.length]
   );
+
+  // =========================================================================
+  // FILTERS & SELECTIONS: SECONDARY PRODUCT LINE (PP ONLY)
+  // =========================================================================
+
+  const standaloneColumns: [StandaloneColumnKey, string][] = [
+    ['wsvPo', 'WSV PO'],
+    ['factoryPo', 'ON PO'],
+    ['buyerItem', 'BUYER ITEM'],
+    ['colorWay', 'COLOR WAY'],
+    ['totalCtns', 'CTNS'],
+    ['totalPairs', 'PAIRS'],
+    ['checkStatus', 'CHECK'],
+    ['ppSourceFile', 'PP FILE'],
+  ];
+
+  const standaloneCellDisplayValue = (
+    row: MainPORow,
+    key: StandaloneColumnKey
+  ): string => {
+    if (key === 'totalCtns' || key === 'totalPairs') {
+      const num = Number(row[key] ?? 0);
+      return num > 0 ? String(num) : '—';
+    }
+    return String(row[key] || '—');
+  };
+
+  const standaloneFilterOptions = useMemo(() => {
+    return Object.fromEntries(
+      standaloneColumns.map(([key]) => {
+        const distinct = Array.from(
+          new Set(
+            standalonePackingRows.map((row) =>
+              standaloneCellDisplayValue(row, key)
+            )
+          )
+        ).sort((a, b) =>
+          key === 'totalCtns' || key === 'totalPairs'
+            ? a === '—'
+              ? -1
+              : b === '—'
+              ? 1
+              : Number(a) - Number(b)
+            : a.localeCompare(b)
+        );
+        return [key, distinct];
+      })
+    ) as Record<StandaloneColumnKey, string[]>;
+  }, [standalonePackingRows]);
+
+  const filteredStandaloneRows = useMemo(() => {
+    const q = standaloneSearchQuery.trim().toLowerCase();
+    return standalonePackingRows.filter((d) => {
+      if (q) {
+        const matchSearch = [
+          d.wsvPo,
+          d.factoryPo,
+          d.buyerItem,
+          d.colorWay,
+          d.ppSourceFile,
+          d.checkStatus,
+        ]
+          .join(' ')
+          .toLowerCase()
+          .includes(q);
+        if (!matchSearch) return false;
+      }
+
+      return standaloneColumns.every(([k]) => {
+        const sel = standaloneFilter[k];
+        if (!sel || sel.length === 0) return true;
+        return sel.includes(standaloneCellDisplayValue(d, k));
+      });
+    });
+  }, [standalonePackingRows, standaloneSearchQuery, standaloneFilter]);
+
+  const filteredStandaloneTotals = useMemo(() => {
+    let totalCtns = 0;
+    let totalPairs = 0;
+    for (const r of filteredStandaloneRows) {
+      totalCtns += Number(r.totalCtns || 0);
+      totalPairs += Number(r.totalPairs || 0);
+    }
+    return { totalCtns, totalPairs };
+  }, [filteredStandaloneRows]);
+
+  const validStandaloneSelectedKeys = useMemo(
+    () =>
+      standaloneSelectedKeys.filter((k) =>
+        standalonePackingRows.some((d) => d.key === k)
+      ),
+    [standaloneSelectedKeys, standalonePackingRows]
+  );
+
+  const standaloneSelectedKeySet = useMemo(
+    () => new Set(validStandaloneSelectedKeys),
+    [validStandaloneSelectedKeys]
+  );
+
+  const standaloneSelectedRows = useMemo(
+    () =>
+      standalonePackingRows.filter((d) => standaloneSelectedKeySet.has(d.key)),
+    [standalonePackingRows, standaloneSelectedKeySet]
+  );
+
+  const orderedStandaloneSelectedRows = useMemo(() => {
+    const visibleSelected = filteredStandaloneRows.filter((d) =>
+      standaloneSelectedKeySet.has(d.key)
+    );
+    const visibleSet = new Set(visibleSelected.map((d) => d.key));
+    const hiddenSelected = standaloneSelectedRows.filter(
+      (d) => !visibleSet.has(d.key)
+    );
+    return [...visibleSelected, ...hiddenSelected];
+  }, [
+    filteredStandaloneRows,
+    standaloneSelectedRows,
+    standaloneSelectedKeySet,
+  ]);
+
+  const standaloneSelectedWithCartons = useMemo(
+    () =>
+      standaloneSelectedRows.filter((d) =>
+        (standaloneCartonsMap.get(d.key) || []).some(
+          (c) => Number(c.qty || 0) > 0
+        )
+      ),
+    [standaloneSelectedRows, standaloneCartonsMap]
+  );
+
+  const allStandaloneSelectedReady = useMemo(
+    () =>
+      validStandaloneSelectedKeys.length > 0 &&
+      standaloneSelectedWithCartons.length ===
+        validStandaloneSelectedKeys.length,
+    [validStandaloneSelectedKeys.length, standaloneSelectedWithCartons.length]
+  );
+
+  // =========================================================================
+  // MASTER FILE & IMPORT PP (PRIMARY PRODUCT LINE)
+  // =========================================================================
 
   const masterColumns: [MasterColumnKey, string][] = [
     ['wsvPo', 'WSV PO'],
@@ -977,44 +1280,75 @@ export default function PPPackingWorkspace({
     );
   };
 
-  const handleOpenShowModal = (overrideKeys?: string[]) => {
-    if (!overrideKeys && !allSelectedHavePp) {
-      return;
+  const toggleSelectStandaloneRow = (key: string) => {
+    setStandaloneSelectedKeys((prev) =>
+      prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key]
+    );
+  };
+
+  // =========================================================================
+  // SHOW MODAL (SHARED FOR PRIMARY & SECONDARY)
+  // =========================================================================
+
+  const handleOpenShowModal = (
+    overrideKeys?: string[],
+    sourceLine: ProductLineKey = activeProductLine
+  ) => {
+    const sourceRows =
+      sourceLine === 'secondary' ? standalonePackingRows : mainPackingRows;
+    const sourceCartonsMap =
+      sourceLine === 'secondary' ? standaloneCartonsMap : normalizedCartonsMap;
+
+    if (!overrideKeys) {
+      const isReady =
+        sourceLine === 'secondary'
+          ? allStandaloneSelectedReady
+          : allSelectedHavePp;
+      if (!isReady) return;
     }
+
+    const defaultSelectedKeys =
+      sourceLine === 'secondary'
+        ? standaloneSelectedWithCartons.map((r) => r.key)
+        : selectedRowsWithPp.map((r) => r.key);
 
     const keysToOpen =
       overrideKeys && overrideKeys.length > 0
         ? overrideKeys.filter((k) =>
-            mainPackingRows.some(
+            sourceRows.some(
               (r) =>
                 r.key === k &&
                 r.hasPp &&
-                (normalizedCartonsMap.get(r.key) || []).some(
+                (sourceCartonsMap.get(r.key) || []).some(
                   (c) => Number(c.qty || 0) > 0
                 )
             )
           )
-        : selectedRowsWithPp.map((r) => r.key);
+        : defaultSelectedKeys;
 
     if (!keysToOpen.length) {
       setAlertModal({
         title: vi ? 'Chưa thể hiển thị' : 'Cannot Show Packing List',
         message: vi
-          ? 'Vui lòng chọn ít nhất 1 PO đã có dữ liệu PP liên kết.'
-          : 'Please select at least 1 PO with linked PP data.',
+          ? 'Vui lòng chọn ít nhất 1 PO đã có dữ liệu PP.'
+          : 'Please select at least 1 PO with PP carton data.',
       });
       return;
     }
 
     setAlertModal(null);
+    setModalSourceLine(sourceLine);
     setModalPoKeys(keysToOpen);
     setActiveModalKey(keysToOpen[0]);
     setIsShowModalOpen(true);
   };
 
+  const modalSourceRows =
+    modalSourceLine === 'secondary' ? standalonePackingRows : mainPackingRows;
+
   const activeModalRow = useMemo(
-    () => mainPackingRows.find((d) => d.key === activeModalKey) || null,
-    [mainPackingRows, activeModalKey]
+    () => modalSourceRows.find((d) => d.key === activeModalKey) || null,
+    [modalSourceRows, activeModalKey]
   );
 
   const activeModalIndex = useMemo(() => {
@@ -1024,8 +1358,17 @@ export default function PPPackingWorkspace({
 
   const activeModalCartons = useMemo(() => {
     if (!activeModalKey) return [];
-    return normalizedCartonsMap.get(activeModalKey) || [];
-  }, [normalizedCartonsMap, activeModalKey]);
+    const map =
+      modalSourceLine === 'secondary'
+        ? standaloneCartonsMap
+        : normalizedCartonsMap;
+    return map.get(activeModalKey) || [];
+  }, [
+    modalSourceLine,
+    standaloneCartonsMap,
+    normalizedCartonsMap,
+    activeModalKey,
+  ]);
 
   const activeModalSizeSummary = useMemo(() => {
     const bySize = new Map<string, number>();
@@ -1104,6 +1447,10 @@ export default function PPPackingWorkspace({
       return sum + Math.max(0, cap - r.totalQty);
     }, 0);
   }, [groupedModalCartons, activeModalRow]);
+
+  // =========================================================================
+  // HANDLERS: PRIMARY PRODUCT LINE
+  // =========================================================================
 
   const applyMasterImportRecords = async (
     recordsToApply: MasterPORecord[]
@@ -1618,6 +1965,10 @@ export default function PPPackingWorkspace({
         activeMasterRecords: [],
         databaseRows: ppWorkspace.databaseRows || [],
         cartonRowsByPo: ppWorkspace.cartonRowsByPo || {},
+        standaloneDatabaseRows: ppWorkspace.standaloneDatabaseRows || [],
+        standaloneCartonRowsByPo: ppWorkspace.standaloneCartonRowsByPo || {},
+        primaryProductLabel: primaryButtonLabel,
+        secondaryProductLabel: secondaryButtonLabel,
         updatedAt: new Date().toISOString(),
       });
     } catch (err) {
@@ -1635,6 +1986,212 @@ export default function PPPackingWorkspace({
     }
   };
 
+  // =========================================================================
+  // HANDLERS: SECONDARY PRODUCT LINE (PP ONLY)
+  // =========================================================================
+
+  const handleImportStandalonePPFiles = async (
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const files = Array.from(e.target.files || []);
+    e.target.value = '';
+    if (!files.length || !isAdmin) return;
+
+    setIsImporting(true);
+    setAlertModal(null);
+
+    try {
+      const batchDbRows: PPDatabaseRow[] = [];
+      const batchCartonsByPo: Record<string, PPCartonRow[]> = {};
+      const duplicateOnWebLabels: string[] = [];
+      const duplicateInBatchLabels: string[] = [];
+      const seenInBatch = new Set<string>();
+
+      for (const file of files) {
+        const buf = await file.arrayBuffer();
+        const parsed = await parseSinglePPBuffer(
+          buf,
+          file.name,
+          vi ? 'vi' : 'en'
+        );
+        for (const dbRow of parsed.databaseRows) {
+          const cleanW = cleanWsvPo(dbRow.wsvPo);
+          const cleanF = cleanOnPo(dbRow.factoryPo);
+          const cleanKey = normPoKey(cleanW, cleanF);
+          const poLabel = cleanF ? `${cleanW} · ${cleanF}` : cleanW;
+
+          if (standaloneByPoKey.has(cleanKey)) {
+            if (!duplicateOnWebLabels.includes(poLabel)) {
+              duplicateOnWebLabels.push(poLabel);
+            }
+          } else if (seenInBatch.has(cleanKey)) {
+            if (!duplicateInBatchLabels.includes(poLabel)) {
+              duplicateInBatchLabels.push(poLabel);
+            }
+          }
+          seenInBatch.add(cleanKey);
+
+          batchDbRows.push({
+            ...dbRow,
+            wsvPo: cleanW,
+            factoryPo: cleanF,
+            id: `${cleanKey}__${file.name}`,
+          });
+        }
+        for (const [poKey, cartons] of Object.entries(parsed.cartonRowsByPo)) {
+          const [rawW = '', rawF = ''] = poKey.split('__');
+          const cleanW = cleanWsvPo(rawW);
+          const cleanF = cleanOnPo(rawF);
+          const cleanKey = normPoKey(cleanW, cleanF);
+          const normalizedCartons = (cartons || []).map((c) => ({
+            ...c,
+            wsvPo: cleanW,
+            factoryPo: cleanF,
+          }));
+          batchCartonsByPo[cleanKey] = mergeCartonListsSafely(
+            batchCartonsByPo[cleanKey] || [],
+            normalizedCartons
+          );
+        }
+      }
+
+      if (duplicateOnWebLabels.length > 0) {
+        setAlertModal({
+          title: vi ? 'Không thể nhập PP' : 'Cannot Import PP',
+          message: vi
+            ? `Có ${duplicateOnWebLabels.length} PO đã tồn tại trong mục ${secondaryButtonLabel}. Toàn bộ lần nhập đã bị hủy.`
+            : `${duplicateOnWebLabels.length} PO(s) already exist in ${secondaryButtonLabel}. The entire batch was cancelled.`,
+          items: duplicateOnWebLabels,
+          hint: vi
+            ? 'Xóa PO cũ trước rồi nhập lại.'
+            : 'Delete existing PO records first, then re-import.',
+        });
+        return;
+      }
+
+      if (duplicateInBatchLabels.length > 0) {
+        setAlertModal({
+          title: vi ? 'File chọn bị trùng PO' : 'Duplicate POs Selected',
+          message: vi
+            ? `Có ${duplicateInBatchLabels.length} PO bị trùng giữa các file vừa chọn. Toàn bộ lần nhập đã bị hủy.`
+            : `${duplicateInBatchLabels.length} PO(s) are duplicated across the selected files. The entire batch was cancelled.`,
+          items: duplicateInBatchLabels,
+          hint: vi
+            ? 'Chỉ chọn 1 file PP duy nhất cho mỗi PO.'
+            : 'Select only one PP file per PO.',
+        });
+        return;
+      }
+
+      const dbMap = new Map<string, PPDatabaseRow>();
+      for (const existing of ppWorkspace.standaloneDatabaseRows || []) {
+        dbMap.set(normPoKey(existing.wsvPo, existing.factoryPo), existing);
+      }
+      for (const added of batchDbRows) {
+        dbMap.set(normPoKey(added.wsvPo, added.factoryPo), added);
+      }
+
+      const nextCartons: Record<string, PPCartonRow[]> = {
+        ...(ppWorkspace.standaloneCartonRowsByPo || {}),
+      };
+      for (const [k, rows] of Object.entries(batchCartonsByPo)) {
+        nextCartons[k] = mergeCartonListsSafely(nextCartons[k] || [], rows);
+      }
+
+      await onSavePPWorkspace({
+        ...ppWorkspace,
+        standaloneDatabaseRows: Array.from(dbMap.values()),
+        standaloneCartonRowsByPo: nextCartons,
+        updatedAt: new Date().toISOString(),
+      });
+    } catch (err) {
+      setAlertModal({
+        title: vi ? 'Lỗi nhập file PP' : 'PP Import Error',
+        message:
+          err instanceof Error
+            ? err.message
+            : vi
+            ? 'Không thể đọc dữ liệu từ file PP đã chọn.'
+            : 'Failed to import PP files.',
+      });
+    } finally {
+      setIsImporting(false);
+    }
+  };
+
+  const handleDeleteSelectedStandalonePOs = async () => {
+    if (!isAdmin || validStandaloneSelectedKeys.length === 0) return;
+
+    setIsImporting(true);
+    setAlertModal(null);
+
+    try {
+      const removeSet = new Set(validStandaloneSelectedKeys);
+      const nextDbRows = (ppWorkspace.standaloneDatabaseRows || []).filter(
+        (d) => !removeSet.has(normPoKey(d.wsvPo, d.factoryPo))
+      );
+
+      const nextCartons: Record<string, PPCartonRow[]> = {};
+      for (const [rawKey, rows] of Object.entries(
+        ppWorkspace.standaloneCartonRowsByPo || {}
+      )) {
+        const [w = '', f = ''] = rawKey.split('__');
+        const k = normPoKey(w, f);
+        if (!removeSet.has(k)) {
+          nextCartons[rawKey] = rows;
+        }
+      }
+
+      await onSavePPWorkspace({
+        ...ppWorkspace,
+        standaloneDatabaseRows: nextDbRows,
+        standaloneCartonRowsByPo: nextCartons,
+        updatedAt: new Date().toISOString(),
+      });
+
+      setStandaloneSelectedKeys([]);
+    } catch (err) {
+      setAlertModal({
+        title: vi ? 'Lỗi xóa PO' : 'Delete Error',
+        message:
+          err instanceof Error
+            ? err.message
+            : vi
+            ? 'Không thể xóa các PO đã chọn.'
+            : 'Failed to delete selected POs.',
+      });
+    } finally {
+      setIsImporting(false);
+    }
+  };
+
+  const handleClearStandaloneData = async () => {
+    if (!isAdmin) return;
+    setIsImporting(true);
+    setAlertModal(null);
+    setStandaloneSelectedKeys([]);
+    try {
+      await onSavePPWorkspace({
+        ...ppWorkspace,
+        standaloneDatabaseRows: [],
+        standaloneCartonRowsByPo: {},
+        updatedAt: new Date().toISOString(),
+      });
+    } catch (err) {
+      setAlertModal({
+        title: vi ? 'Lỗi xóa dữ liệu' : 'Clear Error',
+        message:
+          err instanceof Error
+            ? err.message
+            : vi
+            ? `Không thể xóa danh sách ${secondaryButtonLabel}.`
+            : `Failed to clear ${secondaryButtonLabel} data.`,
+      });
+    } finally {
+      setIsImporting(false);
+    }
+  };
+
   const handleConfirmClearAll = async () => {
     const target = confirmClearTarget;
     setConfirmClearTarget(null);
@@ -1642,23 +2199,41 @@ export default function PPPackingWorkspace({
       await handleClearData();
     } else if (target === 'master') {
       await handleClearMasterData();
+    } else if (target === 'standalone') {
+      await handleClearStandaloneData();
     }
   };
 
-  const handleExportPackingList = async (overrideRows?: MainPORow[]) => {
-    if (!overrideRows && !allSelectedHavePp) {
-      return;
+  // =========================================================================
+  // EXPORT HANDLERS (SHARED ACROSS BOTH PRODUCT LINES)
+  // =========================================================================
+
+  const handleExportPackingList = async (
+    overrideRows?: MainPORow[],
+    sourceLine: ProductLineKey = activeProductLine
+  ) => {
+    const cartonsSourceMap =
+      sourceLine === 'secondary' ? standaloneCartonsMap : normalizedCartonsMap;
+
+    if (!overrideRows) {
+      const ready =
+        sourceLine === 'secondary'
+          ? allStandaloneSelectedReady
+          : allSelectedHavePp;
+      if (!ready) return;
     }
 
     const candidateRows =
       overrideRows && overrideRows.length > 0
         ? overrideRows
+        : sourceLine === 'secondary'
+        ? orderedStandaloneSelectedRows
         : orderedSelectedRows;
 
     const targetRows = candidateRows.filter(
       (d) =>
         d.hasPp &&
-        (normalizedCartonsMap.get(d.key) || []).some(
+        (cartonsSourceMap.get(d.key) || []).some(
           (c) => Number(c.qty || 0) > 0
         )
     );
@@ -1670,8 +2245,8 @@ export default function PPPackingWorkspace({
       setAlertModal({
         title: vi ? 'Chưa thể xuất file' : 'Cannot Export',
         message: vi
-          ? 'Vui lòng chọn ít nhất 1 PO đã liên kết PP.'
-          : 'Please select at least 1 PO linked with PP data.',
+          ? 'Vui lòng chọn ít nhất 1 PO đã có dữ liệu PP.'
+          : 'Please select at least 1 PO with PP carton data.',
       });
       return;
     }
@@ -1684,8 +2259,8 @@ export default function PPPackingWorkspace({
         factoryPo: row.factoryPo,
         buyerItem: row.buyerItem,
         colorWay: row.colorWay,
-        country: row.country,
-        cartons: normalizedCartonsMap.get(row.key) || [],
+        country: row.country || '',
+        cartons: cartonsSourceMap.get(row.key) || [],
       }));
 
       const buffer = await generatePhieuInWorkbook(items);
@@ -1716,22 +2291,28 @@ export default function PPPackingWorkspace({
     }
   };
 
-  const handleExportSelectedPOExcel = async () => {
-    if (orderedSelectedRows.length === 0) return;
+  const handleExportSelectedPOExcel = async (
+    sourceLine: ProductLineKey = activeProductLine
+  ) => {
+    const rowsToExport =
+      sourceLine === 'secondary'
+        ? orderedStandaloneSelectedRows
+        : orderedSelectedRows;
+    if (rowsToExport.length === 0) return;
 
     setIsExporting(true);
     setAlertModal(null);
     try {
       const buffer = await generateSelectedPOListWorkbook(
-        orderedSelectedRows.map((row) => ({
+        rowsToExport.map((row) => ({
           wsvPo: row.wsvPo,
           factoryPo: row.factoryPo,
           buyerItem: row.buyerItem,
-          country: row.country,
+          country: row.country || '',
           colorWay: row.colorWay,
           totalCtns: row.totalCtns,
           totalPairs: row.totalPairs,
-          packingPlanNo: row.packingPlanNo,
+          packingPlanNo: row.packingPlanNo || '',
         }))
       );
       const blob = new Blob([buffer], {
@@ -1741,9 +2322,9 @@ export default function PPPackingWorkspace({
       const a = document.createElement('a');
       a.href = url;
       a.download =
-        orderedSelectedRows.length === 1
-          ? `PO_List_${orderedSelectedRows[0].wsvPo}_${orderedSelectedRows[0].factoryPo}.xlsx`
-          : `PO_List_${orderedSelectedRows.length}_POs.xlsx`;
+        rowsToExport.length === 1
+          ? `PO_List_${rowsToExport[0].wsvPo}_${rowsToExport[0].factoryPo}.xlsx`
+          : `PO_List_${rowsToExport.length}_POs.xlsx`;
       a.click();
       URL.revokeObjectURL(url);
     } catch (err) {
@@ -1760,6 +2341,10 @@ export default function PPPackingWorkspace({
       setIsExporting(false);
     }
   };
+
+  // =========================================================================
+  // RENDERERS: PRODUCT LINE 1 (PRIMARY)
+  // =========================================================================
 
   const renderMainPackingListPanel = () => (
     <section className="panel">
@@ -1794,7 +2379,7 @@ export default function PPPackingWorkspace({
             type="button"
             className="primary shrink-0 whitespace-nowrap"
             disabled={!allSelectedHavePp}
-            onClick={() => handleOpenShowModal()}
+            onClick={() => handleOpenShowModal(undefined, 'primary')}
           >
             <Eye size={16} />
             <span>Show</span>
@@ -1805,7 +2390,7 @@ export default function PPPackingWorkspace({
             type="button"
             className="export-usage shrink-0 whitespace-nowrap"
             disabled={isExporting || !allSelectedHavePp}
-            onClick={() => handleExportPackingList()}
+            onClick={() => handleExportPackingList(undefined, 'primary')}
           >
             <Download size={16} />
             <span>{vi ? 'Xuất Packing List' : 'Export Packing List'}</span>
@@ -1816,7 +2401,7 @@ export default function PPPackingWorkspace({
             type="button"
             className="orange shrink-0 whitespace-nowrap"
             disabled={isExporting || validSelectedKeys.length === 0}
-            onClick={handleExportSelectedPOExcel}
+            onClick={() => handleExportSelectedPOExcel('primary')}
           >
             <FileSpreadsheet size={16} />
             <span>{vi ? 'Xuất danh sách PO' : 'Export PO List'}</span>
@@ -1985,7 +2570,7 @@ export default function PPPackingWorkspace({
                   }}
                   onDoubleClick={() => {
                     if (hasCartons) {
-                      handleOpenShowModal([d.key]);
+                      handleOpenShowModal([d.key], 'primary');
                     }
                   }}
                 >
@@ -2638,34 +3223,495 @@ export default function PPPackingWorkspace({
     </section>
   );
 
+  // =========================================================================
+  // RENDERER: PRODUCT LINE 2 (SECONDARY - PP ONLY)
+  // =========================================================================
+
+  const renderStandalonePackingListPanel = () => (
+    <section className="panel">
+      <div className="panel-body">
+        <div className="row wrap items-center">
+          {isAdmin && (
+            <>
+              <input
+                ref={standalonePpInputRef}
+                type="file"
+                accept=".xlsx,.xls"
+                multiple
+                hidden
+                onChange={handleImportStandalonePPFiles}
+              />
+              <button
+                type="button"
+                className="primary shrink-0 whitespace-nowrap"
+                disabled={isImporting}
+                onClick={() => standalonePpInputRef.current?.click()}
+              >
+                <FileSpreadsheet size={16} />
+                <span>{vi ? 'Nhập PP' : 'Import PP'}</span>
+              </button>
+
+              <button
+                type="button"
+                className="danger shrink-0 whitespace-nowrap"
+                disabled={isImporting || validStandaloneSelectedKeys.length === 0}
+                onClick={handleDeleteSelectedStandalonePOs}
+              >
+                <Trash2 size={16} />
+                <span>{vi ? 'Xóa mục đã chọn' : 'Delete selected'}</span>
+                <ButtonCountSlot count={validStandaloneSelectedKeys.length} />
+              </button>
+
+              <button
+                type="button"
+                className="danger shrink-0 whitespace-nowrap"
+                disabled={isImporting || standalonePackingRows.length === 0}
+                onClick={() => setConfirmClearTarget('standalone')}
+              >
+                <Trash2 size={16} />
+                <span>{vi ? 'Xóa toàn bộ' : 'Clear All'}</span>
+              </button>
+            </>
+          )}
+
+          <button
+            type="button"
+            className="primary shrink-0 whitespace-nowrap"
+            disabled={!allStandaloneSelectedReady}
+            onClick={() => handleOpenShowModal(undefined, 'secondary')}
+          >
+            <Eye size={16} />
+            <span>Show</span>
+            <ButtonCountSlot count={validStandaloneSelectedKeys.length} />
+          </button>
+
+          <button
+            type="button"
+            className="export-usage shrink-0 whitespace-nowrap"
+            disabled={isExporting || !allStandaloneSelectedReady}
+            onClick={() => handleExportPackingList(undefined, 'secondary')}
+          >
+            <Download size={16} />
+            <span>{vi ? 'Xuất Packing List' : 'Export Packing List'}</span>
+            <ButtonCountSlot count={validStandaloneSelectedKeys.length} />
+          </button>
+
+          <button
+            type="button"
+            className="orange shrink-0 whitespace-nowrap"
+            disabled={isExporting || validStandaloneSelectedKeys.length === 0}
+            onClick={() => handleExportSelectedPOExcel('secondary')}
+          >
+            <FileSpreadsheet size={16} />
+            <span>{vi ? 'Xuất danh sách PO' : 'Export PO List'}</span>
+            <ButtonCountSlot count={validStandaloneSelectedKeys.length} />
+          </button>
+
+          <div className="row grow" style={{ minWidth: '220px' }}>
+            <Search size={16} />
+            <input
+              className="grow"
+              type="text"
+              value={standaloneSearchQuery}
+              onChange={(e) => setStandaloneSearchQuery(e.target.value)}
+              placeholder={
+                vi
+                  ? 'Tìm WSV PO, ON PO, Buyer Item, Color, PP File...'
+                  : 'Search WSV PO, ON PO, Buyer Item, Color, PP File...'
+              }
+            />
+          </div>
+        </div>
+      </div>
+
+      <div className="toolbar">
+        <span className="tabular-nums whitespace-nowrap">
+          {vi ? 'Tổng PO' : 'Total POs'}:{' '}
+          <b className="inline-block min-w-[3ch] text-left tabular-nums">
+            {standalonePackingRows.length}
+          </b>{' '}
+          · {vi ? 'PO đã chọn' : 'Selected POs'}:{' '}
+          <b className="inline-block min-w-[3ch] text-left tabular-nums">
+            {validStandaloneSelectedKeys.length}
+          </b>{' '}
+          · {vi ? 'PO đang hiện' : 'Visible POs'}:{' '}
+          <b className="inline-block min-w-[3ch] text-left tabular-nums">
+            {filteredStandaloneRows.length}
+          </b>
+        </span>
+        <div className="row shrink-0">
+          <button
+            type="button"
+            className="shrink-0 whitespace-nowrap"
+            onClick={() =>
+              setStandaloneSelectedKeys([
+                ...new Set([
+                  ...validStandaloneSelectedKeys,
+                  ...filteredStandaloneRows.map((o) => o.key),
+                ]),
+              ])
+            }
+          >
+            {vi ? 'Chọn tất cả đang hiện' : 'Select all shown'}
+          </button>
+          <button
+            type="button"
+            className="shrink-0 whitespace-nowrap"
+            onClick={() =>
+              setStandaloneSelectedKeys(
+                validStandaloneSelectedKeys.filter(
+                  (id) => !filteredStandaloneRows.some((o) => o.key === id)
+                )
+              )
+            }
+          >
+            {vi ? 'Bỏ chọn tất cả' : 'Unselect all shown'}
+          </button>
+          <button
+            type="button"
+            className="shrink-0 whitespace-nowrap"
+            onClick={() => {
+              setStandaloneFilter({});
+              setStandaloneSearchQuery('');
+            }}
+          >
+            {vi ? 'Xóa bộ lọc' : 'Clear Filter'}
+          </button>
+        </div>
+      </div>
+
+      <div className="po-scroll full-po-list overflow-x-auto">
+        <Table className="w-full table-fixed border-collapse">
+          <colgroup>
+            {[3, 13, 13, 14, 15, 8, 9, 7, 18].map((width, i) => (
+              <col key={i} style={{ width: width + '%' }} />
+            ))}
+          </colgroup>
+          <TableHeader>
+            <TableRow className="h-11 box-border">
+              <TableHead className="h-11 box-border overflow-hidden py-0 align-middle">
+                <div className="po-column-heading po-select-heading">✓</div>
+                <div className="po-filter-space" aria-hidden="true" />
+              </TableHead>
+              {standaloneColumns.map(([key, label]) => {
+                const isNumCol = key === 'totalCtns' || key === 'totalPairs';
+                return (
+                  <TableHead
+                    key={key}
+                    className="h-11 box-border overflow-hidden py-0 align-middle"
+                  >
+                    <div
+                      className={
+                        isNumCol
+                          ? 'po-column-heading truncate text-center'
+                          : 'po-column-heading truncate'
+                      }
+                    >
+                      {label}
+                    </div>
+                    <ColumnFilter
+                      label={label}
+                      values={standaloneFilterOptions[key] || []}
+                      numeric={isNumCol}
+                      selected={standaloneFilter[key] || []}
+                      language={language}
+                      display={(value) =>
+                        isNumCol
+                          ? value === '—'
+                            ? '—'
+                            : Number(value).toLocaleString()
+                          : value
+                      }
+                      onChange={(values) =>
+                        setStandaloneFilter((current) => ({
+                          ...current,
+                          [key]: values,
+                        }))
+                      }
+                    />
+                  </TableHead>
+                );
+              })}
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {!filteredStandaloneRows.length && (
+              <TableRow className="h-11 box-border">
+                <TableCell
+                  colSpan={standaloneColumns.length + 1}
+                  className="po-empty-result h-11 box-border py-0 align-middle"
+                >
+                  {vi
+                    ? `Chưa có dữ liệu PP nào trong mục ${secondaryButtonLabel}.`
+                    : `No PP files imported in ${secondaryButtonLabel} yet.`}
+                </TableCell>
+              </TableRow>
+            )}
+            {filteredStandaloneRows.map((d) => {
+              const isChecked = standaloneSelectedKeySet.has(d.key);
+              const hasCartons = (standaloneCartonsMap.get(d.key) || []).some(
+                (c) => Number(c.qty || 0) > 0
+              );
+
+              return (
+                <TableRow
+                  key={d.key}
+                  className="selectable-po-row h-11 box-border"
+                  data-selected={isChecked}
+                  onClick={(e) => {
+                    if (
+                      (e.target as HTMLElement).closest(
+                        'button,a,input,[role=checkbox]'
+                      )
+                    ) {
+                      return;
+                    }
+                    toggleSelectStandaloneRow(d.key);
+                  }}
+                  onDoubleClick={() => {
+                    if (hasCartons) {
+                      handleOpenShowModal([d.key], 'secondary');
+                    }
+                  }}
+                >
+                  <TableCell className="h-11 box-border overflow-hidden py-0 align-middle">
+                    <div className="flex items-center justify-center">
+                      <Checkbox
+                        aria-label={'Select ' + d.wsvPo}
+                        checked={isChecked}
+                        onCheckedChange={(c) =>
+                          setStandaloneSelectedKeys((prev) =>
+                            c
+                              ? [...new Set([...prev, d.key])]
+                              : prev.filter((k) => k !== d.key)
+                          )
+                        }
+                      />
+                    </div>
+                  </TableCell>
+                  <TableCell className="h-11 box-border truncate py-0 align-middle">
+                    <span className="po-number">{d.wsvPo || '—'}</span>
+                  </TableCell>
+                  <TableCell className="h-11 box-border truncate py-0 align-middle">
+                    {d.factoryPo || '—'}
+                  </TableCell>
+                  <TableCell className="h-11 box-border truncate py-0 align-middle">
+                    {d.buyerItem || '—'}
+                  </TableCell>
+                  <TableCell className="h-11 box-border truncate py-0 align-middle">
+                    {d.colorWay || '—'}
+                  </TableCell>
+                  <TableCell className="h-11 box-border overflow-hidden py-0 align-middle">
+                    <CenteredLeftAlignedNumber value={d.totalCtns} minCh={4} />
+                  </TableCell>
+                  <TableCell className="h-11 box-border overflow-hidden py-0 align-middle">
+                    <CenteredLeftAlignedNumber value={d.totalPairs} minCh={5} />
+                  </TableCell>
+                  <TableCell className="h-11 box-border truncate py-0 align-middle">
+                    {d.checkStatus === 'CHECK' && (
+                      <span className="badge status-Cancelled inline-flex items-center leading-none">
+                        CHECK
+                      </span>
+                    )}
+                  </TableCell>
+                  <TableCell className="h-11 box-border truncate py-0 align-middle text-slate-600">
+                    {d.ppSourceFile || '—'}
+                  </TableCell>
+                </TableRow>
+              );
+            })}
+          </TableBody>
+          <tfoot className="sticky bottom-0 z-10 border-t-2 border-slate-300 bg-slate-100/95 font-bold text-[#14263D] backdrop-blur-[1px]">
+            <TableRow className="h-11 box-border hover:bg-slate-100/95">
+              <TableCell
+                colSpan={5}
+                className="h-11 box-border px-4 py-0 text-right align-middle text-xs tracking-wider uppercase tabular-nums"
+              >
+                {vi
+                  ? `TỔNG (${filteredStandaloneRows.length.toLocaleString()} PO)`
+                  : `TOTAL (${filteredStandaloneRows.length.toLocaleString()} POs)`}
+              </TableCell>
+              <TableCell className="h-11 box-border overflow-hidden py-0 align-middle">
+                <CenteredLeftAlignedNumber
+                  value={filteredStandaloneTotals.totalCtns}
+                  minCh={4}
+                  showZero
+                />
+              </TableCell>
+              <TableCell className="h-11 box-border overflow-hidden py-0 align-middle">
+                <CenteredLeftAlignedNumber
+                  value={filteredStandaloneTotals.totalPairs}
+                  minCh={5}
+                  showZero
+                />
+              </TableCell>
+              <TableCell
+                colSpan={2}
+                className="h-11 box-border py-0 align-middle"
+              />
+            </TableRow>
+          </tfoot>
+        </Table>
+      </div>
+    </section>
+  );
+
+  // =========================================================================
+  // PRODUCT LINE SWITCHER BAR
+  // =========================================================================
+
+  const renderProductLineButton = (
+    target: ProductLineKey,
+    label: string,
+    count: number
+  ) => {
+    const isActive = activeProductLine === target;
+    const isEditing = isAdmin && editingLabelTarget === target;
+
+    if (isEditing) {
+      return (
+        <div
+          key={target}
+          className="inline-flex items-center gap-1.5 rounded-xl border-2 border-[#087E8B] bg-white px-2.5 py-1.5 shadow-sm"
+        >
+          <input
+            type="text"
+            value={draftLabelText}
+            autoFocus
+            onChange={(e) => setDraftLabelText(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                handleSaveButtonRename();
+              } else if (e.key === 'Escape') {
+                e.preventDefault();
+                setEditingLabelTarget(null);
+              }
+            }}
+            placeholder={
+              target === 'primary'
+                ? DEFAULT_PRIMARY_LABEL
+                : DEFAULT_SECONDARY_LABEL
+            }
+            className="h-7 min-w-[210px] rounded-md border border-slate-300 bg-slate-50 px-2.5 text-xs font-bold text-[#14263D] focus:border-[#087E8B] focus:bg-white focus:outline-none"
+          />
+          <button
+            type="button"
+            onClick={handleSaveButtonRename}
+            title={vi ? 'Lưu tên' : 'Save name'}
+            className="inline-flex h-7 w-7 items-center justify-center rounded-md bg-[#087E8B] text-white hover:bg-[#066974]"
+          >
+            <Check size={14} />
+          </button>
+          <button
+            type="button"
+            onClick={() => setEditingLabelTarget(null)}
+            title={vi ? 'Hủy' : 'Cancel'}
+            className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-slate-200 bg-slate-100 text-slate-600 hover:bg-slate-200"
+          >
+            <X size={14} />
+          </button>
+        </div>
+      );
+    }
+
+    return (
+      <div
+        key={target}
+        className={`inline-flex items-center rounded-xl border transition-all ${
+          isActive
+            ? 'border-[#14263D] bg-[#14263D] text-white shadow-sm'
+            : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50'
+        }`}
+      >
+        <button
+          type="button"
+          onClick={() => {
+            setAlertModal(null);
+            setActiveProductLine(target);
+          }}
+          className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-bold tracking-wide"
+        >
+          <span>{label}</span>
+          <span
+            className={`rounded-full px-2 py-0.5 text-[11px] font-bold tabular-nums ${
+              isActive
+                ? 'bg-[#087E8B] text-white'
+                : 'bg-slate-100 text-slate-600'
+            }`}
+          >
+            {count}
+          </span>
+        </button>
+
+        {isAdmin && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              handleStartRenameButton(target);
+            }}
+            title={vi ? 'Đổi tên mục này' : 'Rename this section'}
+            className={`mr-1.5 inline-flex h-7 w-7 items-center justify-center rounded-lg transition-colors ${
+              isActive
+                ? 'text-slate-300 hover:bg-white/15 hover:text-white'
+                : 'text-slate-400 hover:bg-slate-200/70 hover:text-slate-700'
+            }`}
+          >
+            <Pencil size={13} />
+          </button>
+        )}
+      </div>
+    );
+  };
+
   return (
     <>
-      {isAdmin ? (
-        <Tabs
-          value={activeTab}
-          onValueChange={(v) => {
-            setAlertModal(null);
-            setActiveTab(v as 'main' | 'master' | 'pp');
-          }}
-        >
-          <TabsList className="workspace-tabs">
-            <TabsTrigger value="main" className="tabular-nums">
-              {vi ? 'Packing List' : 'Packing List'} ({mainPackingRows.length})
-            </TabsTrigger>
-            <TabsTrigger value="master" className="tabular-nums">
-              Master File ({stagingMasterRecords.length})
-            </TabsTrigger>
-            <TabsTrigger value="pp" className="tabular-nums">
-              {vi ? 'Nhập PP' : 'Import PP'} ({ppSummaryRows.length})
-            </TabsTrigger>
-          </TabsList>
+      {/* Top Product Line Switcher */}
+      <div className="mb-3 flex flex-wrap items-center gap-2">
+        {renderProductLineButton(
+          'primary',
+          primaryButtonLabel,
+          mainPackingRows.length
+        )}
+        {renderProductLineButton(
+          'secondary',
+          secondaryButtonLabel,
+          standalonePackingRows.length
+        )}
+      </div>
 
-          <TabsContent value="main">{renderMainPackingListPanel()}</TabsContent>
-          <TabsContent value="master">{renderMasterFilePanel()}</TabsContent>
-          <TabsContent value="pp">{renderImportPpPanel()}</TabsContent>
-        </Tabs>
+      {/* Active Product Line Content */}
+      {activeProductLine === 'primary' ? (
+        isAdmin ? (
+          <Tabs
+            value={activeTab}
+            onValueChange={(v) => {
+              setAlertModal(null);
+              setActiveTab(v as 'main' | 'master' | 'pp');
+            }}
+          >
+            <TabsList className="workspace-tabs">
+              <TabsTrigger value="main" className="tabular-nums">
+                {vi ? 'Packing List' : 'Packing List'} ({mainPackingRows.length})
+              </TabsTrigger>
+              <TabsTrigger value="master" className="tabular-nums">
+                Master File ({stagingMasterRecords.length})
+              </TabsTrigger>
+              <TabsTrigger value="pp" className="tabular-nums">
+                {vi ? 'Nhập PP' : 'Import PP'} ({ppSummaryRows.length})
+              </TabsTrigger>
+            </TabsList>
+
+            <TabsContent value="main">{renderMainPackingListPanel()}</TabsContent>
+            <TabsContent value="master">{renderMasterFilePanel()}</TabsContent>
+            <TabsContent value="pp">{renderImportPpPanel()}</TabsContent>
+          </Tabs>
+        ) : (
+          renderMainPackingListPanel()
+        )
       ) : (
-        renderMainPackingListPanel()
+        renderStandalonePackingListPanel()
       )}
 
       {/* Confirm Changed POs Modal on Master Import */}
@@ -2827,9 +3873,13 @@ export default function PPPackingWorkspace({
                 ? vi
                   ? `Bạn có chắc muốn xóa toàn bộ ${mainPackingRows.length} PO khỏi Packing List không?`
                   : `Are you sure you want to clear all ${mainPackingRows.length} POs from Packing List?`
+                : confirmClearTarget === 'master'
+                ? vi
+                  ? `Bạn có chắc muốn xóa toàn bộ ${stagingMasterRecords.length} PO khỏi Master File không?`
+                  : `Are you sure you want to clear all ${stagingMasterRecords.length} POs from Master File?`
                 : vi
-                ? `Bạn có chắc muốn xóa toàn bộ ${stagingMasterRecords.length} PO khỏi Master File không?`
-                : `Are you sure you want to clear all ${stagingMasterRecords.length} POs from Master File?`}
+                ? `Bạn có chắc muốn xóa toàn bộ ${standalonePackingRows.length} PO khỏi mục ${secondaryButtonLabel} không?`
+                : `Are you sure you want to clear all ${standalonePackingRows.length} POs from ${secondaryButtonLabel}?`}
             </div>
 
             <div className="flex items-center justify-end gap-2 border-t border-slate-100 bg-slate-50 px-5 py-2.5">
@@ -2941,7 +3991,9 @@ export default function PPPackingWorkspace({
                   <button
                     type="button"
                     disabled={isExporting}
-                    onClick={() => handleExportPackingList([activeModalRow])}
+                    onClick={() =>
+                      handleExportPackingList([activeModalRow], modalSourceLine)
+                    }
                   >
                     <Download size={14} />
                     {vi ? 'Xuất PO này' : 'Export'}
@@ -2996,7 +4048,7 @@ export default function PPPackingWorkspace({
                 <div className="max-h-[116px] overflow-y-auto pr-1">
                   <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
                     {modalPoKeys.map((k) => {
-                      const po = mainPackingRows.find((r) => r.key === k);
+                      const po = modalSourceRows.find((r) => r.key === k);
                       if (!po) return null;
                       const active = k === activeModalKey;
                       return (

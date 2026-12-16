@@ -40,6 +40,10 @@ export interface PPWorkspaceState {
   activeMasterRecords?: MasterPORecord[];
   databaseRows: PPDatabaseRow[];
   cartonRowsByPo: Record<string, PPCartonRow[]>;
+  standaloneDatabaseRows?: PPDatabaseRow[];
+  standaloneCartonRowsByPo?: Record<string, PPCartonRow[]>;
+  primaryProductLabel?: string;
+  secondaryProductLabel?: string;
   selectedWsvPo: string;
   selectedFactoryPo: string;
   updatedAt: string;
@@ -82,6 +86,10 @@ export const EMPTY_PP_WORKSPACE: PPWorkspaceState = {
   activeMasterRecords: [],
   databaseRows: [],
   cartonRowsByPo: {},
+  standaloneDatabaseRows: [],
+  standaloneCartonRowsByPo: {},
+  primaryProductLabel: 'LightSpray Cloudmonster 3 Hyper',
+  secondaryProductLabel: 'Tango',
   selectedWsvPo: '',
   selectedFactoryPo: '',
   updatedAt: '',
