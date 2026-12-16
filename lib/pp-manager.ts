@@ -1738,29 +1738,29 @@ export async function generatePhieuInWorkbook(
         printTitlesRow: '1:15',
       },
       pageMargins: {
-        left: 0.4,
-        right: 0.4,
-        top: 0.35,
-        bottom: 0.4,
-        header: 0.2,
-        footer: 0.2,
+        left: 0.2,
+        right: 0.2,
+        top: 0.25,
+        bottom: 0.25,
+        header: 0.1,
+        footer: 0.1,
       },
     });
 
     ws.columns = [
-      { width: 17.5 },
-      { width: 21.5 },
+      { width: 14.5 },
+      { width: 16.5 },
       { width: 11.5 },
-      { width: 7.5 },
-      { width: 7.5 },
-      { width: 7.5 },
-      { width: 7.5 },
-      { width: 7.5 },
-      { width: 7.5 },
-      { width: 7.5 },
-      { width: 7.5 },
-      { width: 7.5 },
-      { width: 7.5 },
+      { width: 5.2 },
+      { width: 5.2 },
+      { width: 5.2 },
+      { width: 5.2 },
+      { width: 5.2 },
+      { width: 5.2 },
+      { width: 5.2 },
+      { width: 5.2 },
+      { width: 5.2 },
+      { width: 5.2 },
     ];
 
     ws.mergeCells('A1:M2');
@@ -1768,7 +1768,7 @@ export async function generatePhieuInWorkbook(
     titleCell.value = 'PACKING LIST';
     titleCell.font = {
       name: 'Aptos',
-      size: 20,
+      size: 22,
       bold: true,
       color: { argb: 'FFFFFFFF' },
     };
@@ -1784,8 +1784,8 @@ export async function generatePhieuInWorkbook(
       left: borderOuter,
       right: borderOuter,
     };
-    ws.getRow(1).height = 22;
-    ws.getRow(2).height = 24;
+    ws.getRow(1).height = 24;
+    ws.getRow(2).height = 26;
 
     ws.mergeCells('A3:M3');
     const subCell = ws.getCell('A3');
@@ -1810,19 +1810,21 @@ export async function generatePhieuInWorkbook(
     };
     ws.getRow(3).height = 30;
 
-    ws.getRow(4).height = 15;
+    ws.getRow(4).height = 12;
     ws.getCell(4, 1).border = { left: borderOuter };
     ws.getCell(4, 13).border = { right: borderOuter };
 
     ws.mergeCells('B5:C5');
+    ws.mergeCells('D5:F5');
+    ws.mergeCells('G5:J5');
     const r5 = ws.getRow(5);
-    r5.height = 22;
+    r5.height = 24;
     r5.getCell(1).value = 'CUSTOMER PO';
     r5.getCell(2).value = item.factoryPo || '—';
     r5.getCell(4).value = 'FACTORY PO';
-    r5.getCell(6).value = item.wsvPo || '—';
+    r5.getCell(7).value = item.wsvPo || '—';
 
-    [1, 4, 5].forEach((c) => {
+    [1, 4, 5, 6].forEach((c) => {
       const cell = r5.getCell(c);
       cell.font = {
         name: 'Aptos',
@@ -1837,7 +1839,7 @@ export async function generatePhieuInWorkbook(
       };
       cell.alignment = { horizontal: 'left', vertical: 'middle' };
     });
-    [2, 6, 7].forEach((c) => {
+    [2, 3, 7, 8, 9, 10].forEach((c) => {
       const cell = r5.getCell(c);
       cell.font = {
         name: 'Aptos',
@@ -1855,18 +1857,21 @@ export async function generatePhieuInWorkbook(
     r5.getCell(1).border = { left: borderOuter };
     r5.getCell(13).border = { right: borderOuter };
 
-    ws.getRow(6).height = 15;
+    ws.getRow(6).height = 12;
     ws.getCell(6, 1).border = { left: borderOuter };
     ws.getCell(6, 13).border = { right: borderOuter };
 
+    ws.mergeCells('B7:C7');
+    ws.mergeCells('D7:F7');
+    ws.mergeCells('G7:J7');
     const r7 = ws.getRow(7);
-    r7.height = 22;
+    r7.height = 24;
     r7.getCell(1).value = 'COLOR';
     r7.getCell(2).value = item.colorWay || '—';
     r7.getCell(4).value = 'BUYER ITEM';
-    r7.getCell(6).value = item.buyerItem || '—';
+    r7.getCell(7).value = item.buyerItem || '—';
 
-    [1, 4, 5].forEach((c) => {
+    [1, 4, 5, 6].forEach((c) => {
       const cell = r7.getCell(c);
       cell.font = {
         name: 'Aptos',
@@ -1881,7 +1886,7 @@ export async function generatePhieuInWorkbook(
       };
       cell.alignment = { horizontal: 'left', vertical: 'middle' };
     });
-    [2, 3, 6, 7].forEach((c) => {
+    [2, 3, 7, 8, 9, 10].forEach((c) => {
       const cell = r7.getCell(c);
       cell.font = {
         name: 'Aptos',
@@ -1899,7 +1904,7 @@ export async function generatePhieuInWorkbook(
     r7.getCell(1).border = { left: borderOuter };
     r7.getCell(13).border = { right: borderOuter };
 
-    ws.getRow(8).height = 15;
+    ws.getRow(8).height = 12;
     ws.getCell(8, 1).border = { left: borderOuter };
     ws.getCell(8, 13).border = { right: borderOuter };
 
@@ -2022,8 +2027,10 @@ export async function generatePhieuInWorkbook(
       }
     }
 
+    ws.mergeCells('D9:F9');
+    ws.mergeCells('G9:J9');
     const r9 = ws.getRow(9);
-    [4, 5].forEach((c) => {
+    [4, 5, 6].forEach((c) => {
       const cell = r9.getCell(c);
       if (c === 4) cell.value = 'COUNTRY';
       cell.font = {
@@ -2040,9 +2047,9 @@ export async function generatePhieuInWorkbook(
       cell.alignment = { horizontal: 'left', vertical: 'middle' };
     });
 
-    [6, 7].forEach((c) => {
+    [7, 8, 9, 10].forEach((c) => {
       const cell = r9.getCell(c);
-      if (c === 6) cell.value = item.country || '—';
+      if (c === 7) cell.value = item.country || '—';
       cell.font = {
         name: 'Aptos',
         size: 12,
@@ -2057,8 +2064,9 @@ export async function generatePhieuInWorkbook(
       cell.alignment = { horizontal: 'left', vertical: 'middle' };
     });
 
+    ws.mergeCells('D11:K11');
     const chkCell = ws.getRow(11).getCell(4);
-    chkCell.value = 'CHECKED BY: __________________';
+    chkCell.value = 'CHECKED BY: ______________________';
     chkCell.font = {
       name: 'Times New Roman',
       size: 12,
@@ -2072,7 +2080,7 @@ export async function generatePhieuInWorkbook(
     secCell.value = 'CARTON BREAKDOWN';
     secCell.font = {
       name: 'Aptos',
-      size: 11,
+      size: 12,
       bold: true,
       color: { argb: 'FFFFFFFF' },
     };
@@ -2088,10 +2096,10 @@ export async function generatePhieuInWorkbook(
       left: borderOuter,
       right: borderOuter,
     };
-    ws.getRow(14).height = 35;
+    ws.getRow(14).height = 34;
 
     const r15 = ws.getRow(15);
-    r15.height = 32;
+    r15.height = 52;
     const headLabels: Record<number, string> = {
       1: 'CARTON NO.',
       2: 'SIZE',
@@ -2107,7 +2115,7 @@ export async function generatePhieuInWorkbook(
       }
       cell.font = {
         name: 'Aptos',
-        size: c <= 3 ? 12 : 11,
+        size: 13,
         bold: true,
         color: { argb: c <= 3 ? 'FFFFFFFF' : 'FF24364B' },
       };
@@ -2138,7 +2146,7 @@ export async function generatePhieuInWorkbook(
 
       const rIdx = startDataRow + idx;
       const row = ws.getRow(rIdx);
-      row.height = 42;
+      row.height = 38;
       row.getCell(1).value = cNo;
       row.getCell(2).value = sizeCellValue;
       row.getCell(3).value = qtySum;
@@ -2151,7 +2159,7 @@ export async function generatePhieuInWorkbook(
         const cell = row.getCell(c);
         cell.font = {
           name: 'Aptos',
-          size: 12,
+          size: 13,
           bold: c === 2,
           color: { argb: 'FF24364B' },
         };
@@ -2160,8 +2168,7 @@ export async function generatePhieuInWorkbook(
         } else {
           cell.alignment = { vertical: 'middle' };
         }
-        const cellBg =
-          c === 2 ? 'FFDCEEF1' : c === 1 || c === 3 ? zebraBg : 'FFFFFFFF';
+        const cellBg = c === 2 ? 'FFDCEEF1' : zebraBg;
         cell.fill = {
           type: 'pattern',
           pattern: 'solid',
