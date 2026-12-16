@@ -1712,10 +1712,6 @@ export async function generatePhieuInWorkbook(
     style: 'thin',
     color: { argb: 'FF000000' },
   };
-  const gridHair: Partial<ExcelJS.Border> = {
-    style: 'hair',
-    color: { argb: 'FFCBD5E1' },
-  };
 
   for (const item of items) {
     const baseName =
@@ -1755,14 +1751,19 @@ export async function generatePhieuInWorkbook(
       { width: 17.5 },
       { width: 21.5 },
       { width: 11.5 },
-      { width: 3.0 },
-      { width: 14.5 },
-      { width: 14.5 },
-      { width: 13.0 },
-      { width: 13.0 },
+      { width: 7.5 },
+      { width: 7.5 },
+      { width: 7.5 },
+      { width: 7.5 },
+      { width: 7.5 },
+      { width: 7.5 },
+      { width: 7.5 },
+      { width: 7.5 },
+      { width: 7.5 },
+      { width: 7.5 },
     ];
 
-    ws.mergeCells('A1:H2');
+    ws.mergeCells('A1:M2');
     const titleCell = ws.getCell('A1');
     titleCell.value = 'PACKING LIST';
     titleCell.font = {
@@ -1786,7 +1787,7 @@ export async function generatePhieuInWorkbook(
     ws.getRow(1).height = 22;
     ws.getRow(2).height = 24;
 
-    ws.mergeCells('A3:H3');
+    ws.mergeCells('A3:M3');
     const subCell = ws.getCell('A3');
     subCell.value = 'CARTON DETAIL  •  SHIPMENT PACKING RECORD';
     subCell.font = {
@@ -1811,17 +1812,17 @@ export async function generatePhieuInWorkbook(
 
     ws.getRow(4).height = 15;
     ws.getCell(4, 1).border = { left: borderOuter };
-    ws.getCell(4, 8).border = { right: borderOuter };
+    ws.getCell(4, 13).border = { right: borderOuter };
 
     ws.mergeCells('B5:C5');
     const r5 = ws.getRow(5);
     r5.height = 22;
     r5.getCell(1).value = 'CUSTOMER PO';
     r5.getCell(2).value = item.factoryPo || '—';
-    r5.getCell(5).value = 'FACTORY PO';
+    r5.getCell(4).value = 'FACTORY PO';
     r5.getCell(6).value = item.wsvPo || '—';
 
-    [1, 5].forEach((c) => {
+    [1, 4, 5].forEach((c) => {
       const cell = r5.getCell(c);
       cell.font = {
         name: 'Aptos',
@@ -1836,7 +1837,7 @@ export async function generatePhieuInWorkbook(
       };
       cell.alignment = { horizontal: 'left', vertical: 'middle' };
     });
-    [2, 6].forEach((c) => {
+    [2, 6, 7].forEach((c) => {
       const cell = r5.getCell(c);
       cell.font = {
         name: 'Aptos',
@@ -1852,20 +1853,20 @@ export async function generatePhieuInWorkbook(
       cell.alignment = { horizontal: 'left', vertical: 'middle' };
     });
     r5.getCell(1).border = { left: borderOuter };
-    r5.getCell(8).border = { right: borderOuter };
+    r5.getCell(13).border = { right: borderOuter };
 
     ws.getRow(6).height = 15;
     ws.getCell(6, 1).border = { left: borderOuter };
-    ws.getCell(6, 8).border = { right: borderOuter };
+    ws.getCell(6, 13).border = { right: borderOuter };
 
     const r7 = ws.getRow(7);
     r7.height = 22;
     r7.getCell(1).value = 'COLOR';
     r7.getCell(2).value = item.colorWay || '—';
-    r7.getCell(5).value = 'BUYER ITEM';
+    r7.getCell(4).value = 'BUYER ITEM';
     r7.getCell(6).value = item.buyerItem || '—';
 
-    [1, 5].forEach((c) => {
+    [1, 4, 5].forEach((c) => {
       const cell = r7.getCell(c);
       cell.font = {
         name: 'Aptos',
@@ -1880,7 +1881,7 @@ export async function generatePhieuInWorkbook(
       };
       cell.alignment = { horizontal: 'left', vertical: 'middle' };
     });
-    [2, 3, 6].forEach((c) => {
+    [2, 3, 6, 7].forEach((c) => {
       const cell = r7.getCell(c);
       cell.font = {
         name: 'Aptos',
@@ -1896,11 +1897,11 @@ export async function generatePhieuInWorkbook(
       cell.alignment = { horizontal: 'left', vertical: 'middle' };
     });
     r7.getCell(1).border = { left: borderOuter };
-    r7.getCell(8).border = { right: borderOuter };
+    r7.getCell(13).border = { right: borderOuter };
 
     ws.getRow(8).height = 15;
     ws.getCell(8, 1).border = { left: borderOuter };
-    ws.getCell(8, 8).border = { right: borderOuter };
+    ws.getCell(8, 13).border = { right: borderOuter };
 
     const byCarton = new Map<number, Map<string, number>>();
     const sizeTotals = new Map<string, number>();
@@ -2008,51 +2009,55 @@ export async function generatePhieuInWorkbook(
       }
 
       if (s.rowNum === 13) {
-        for (let c = 1; c <= 8; c++) {
+        for (let c = 1; c <= 13; c++) {
           row.getCell(c).border = {
             bottom: borderThin,
             left: c === 1 ? borderOuter : undefined,
-            right: c === 8 ? borderOuter : undefined,
+            right: c === 13 ? borderOuter : undefined,
           };
         }
       } else {
         row.getCell(1).border = { left: borderOuter };
-        row.getCell(8).border = { right: borderOuter };
+        row.getCell(13).border = { right: borderOuter };
       }
     }
 
     const r9 = ws.getRow(9);
-    const countryLblCell = r9.getCell(5);
-    countryLblCell.value = 'COUNTRY';
-    countryLblCell.font = {
-      name: 'Aptos',
-      size: 11,
-      bold: true,
-      color: { argb: 'FF24364B' },
-    };
-    countryLblCell.fill = {
-      type: 'pattern',
-      pattern: 'solid',
-      fgColor: { argb: 'FFF1F5F9' },
-    };
-    countryLblCell.alignment = { horizontal: 'left', vertical: 'middle' };
+    [4, 5].forEach((c) => {
+      const cell = r9.getCell(c);
+      if (c === 4) cell.value = 'COUNTRY';
+      cell.font = {
+        name: 'Aptos',
+        size: 11,
+        bold: true,
+        color: { argb: 'FF24364B' },
+      };
+      cell.fill = {
+        type: 'pattern',
+        pattern: 'solid',
+        fgColor: { argb: 'FFF1F5F9' },
+      };
+      cell.alignment = { horizontal: 'left', vertical: 'middle' };
+    });
 
-    const countryValCell = r9.getCell(6);
-    countryValCell.value = item.country || '—';
-    countryValCell.font = {
-      name: 'Aptos',
-      size: 12,
-      bold: true,
-      color: { argb: 'FF14263D' },
-    };
-    countryValCell.fill = {
-      type: 'pattern',
-      pattern: 'solid',
-      fgColor: { argb: 'FFF8FAFC' },
-    };
-    countryValCell.alignment = { horizontal: 'left', vertical: 'middle' };
+    [6, 7].forEach((c) => {
+      const cell = r9.getCell(c);
+      if (c === 6) cell.value = item.country || '—';
+      cell.font = {
+        name: 'Aptos',
+        size: 12,
+        bold: true,
+        color: { argb: 'FF14263D' },
+      };
+      cell.fill = {
+        type: 'pattern',
+        pattern: 'solid',
+        fgColor: { argb: 'FFF8FAFC' },
+      };
+      cell.alignment = { horizontal: 'left', vertical: 'middle' };
+    });
 
-    const chkCell = ws.getRow(11).getCell(5);
+    const chkCell = ws.getRow(11).getCell(4);
     chkCell.value = 'CHECKED BY: __________________';
     chkCell.font = {
       name: 'Times New Roman',
@@ -2062,7 +2067,7 @@ export async function generatePhieuInWorkbook(
     };
     chkCell.alignment = { vertical: 'middle' };
 
-    ws.mergeCells('A14:H14');
+    ws.mergeCells('A14:M14');
     const secCell = ws.getCell('A14');
     secCell.value = 'CARTON BREAKDOWN';
     secCell.font = {
@@ -2092,7 +2097,7 @@ export async function generatePhieuInWorkbook(
       2: 'SIZE',
       3: 'QTY (PRS)',
     };
-    for (let c = 1; c <= 8; c++) {
+    for (let c = 1; c <= 13; c++) {
       const cell = r15.getCell(c);
       if (headLabels[c]) {
         cell.value = headLabels[c];
@@ -2104,23 +2109,18 @@ export async function generatePhieuInWorkbook(
         name: 'Aptos',
         size: c <= 3 ? 12 : 11,
         bold: true,
-        color: { argb: c === 4 ? 'FF24364B' : 'FFFFFFFF' },
+        color: { argb: c <= 3 ? 'FFFFFFFF' : 'FF24364B' },
       };
       cell.fill = {
         type: 'pattern',
         pattern: 'solid',
-        fgColor: { argb: c !== 4 ? 'FF087E8B' : 'FFFFFFFF' },
+        fgColor: { argb: c <= 3 ? 'FF087E8B' : 'FFFFFFFF' },
       };
       cell.border = {
-        top: c !== 4 ? borderThin : undefined,
-        bottom: c !== 4 ? borderThin : undefined,
-        left:
-          c === 1
-            ? borderOuter
-            : [5, 6, 8].includes(c)
-            ? gridHair
-            : undefined,
-        right: c === 8 ? borderOuter : [5, 6].includes(c) ? gridHair : undefined,
+        top: borderThin,
+        bottom: borderThin,
+        left: c === 1 ? borderOuter : borderThin,
+        right: c === 13 ? borderOuter : borderThin,
       };
     }
 
@@ -2144,30 +2144,34 @@ export async function generatePhieuInWorkbook(
       row.getCell(3).value = qtySum;
       row.getCell(3).numFmt = '#,##0';
 
-      const rowBg = idx % 2 === 1 ? 'FFF2F4F7' : 'FFFFFFFF';
+      const zebraBg = idx % 2 === 1 ? 'FFF2F4F7' : 'FFFFFFFF';
       const isLastRow = idx === sortedCartonNos.length - 1;
 
-      for (let c = 1; c <= 8; c++) {
+      for (let c = 1; c <= 13; c++) {
         const cell = row.getCell(c);
         cell.font = {
           name: 'Aptos',
           size: 12,
-          bold: c === 2 && isMix,
+          bold: c === 2,
           color: { argb: 'FF24364B' },
         };
         if (c <= 3) {
           cell.alignment = { horizontal: 'center', vertical: 'middle' };
+        } else {
+          cell.alignment = { vertical: 'middle' };
         }
+        const cellBg =
+          c === 2 ? 'FFDCEEF1' : c === 1 || c === 3 ? zebraBg : 'FFFFFFFF';
         cell.fill = {
           type: 'pattern',
           pattern: 'solid',
-          fgColor: { argb: rowBg },
+          fgColor: { argb: cellBg },
         };
         cell.border = {
-          top: gridHair,
-          bottom: isLastRow ? borderOuter : gridHair,
-          left: c === 1 ? borderOuter : gridHair,
-          right: c === 8 ? borderOuter : gridHair,
+          top: borderThin,
+          bottom: isLastRow ? borderOuter : borderThin,
+          left: c === 1 ? borderOuter : borderThin,
+          right: c === 13 ? borderOuter : borderThin,
         };
       }
     });
