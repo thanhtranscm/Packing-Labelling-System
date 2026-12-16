@@ -9,6 +9,7 @@ import {
   Download,
   Eye,
   FileSpreadsheet,
+  RefreshCw,
   Search,
   Trash2,
   Upload,
@@ -96,6 +97,26 @@ interface AlertModalState {
   hint?: string;
 }
 
+interface POFieldDiff {
+  field: string;
+  oldVal: string;
+  newVal: string;
+}
+
+interface POChangeItem {
+  key: string;
+  wsvPo: string;
+  factoryPo: string;
+  location: 'Packing List' | 'Master File';
+  diffs: POFieldDiff[];
+}
+
+interface PendingMasterImportState {
+  allRecords: MasterPORecord[];
+  newOnlyRecords: MasterPORecord[];
+  changedItems: POChangeItem[];
+}
+
 type ColumnKey =
   | 'wsvPo'
   | 'factoryPo'
@@ -154,6 +175,96 @@ function compareSizes(a: string, b: string): number {
   return a.localeCompare(b);
 }
 
+function buildEffectiveMasterRecord(
+  existing: MasterPORecord,
+  fresh: MasterPORecord
+): MasterPORecord {
+  return {
+    ...existing,
+    wsvPo: cleanWsvPo(fresh.wsvPo || existing.wsvPo),
+    factoryPo: cleanOnPo(fresh.factoryPo || existing.factoryPo),
+    buyerItem: normalizePoText(fresh.buyerItem)
+      ? fresh.buyerItem.trim()
+      : existing.buyerItem || '',
+    colorWay: normalizePoText(fresh.colorWay)
+      ? fresh.colorWay.trim()
+      : existing.colorWay || '',
+    totalCtns:
+      Number(fresh.totalCtns || 0) > 0
+        ? Math.round(Number(fresh.totalCtns))
+        : Math.round(Number(existing.totalCtns || 0)),
+    totalPairs:
+      Number(fresh.totalPairs || 0) > 0
+        ? Math.round(Number(fresh.totalPairs))
+        : Math.round(Number(existing.totalPairs || 0)),
+    packingPlanNo:
+      normalizePoText(fresh.packingPlanNo) !== ''
+        ? String(fresh.packingPlanNo).trim()
+        : existing.packingPlanNo || '',
+    sourceFile: fresh.sourceFile || existing.sourceFile,
+  };
+}
+
+function getMasterRecordDiffs(
+  existing: MasterPORecord,
+  effective: MasterPORecord,
+  vi: boolean
+): POFieldDiff[] {
+  const diffs: POFieldDiff[] = [];
+
+  const oldPp = normalizePoText(existing.packingPlanNo);
+  const newPp = normalizePoText(effective.packingPlanNo);
+  if (oldPp !== newPp) {
+    diffs.push({
+      field: 'PACKING PLAN NO',
+      oldVal: existing.packingPlanNo?.trim() || (vi ? '(Trống)' : '(Empty)'),
+      newVal: effective.packingPlanNo?.trim() || (vi ? '(Trống)' : '(Empty)'),
+    });
+  }
+
+  const oldCtns = Math.round(Number(existing.totalCtns || 0));
+  const newCtns = Math.round(Number(effective.totalCtns || 0));
+  if (oldCtns !== newCtns) {
+    diffs.push({
+      field: 'CTNS',
+      oldVal: oldCtns.toLocaleString(),
+      newVal: newCtns.toLocaleString(),
+    });
+  }
+
+  const oldPairs = Math.round(Number(existing.totalPairs || 0));
+  const newPairs = Math.round(Number(effective.totalPairs || 0));
+  if (oldPairs !== newPairs) {
+    diffs.push({
+      field: 'PAIRS',
+      oldVal: oldPairs.toLocaleString(),
+      newVal: newPairs.toLocaleString(),
+    });
+  }
+
+  const oldItem = normalizePoText(existing.buyerItem);
+  const newItem = normalizePoText(effective.buyerItem);
+  if (oldItem !== newItem) {
+    diffs.push({
+      field: 'BUYER ITEM',
+      oldVal: existing.buyerItem?.trim() || (vi ? '(Trống)' : '(Empty)'),
+      newVal: effective.buyerItem?.trim() || (vi ? '(Trống)' : '(Empty)'),
+    });
+  }
+
+  const oldColor = normalizePoText(existing.colorWay);
+  const newColor = normalizePoText(effective.colorWay);
+  if (oldColor !== newColor) {
+    diffs.push({
+      field: 'COLOR WAY',
+      oldVal: existing.colorWay?.trim() || (vi ? '(Trống)' : '(Empty)'),
+      newVal: effective.colorWay?.trim() || (vi ? '(Trống)' : '(Empty)'),
+    });
+  }
+
+  return diffs;
+}
+
 function CenteredLeftAlignedNumber({
   value,
   minCh = 5,
@@ -205,11 +316,13 @@ export default function PPPackingWorkspace({
   const [isImporting, setIsImporting] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
 
-  // Small popup modals (Alert & Confirm Clear All)
+  // Small popup modals (Alert, Confirm Clear All & Pending Master Diffs)
   const [alertModal, setAlertModal] = useState<AlertModalState | null>(null);
   const [confirmClearTarget, setConfirmClearTarget] = useState<
     'main' | 'master' | null
   >(null);
+  const [pendingMasterImport, setPendingMasterImport] =
+    useState<PendingMasterImportState | null>(null);
 
   // --- Tab 1: Packing List ---
   const [searchQuery, setSearchQuery] = useState('');
@@ -242,6 +355,10 @@ export default function PPPackingWorkspace({
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        if (pendingMasterImport) {
+          setPendingMasterImport(null);
+          return;
+        }
         if (alertModal) {
           setAlertModal(null);
           return;
@@ -255,7 +372,7 @@ export default function PPPackingWorkspace({
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [alertModal, confirmClearTarget]);
+  }, [pendingMasterImport, alertModal, confirmClearTarget]);
 
   useEffect(() => {
     if (!isShowModalOpen || !activeModalKey) return;
@@ -873,6 +990,46 @@ export default function PPPackingWorkspace({
     }, 0);
   }, [groupedModalCartons, activeModalRow]);
 
+  const applyMasterImportRecords = async (
+    recordsToApply: MasterPORecord[]
+  ) => {
+    if (!recordsToApply.length) return;
+
+    const importedByKey = new Map<string, MasterPORecord>();
+    for (const rec of recordsToApply) {
+      importedByKey.set(normPoKey(rec.wsvPo, rec.factoryPo), rec);
+    }
+
+    const syncedActiveMaster = (ppWorkspace.activeMasterRecords || []).map(
+      (existing) => {
+        const k = normPoKey(existing.wsvPo, existing.factoryPo);
+        const fresh = importedByKey.get(k);
+        if (!fresh) return existing;
+        return buildEffectiveMasterRecord(existing, fresh);
+      }
+    );
+
+    const activeKeySet = new Set(
+      syncedActiveMaster.map((m) => normPoKey(m.wsvPo, m.factoryPo))
+    );
+
+    const stagingRecordsToMerge = recordsToApply.filter(
+      (rec) => !activeKeySet.has(normPoKey(rec.wsvPo, rec.factoryPo))
+    );
+
+    const merged = mergePPWorkspace(
+      {
+        ...ppWorkspace,
+        activeMasterRecords: syncedActiveMaster,
+      },
+      {
+        masterRecords: stagingRecordsToMerge,
+      }
+    );
+
+    await onSavePPWorkspace(merged);
+  };
+
   const handleImportMasterFiles = async (
     e: React.ChangeEvent<HTMLInputElement>
   ) => {
@@ -882,9 +1039,10 @@ export default function PPPackingWorkspace({
 
     setIsImporting(true);
     setAlertModal(null);
+    setPendingMasterImport(null);
 
     try {
-      const importedMasterRecords: MasterPORecord[] = [];
+      const dedupedByKey = new Map<string, MasterPORecord>();
       for (const file of files) {
         const buf = await file.arrayBuffer();
         const records = await parseMasterPlanBuffer(
@@ -893,14 +1051,19 @@ export default function PPPackingWorkspace({
           vi ? 'vi' : 'en'
         );
         for (const rec of records) {
-          importedMasterRecords.push({
+          const cleanRec: MasterPORecord = {
             ...rec,
             wsvPo: cleanWsvPo(rec.wsvPo),
             factoryPo: cleanOnPo(rec.factoryPo),
-          });
+          };
+          const k = normPoKey(cleanRec.wsvPo, cleanRec.factoryPo);
+          if (k !== '__') {
+            dedupedByKey.set(k, cleanRec);
+          }
         }
       }
 
+      const importedMasterRecords = Array.from(dedupedByKey.values());
       if (!importedMasterRecords.length) {
         throw new Error(
           vi
@@ -909,35 +1072,53 @@ export default function PPPackingWorkspace({
         );
       }
 
-      const importedByKey = new Map<string, MasterPORecord>();
-      for (const rec of importedMasterRecords) {
-        importedByKey.set(normPoKey(rec.wsvPo, rec.factoryPo), rec);
+      const activeByKey = new Map<string, MasterPORecord>();
+      for (const m of ppWorkspace.activeMasterRecords || []) {
+        activeByKey.set(normPoKey(m.wsvPo, m.factoryPo), m);
       }
 
-      const syncedActiveMaster = (ppWorkspace.activeMasterRecords || []).map(
-        (existing) => {
-          const k = normPoKey(existing.wsvPo, existing.factoryPo);
-          const fresh = importedByKey.get(k);
-          if (!fresh) return existing;
-          return {
-            ...existing,
-            packingPlanNo: fresh.packingPlanNo || existing.packingPlanNo || '',
-            sourceFile: fresh.sourceFile || existing.sourceFile,
-          };
-        }
-      );
+      const stagingByKey = new Map<string, MasterPORecord>();
+      for (const m of ppWorkspace.masterRecords || []) {
+        stagingByKey.set(normPoKey(m.wsvPo, m.factoryPo), m);
+      }
 
-      const merged = mergePPWorkspace(
-        {
-          ...ppWorkspace,
-          activeMasterRecords: syncedActiveMaster,
-        },
-        {
-          masterRecords: importedMasterRecords,
-        }
-      );
+      const changedItems: POChangeItem[] = [];
+      const newOnlyRecords: MasterPORecord[] = [];
 
-      await onSavePPWorkspace(merged);
+      for (const fresh of importedMasterRecords) {
+        const k = normPoKey(fresh.wsvPo, fresh.factoryPo);
+        const existingActive = activeByKey.get(k);
+        const existingStaging = stagingByKey.get(k);
+        const existing = existingActive || existingStaging;
+
+        if (!existing) {
+          newOnlyRecords.push(fresh);
+          continue;
+        }
+
+        const effective = buildEffectiveMasterRecord(existing, fresh);
+        const diffs = getMasterRecordDiffs(existing, effective, vi);
+        if (diffs.length > 0) {
+          changedItems.push({
+            key: k,
+            wsvPo: fresh.wsvPo,
+            factoryPo: fresh.factoryPo,
+            location: existingActive ? 'Packing List' : 'Master File',
+            diffs,
+          });
+        }
+      }
+
+      if (changedItems.length > 0) {
+        setPendingMasterImport({
+          allRecords: importedMasterRecords,
+          newOnlyRecords,
+          changedItems,
+        });
+        return;
+      }
+
+      await applyMasterImportRecords(importedMasterRecords);
     } catch (err) {
       setAlertModal({
         title: vi ? 'Lỗi nhập Master File' : 'Master File Import Error',
@@ -947,6 +1128,37 @@ export default function PPPackingWorkspace({
             : vi
             ? 'Không thể đọc dữ liệu từ file Master.'
             : 'Failed to import Master file.',
+      });
+    } finally {
+      setIsImporting(false);
+    }
+  };
+
+  const handleConfirmPendingMasterImport = async (
+    mode: 'update_all' | 'new_only'
+  ) => {
+    const pending = pendingMasterImport;
+    if (!pending) return;
+
+    setPendingMasterImport(null);
+    const recordsToApply =
+      mode === 'update_all' ? pending.allRecords : pending.newOnlyRecords;
+
+    if (!recordsToApply.length) return;
+
+    setIsImporting(true);
+    setAlertModal(null);
+    try {
+      await applyMasterImportRecords(recordsToApply);
+    } catch (err) {
+      setAlertModal({
+        title: vi ? 'Lỗi cập nhật Master File' : 'Master File Update Error',
+        message:
+          err instanceof Error
+            ? err.message
+            : vi
+            ? 'Không thể lưu dữ liệu cập nhật.'
+            : 'Failed to save updated Master records.',
       });
     } finally {
       setIsImporting(false);
@@ -2326,6 +2538,132 @@ export default function PPPackingWorkspace({
         </Tabs>
       ) : (
         renderMainPackingListPanel()
+      )}
+
+      {/* Confirm Changed POs Modal on Master Import */}
+      {pendingMasterImport && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 p-4 backdrop-blur-[1px]"
+          onClick={() => setPendingMasterImport(null)}
+        >
+          <div
+            className="flex max-h-[85vh] w-[94vw] max-w-2xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-slate-100 bg-amber-50/70 px-5 py-3.5">
+              <div className="flex items-center gap-2.5 text-sm font-bold text-slate-900">
+                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-amber-100 text-amber-700">
+                  <RefreshCw size={15} />
+                </span>
+                <span>
+                  {vi
+                    ? `Phát hiện ${pendingMasterImport.changedItems.length} PO thay đổi thông tin`
+                    : `${pendingMasterImport.changedItems.length} PO(s) Have Updated Information`}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPendingMasterImport(null)}
+                aria-label="Close"
+              >
+                <X size={15} />
+              </button>
+            </div>
+
+            <div className="space-y-3 overflow-y-auto px-5 py-4 text-xs">
+              <p className="text-[13px] leading-relaxed text-slate-700">
+                {vi
+                  ? 'Các PO dưới đây có thông tin khác với dữ liệu đang lưu trên web (các PO giống hệt sẽ tự động giữ nguyên). Bạn muốn cập nhật theo file mới không?'
+                  : 'The following POs differ from existing data on the web (identical POs remain unchanged). Would you like to update them?'}
+              </p>
+
+              <div className="space-y-2.5">
+                {pendingMasterImport.changedItems.map((item) => (
+                  <div
+                    key={item.key}
+                    className="rounded-xl border border-slate-200 bg-slate-50/80 p-3"
+                  >
+                    <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 font-bold text-[#14263D] tabular-nums">
+                        <span>{item.wsvPo}</span>
+                        {item.factoryPo && (
+                          <>
+                            <span className="text-slate-400">·</span>
+                            <span className="text-slate-700">
+                              {item.factoryPo}
+                            </span>
+                          </>
+                        )}
+                      </div>
+                      <span
+                        className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                          item.location === 'Packing List'
+                            ? 'bg-sky-100 text-sky-800'
+                            : 'bg-slate-200 text-slate-700'
+                        }`}
+                      >
+                        {item.location}
+                      </span>
+                    </div>
+
+                    <div className="space-y-1">
+                      {item.diffs.map((d) => (
+                        <div
+                          key={d.field}
+                          className="flex flex-wrap items-center gap-1.5 rounded-lg border border-slate-200/80 bg-white px-2.5 py-1.5 tabular-nums"
+                        >
+                          <span className="font-bold text-slate-600">
+                            {d.field}:
+                          </span>
+                          <span className="rounded bg-red-50 px-1.5 py-0.5 font-medium text-red-700 line-through">
+                            {d.oldVal}
+                          </span>
+                          <ArrowRight
+                            size={12}
+                            className="shrink-0 text-slate-400"
+                          />
+                          <span className="rounded bg-emerald-50 px-1.5 py-0.5 font-bold text-emerald-700">
+                            {d.newVal}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-end gap-2 border-t border-slate-100 bg-slate-50 px-5 py-3">
+              <button
+                type="button"
+                onClick={() => setPendingMasterImport(null)}
+              >
+                {vi ? 'Hủy' : 'Cancel'}
+              </button>
+
+              {pendingMasterImport.newOnlyRecords.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => handleConfirmPendingMasterImport('new_only')}
+                >
+                  {vi
+                    ? `Chỉ thêm ${pendingMasterImport.newOnlyRecords.length} PO mới`
+                    : `Import ${pendingMasterImport.newOnlyRecords.length} New Only`}
+                </button>
+              )}
+
+              <button
+                type="button"
+                className="primary"
+                onClick={() => handleConfirmPendingMasterImport('update_all')}
+              >
+                {vi
+                  ? `Cập nhật (${pendingMasterImport.changedItems.length} PO đổi)`
+                  : `Update All (${pendingMasterImport.changedItems.length} Changed)`}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {/* Confirm Clear All Modal */}
