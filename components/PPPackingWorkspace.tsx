@@ -66,6 +66,7 @@ interface MainPORow {
   sizeQty: Record<string, number>;
   checkStatus: '' | 'CHECK';
   packingPlanNo: string;
+  country: string;
   sourceFile: string;
   ppSourceFile: string;
   hasPp: boolean;
@@ -201,6 +202,10 @@ function buildEffectiveMasterRecord(
       normalizePoText(fresh.packingPlanNo) !== ''
         ? String(fresh.packingPlanNo).trim()
         : existing.packingPlanNo || '',
+    country:
+      normalizePoText(fresh.country) !== ''
+        ? String(fresh.country).trim()
+        : existing.country || '',
     sourceFile: fresh.sourceFile || existing.sourceFile,
   };
 }
@@ -219,6 +224,16 @@ function getMasterRecordDiffs(
       field: 'PACKING PLAN NO',
       oldVal: existing.packingPlanNo?.trim() || (vi ? '(Trống)' : '(Empty)'),
       newVal: effective.packingPlanNo?.trim() || (vi ? '(Trống)' : '(Empty)'),
+    });
+  }
+
+  const oldCountry = normalizePoText(existing.country);
+  const newCountry = normalizePoText(effective.country);
+  if (oldCountry !== newCountry) {
+    diffs.push({
+      field: 'COUNTRY',
+      oldVal: existing.country?.trim() || (vi ? '(Trống)' : '(Empty)'),
+      newVal: effective.country?.trim() || (vi ? '(Trống)' : '(Empty)'),
     });
   }
 
@@ -481,6 +496,7 @@ export default function PPPackingWorkspace({
         sizeQty: pp?.sizeQty || {},
         checkStatus,
         packingPlanNo: m.packingPlanNo || '',
+        country: m.country || '',
         sourceFile: m.sourceFile || 'Master Plan',
         ppSourceFile: pp?.sourceFile || '',
         hasPp: Boolean(pp),
@@ -539,6 +555,7 @@ export default function PPPackingWorkspace({
           d.buyerItem,
           d.colorWay,
           d.packingPlanNo,
+          d.country,
           d.sourceFile,
           d.ppSourceFile,
           d.checkStatus,
@@ -663,6 +680,7 @@ export default function PPPackingWorkspace({
           m.buyerItem,
           m.colorWay,
           m.packingPlanNo || '',
+          m.country || '',
           m.sourceFile,
         ]
           .join(' ')
@@ -1564,6 +1582,7 @@ export default function PPPackingWorkspace({
         factoryPo: row.factoryPo,
         buyerItem: row.buyerItem,
         colorWay: row.colorWay,
+        country: row.country,
         cartons: normalizedCartonsMap.get(row.key) || [],
       }));
 

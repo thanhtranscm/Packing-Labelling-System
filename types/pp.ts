@@ -6,6 +6,7 @@ export interface MasterPORecord {
   totalCtns: number;
   totalPairs: number;
   packingPlanNo?: string;
+  country?: string;
   sourceFile: string;
 }
 
