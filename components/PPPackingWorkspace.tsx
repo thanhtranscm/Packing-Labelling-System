@@ -4,7 +4,6 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowRight,
-  Check,
   ChevronLeft,
   ChevronRight,
   Download,
@@ -368,11 +367,10 @@ export default function PPPackingWorkspace({
   const ppInputRef = useRef<HTMLInputElement | null>(null);
   const standalonePpInputRef = useRef<HTMLInputElement | null>(null);
 
-  // Product Line Switcher ('primary' = LightSpray Cloudmonster 3 Hyper, 'secondary' = Tango)
+  // Product Line Switcher ('primary' | 'secondary')
   const [activeProductLine, setActiveProductLine] =
     useState<ProductLineKey>('primary');
-  const [editingLabelTarget, setEditingLabelTarget] =
-    useState<ProductLineKey | null>(null);
+  const [isRenameModalOpen, setIsRenameModalOpen] = useState(false);
   const [draftLabelText, setDraftLabelText] = useState('');
 
   const [activeTab, setActiveTab] = useState<'main' | 'master' | 'pp'>('main');
@@ -429,16 +427,16 @@ export default function PPPackingWorkspace({
     if (!isAdmin && activeTab !== 'main') {
       setActiveTab('main');
     }
-    if (!isAdmin && editingLabelTarget) {
-      setEditingLabelTarget(null);
+    if (!isAdmin && isRenameModalOpen) {
+      setIsRenameModalOpen(false);
     }
-  }, [isAdmin, activeTab, editingLabelTarget]);
+  }, [isAdmin, activeTab, isRenameModalOpen]);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        if (editingLabelTarget) {
-          setEditingLabelTarget(null);
+        if (isRenameModalOpen) {
+          setIsRenameModalOpen(false);
           return;
         }
         if (pendingMasterImport) {
@@ -458,7 +456,7 @@ export default function PPPackingWorkspace({
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [editingLabelTarget, pendingMasterImport, alertModal, confirmClearTarget]);
+  }, [isRenameModalOpen, pendingMasterImport, alertModal, confirmClearTarget]);
 
   useEffect(() => {
     if (!isShowModalOpen || !activeModalKey) return;
@@ -481,35 +479,42 @@ export default function PPPackingWorkspace({
     return () => window.clearInterval(timer);
   }, [onRefreshWorkspace, isAdmin]);
 
-  const handleStartRenameButton = (target: ProductLineKey) => {
+  const handleOpenRenameModal = () => {
     if (!isAdmin) return;
-    setEditingLabelTarget(target);
     setDraftLabelText(
-      target === 'primary' ? primaryButtonLabel : secondaryButtonLabel
+      activeProductLine === 'primary'
+        ? primaryButtonLabel
+        : secondaryButtonLabel
     );
+    setIsRenameModalOpen(true);
   };
 
   const handleSaveButtonRename = async () => {
-    if (!isAdmin || !editingLabelTarget) return;
-    const target = editingLabelTarget;
+    if (!isAdmin) return;
     const cleaned = draftLabelText.replace(/\s+/g, ' ').trim();
     const finalLabel =
       cleaned ||
-      (target === 'primary' ? DEFAULT_PRIMARY_LABEL : DEFAULT_SECONDARY_LABEL);
+      (activeProductLine === 'primary'
+        ? DEFAULT_PRIMARY_LABEL
+        : DEFAULT_SECONDARY_LABEL);
 
-    setEditingLabelTarget(null);
+    setIsRenameModalOpen(false);
 
     const currentVal =
-      target === 'primary' ? primaryButtonLabel : secondaryButtonLabel;
+      activeProductLine === 'primary'
+        ? primaryButtonLabel
+        : secondaryButtonLabel;
     if (finalLabel === currentVal) return;
 
     try {
       await onSavePPWorkspace({
         ...ppWorkspace,
+        standaloneDatabaseRows: ppWorkspace.standaloneDatabaseRows || [],
+        standaloneCartonRowsByPo: ppWorkspace.standaloneCartonRowsByPo || {},
         primaryProductLabel:
-          target === 'primary' ? finalLabel : primaryButtonLabel,
+          activeProductLine === 'primary' ? finalLabel : primaryButtonLabel,
         secondaryProductLabel:
-          target === 'secondary' ? finalLabel : secondaryButtonLabel,
+          activeProductLine === 'secondary' ? finalLabel : secondaryButtonLabel,
         updatedAt: new Date().toISOString(),
       });
     } catch (err) {
@@ -1452,6 +1457,22 @@ export default function PPPackingWorkspace({
   // HANDLERS: PRIMARY PRODUCT LINE
   // =========================================================================
 
+  const preserveExtraWorkspaceFields = (
+    next: PPWorkspaceState
+  ): PPWorkspaceState => ({
+    ...ppWorkspace,
+    ...next,
+    standaloneDatabaseRows:
+      next.standaloneDatabaseRows ?? ppWorkspace.standaloneDatabaseRows ?? [],
+    standaloneCartonRowsByPo:
+      next.standaloneCartonRowsByPo ??
+      ppWorkspace.standaloneCartonRowsByPo ??
+      {},
+    primaryProductLabel: primaryButtonLabel,
+    secondaryProductLabel: secondaryButtonLabel,
+    updatedAt: new Date().toISOString(),
+  });
+
   const applyMasterImportRecords = async (
     recordsToApply: MasterPORecord[]
   ) => {
@@ -1489,7 +1510,7 @@ export default function PPPackingWorkspace({
       }
     );
 
-    await onSavePPWorkspace(merged);
+    await onSavePPWorkspace(preserveExtraWorkspaceFields(merged));
   };
 
   const handleImportMasterFiles = async (
@@ -1664,12 +1685,13 @@ export default function PPPackingWorkspace({
         activeMap.set(normPoKey(moved.wsvPo, moved.factoryPo), moved);
       }
 
-      await onSavePPWorkspace({
-        ...ppWorkspace,
-        masterRecords: remainingStaging,
-        activeMasterRecords: Array.from(activeMap.values()),
-        updatedAt: new Date().toISOString(),
-      });
+      await onSavePPWorkspace(
+        preserveExtraWorkspaceFields({
+          ...ppWorkspace,
+          masterRecords: remainingStaging,
+          activeMasterRecords: Array.from(activeMap.values()),
+        })
+      );
 
       setMasterSelectedKeys([]);
     } catch (err) {
@@ -1699,11 +1721,12 @@ export default function PPPackingWorkspace({
         (m) => !removeSet.has(normPoKey(m.wsvPo, m.factoryPo))
       );
 
-      await onSavePPWorkspace({
-        ...ppWorkspace,
-        masterRecords: nextMasterRecords,
-        updatedAt: new Date().toISOString(),
-      });
+      await onSavePPWorkspace(
+        preserveExtraWorkspaceFields({
+          ...ppWorkspace,
+          masterRecords: nextMasterRecords,
+        })
+      );
 
       setMasterSelectedKeys([]);
     } catch (err) {
@@ -1727,11 +1750,12 @@ export default function PPPackingWorkspace({
     setAlertModal(null);
     setMasterSelectedKeys([]);
     try {
-      await onSavePPWorkspace({
-        ...ppWorkspace,
-        masterRecords: [],
-        updatedAt: new Date().toISOString(),
-      });
+      await onSavePPWorkspace(
+        preserveExtraWorkspaceFields({
+          ...ppWorkspace,
+          masterRecords: [],
+        })
+      );
     } catch (err) {
       setAlertModal({
         title: vi ? 'Lỗi xóa dữ liệu' : 'Clear Error',
@@ -1843,7 +1867,7 @@ export default function PPPackingWorkspace({
         cartonRowsByPo: batchCartonsByPo,
       });
 
-      await onSavePPWorkspace(merged);
+      await onSavePPWorkspace(preserveExtraWorkspaceFields(merged));
     } catch (err) {
       setAlertModal({
         title: vi ? 'Lỗi nhập file PP' : 'PP Import Error',
@@ -1896,12 +1920,13 @@ export default function PPPackingWorkspace({
         }
       }
 
-      await onSavePPWorkspace({
-        ...ppWorkspace,
-        databaseRows: remainingDbRows,
-        cartonRowsByPo: nextCartonRowsByPo,
-        updatedAt: new Date().toISOString(),
-      });
+      await onSavePPWorkspace(
+        preserveExtraWorkspaceFields({
+          ...ppWorkspace,
+          databaseRows: remainingDbRows,
+          cartonRowsByPo: nextCartonRowsByPo,
+        })
+      );
 
       setPpSelectedIds([]);
     } catch (err) {
@@ -1931,11 +1956,12 @@ export default function PPPackingWorkspace({
         (m) => !removeSet.has(normPoKey(m.wsvPo, m.factoryPo))
       );
 
-      await onSavePPWorkspace({
-        ...ppWorkspace,
-        activeMasterRecords: nextActiveMaster,
-        updatedAt: new Date().toISOString(),
-      });
+      await onSavePPWorkspace(
+        preserveExtraWorkspaceFields({
+          ...ppWorkspace,
+          activeMasterRecords: nextActiveMaster,
+        })
+      );
 
       setSelectedKeys([]);
     } catch (err) {
@@ -1959,18 +1985,15 @@ export default function PPPackingWorkspace({
     setAlertModal(null);
     setSelectedKeys([]);
     try {
-      await onSavePPWorkspace({
-        ...EMPTY_PP_WORKSPACE,
-        masterRecords: ppWorkspace.masterRecords || [],
-        activeMasterRecords: [],
-        databaseRows: ppWorkspace.databaseRows || [],
-        cartonRowsByPo: ppWorkspace.cartonRowsByPo || {},
-        standaloneDatabaseRows: ppWorkspace.standaloneDatabaseRows || [],
-        standaloneCartonRowsByPo: ppWorkspace.standaloneCartonRowsByPo || {},
-        primaryProductLabel: primaryButtonLabel,
-        secondaryProductLabel: secondaryButtonLabel,
-        updatedAt: new Date().toISOString(),
-      });
+      await onSavePPWorkspace(
+        preserveExtraWorkspaceFields({
+          ...EMPTY_PP_WORKSPACE,
+          masterRecords: ppWorkspace.masterRecords || [],
+          activeMasterRecords: [],
+          databaseRows: ppWorkspace.databaseRows || [],
+          cartonRowsByPo: ppWorkspace.cartonRowsByPo || {},
+        })
+      );
     } catch (err) {
       setAlertModal({
         title: vi ? 'Lỗi xóa dữ liệu' : 'Clear Error',
@@ -2102,6 +2125,8 @@ export default function PPPackingWorkspace({
         ...ppWorkspace,
         standaloneDatabaseRows: Array.from(dbMap.values()),
         standaloneCartonRowsByPo: nextCartons,
+        primaryProductLabel: primaryButtonLabel,
+        secondaryProductLabel: secondaryButtonLabel,
         updatedAt: new Date().toISOString(),
       });
     } catch (err) {
@@ -2146,6 +2171,8 @@ export default function PPPackingWorkspace({
         ...ppWorkspace,
         standaloneDatabaseRows: nextDbRows,
         standaloneCartonRowsByPo: nextCartons,
+        primaryProductLabel: primaryButtonLabel,
+        secondaryProductLabel: secondaryButtonLabel,
         updatedAt: new Date().toISOString(),
       });
 
@@ -2175,6 +2202,8 @@ export default function PPPackingWorkspace({
         ...ppWorkspace,
         standaloneDatabaseRows: [],
         standaloneCartonRowsByPo: {},
+        primaryProductLabel: primaryButtonLabel,
+        secondaryProductLabel: secondaryButtonLabel,
         updatedAt: new Date().toISOString(),
       });
     } catch (err) {
@@ -3556,106 +3585,53 @@ export default function PPPackingWorkspace({
     </section>
   );
 
-  // =========================================================================
-  // PRODUCT LINE SWITCHER BAR (MATCHES APP NATIVE BUTTONS)
-  // =========================================================================
-
-  const renderProductLineButton = (
-    target: ProductLineKey,
-    label: string,
-    count: number
-  ) => {
-    const isActive = activeProductLine === target;
-    const isEditing = isAdmin && editingLabelTarget === target;
-
-    if (isEditing) {
-      return (
-        <div key={target} className="row items-center gap-1.5">
-          <input
-            type="text"
-            value={draftLabelText}
-            autoFocus
-            onChange={(e) => setDraftLabelText(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') {
-                e.preventDefault();
-                handleSaveButtonRename();
-              } else if (e.key === 'Escape') {
-                e.preventDefault();
-                setEditingLabelTarget(null);
-              }
-            }}
-            placeholder={
-              target === 'primary'
-                ? DEFAULT_PRIMARY_LABEL
-                : DEFAULT_SECONDARY_LABEL
-            }
-            style={{ width: '240px', maxWidth: '70vw' }}
-          />
-          <button
-            type="button"
-            className="primary shrink-0"
-            onClick={handleSaveButtonRename}
-            title={vi ? 'Lưu tên' : 'Save name'}
-          >
-            <Check size={15} className="shrink-0" />
-          </button>
-          <button
-            type="button"
-            className="shrink-0"
-            onClick={() => setEditingLabelTarget(null)}
-            title={vi ? 'Hủy' : 'Cancel'}
-          >
-            <X size={15} className="shrink-0" />
-          </button>
-        </div>
-      );
-    }
-
-    return (
-      <div key={target} className="inline-flex items-center gap-1">
-        <button
-          type="button"
-          className={`${isActive ? 'primary ' : ''}shrink-0 whitespace-nowrap tabular-nums`}
-          onClick={() => {
-            setAlertModal(null);
-            setActiveProductLine(target);
-          }}
-        >
-          <span>
-            {label} ({count})
-          </span>
-        </button>
-
-        {isAdmin && (
-          <button
-            type="button"
-            className="shrink-0"
-            style={{ paddingLeft: '10px', paddingRight: '10px' }}
-            onClick={() => handleStartRenameButton(target)}
-            title={vi ? 'Đổi tên mục này' : 'Rename this section'}
-          >
-            <Pencil size={14} className="shrink-0" />
-          </button>
-        )}
-      </div>
-    );
-  };
-
   return (
     <>
-      {/* Top Product Line Switcher */}
-      <div className="row wrap items-center gap-2.5 mb-3">
-        {renderProductLineButton(
-          'primary',
-          primaryButtonLabel,
-          mainPackingRows.length
-        )}
-        {renderProductLineButton(
-          'secondary',
-          secondaryButtonLabel,
-          standalonePackingRows.length
-        )}
+      {/* Top Product Line Switcher (Matches WSV / CTC Header Pill) */}
+      <div className="mb-3 flex flex-wrap items-center">
+        <div className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white p-1 shadow-xs">
+          <button
+            type="button"
+            className={
+              activeProductLine === 'primary'
+                ? 'primary !border-transparent !shadow-none shrink-0 whitespace-nowrap'
+                : '!border-transparent !bg-transparent !shadow-none shrink-0 whitespace-nowrap text-slate-700 hover:!bg-slate-100'
+            }
+            onClick={() => {
+              setAlertModal(null);
+              setActiveProductLine('primary');
+            }}
+          >
+            {primaryButtonLabel}
+          </button>
+
+          <button
+            type="button"
+            className={
+              activeProductLine === 'secondary'
+                ? 'primary !border-transparent !shadow-none shrink-0 whitespace-nowrap'
+                : '!border-transparent !bg-transparent !shadow-none shrink-0 whitespace-nowrap text-slate-700 hover:!bg-slate-100'
+            }
+            onClick={() => {
+              setAlertModal(null);
+              setActiveProductLine('secondary');
+            }}
+          >
+            {secondaryButtonLabel}
+          </button>
+
+          {isAdmin && (
+            <button
+              type="button"
+              className="!border-transparent !bg-transparent !shadow-none !px-2.5 shrink-0 text-slate-600 hover:!bg-slate-100 hover:text-slate-900"
+              onClick={handleOpenRenameModal}
+              title={vi ? 'Đổi tên mục đang chọn' : 'Rename active section'}
+              aria-label={vi ? 'Đổi tên mục đang chọn' : 'Rename active section'}
+            >
+              <Pencil size={14} className="shrink-0" />
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Active Product Line Content */}
@@ -3689,6 +3665,64 @@ export default function PPPackingWorkspace({
         )
       ) : (
         renderStandalonePackingListPanel()
+      )}
+
+      {/* Rename Section Modal (Matches WSV / CTC Edit Modal) */}
+      {isAdmin && isRenameModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-[1px]"
+          onClick={() => setIsRenameModalOpen(false)}
+        >
+          <div
+            className="w-[92vw] max-w-md overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-slate-100 px-5 py-3.5">
+              <span className="text-sm font-bold text-slate-900">Save</span>
+              <button
+                type="button"
+                className="!border-transparent !bg-transparent !shadow-none !p-1.5 shrink-0 text-slate-400 hover:text-slate-700"
+                onClick={() => setIsRenameModalOpen(false)}
+                aria-label="Close"
+              >
+                <X size={15} className="shrink-0" />
+              </button>
+            </div>
+
+            <div className="space-y-3 px-5 py-4">
+              <input
+                type="text"
+                className="w-full"
+                value={draftLabelText}
+                autoFocus
+                onFocus={(e) => e.currentTarget.select()}
+                onChange={(e) => setDraftLabelText(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    handleSaveButtonRename();
+                  } else if (e.key === 'Escape') {
+                    e.preventDefault();
+                    setIsRenameModalOpen(false);
+                  }
+                }}
+                placeholder={
+                  activeProductLine === 'primary'
+                    ? DEFAULT_PRIMARY_LABEL
+                    : DEFAULT_SECONDARY_LABEL
+                }
+              />
+
+              <button
+                type="button"
+                className="primary w-full justify-center"
+                onClick={handleSaveButtonRename}
+              >
+                Save
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {/* Confirm Changed POs Modal on Master Import */}
