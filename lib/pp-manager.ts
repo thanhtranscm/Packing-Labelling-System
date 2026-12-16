@@ -614,112 +614,151 @@ function detectHeaderRow(
     let colColorWay = -1;
     let colPackingPlanNo = -1;
     let colNewPackingPlanNo = -1;
-    let colCountry = -1;
+    let colCountryExact = -1;
+    let colCountryPartial = -1;
     let colDestination = -1;
+    let colMarket = -1;
     let colCtns = -1;
     let colPairs = -1;
 
     const maxCols = Math.min(Math.max(row.length, nextRow.length), 120);
     for (let c = 0; c < maxCols; c++) {
-      const h =
-        normalizeHeader(row[c]) ||
-        (row[c] ? '' : normalizeHeader(nextRow[c]));
-      if (!h) continue;
+      const hTop = normalizeHeader(row[c]);
+      const hBot = normalizeHeader(nextRow[c]);
+      const candidates =
+        hTop && hBot && hTop !== hBot
+          ? [hTop, hBot]
+          : hTop
+          ? [hTop]
+          : hBot
+          ? [hBot]
+          : [];
+      if (!candidates.length) continue;
 
-      if (
-        colWsvPo < 0 &&
-        (h === 'wsvpo' ||
-          h === 'wsvpono' ||
-          h === 'factorypo' ||
-          h.includes('wsvpo'))
-      ) {
-        colWsvPo = c;
-      } else if (
-        colFactoryPo < 0 &&
-        (h === 'onpo' ||
-          h === 'onpono' ||
-          h === 'customerpo' ||
-          h === 'buyerpo' ||
-          h.includes('onpo') ||
-          h.includes('customerpo'))
-      ) {
-        colFactoryPo = c;
-      } else if (
-        colBuyerItem < 0 &&
-        (h === 'buyeritem' ||
-          h === 'item' ||
-          h === 'style' ||
-          h === 'sku' ||
-          h.includes('buyeritem'))
-      ) {
-        colBuyerItem = c;
-      } else if (
-        colColorWay < 0 &&
-        (h === 'colorway' ||
-          h === 'color' ||
-          h === 'colour' ||
-          h.includes('colorway'))
-      ) {
-        colColorWay = c;
-      } else if (
-        colNewPackingPlanNo < 0 &&
-        (h === 'newpackingplanno' ||
-          h === 'newpackingplan' ||
-          (h.includes('new') && h.includes('packingplan')))
-      ) {
-        colNewPackingPlanNo = c;
-      } else if (
-        colPackingPlanNo < 0 &&
-        (h === 'packingplanno' ||
-          h === 'packingplan' ||
-          h.includes('packingplan'))
-      ) {
-        colPackingPlanNo = c;
-      } else if (
-        colCountry < 0 &&
-        (h === 'country' ||
-          h === 'countryname' ||
-          h === 'shiptocountry' ||
-          h === 'shipcountry' ||
-          h === 'destinationcountry' ||
-          h.includes('country'))
-      ) {
-        colCountry = c;
-      } else if (
-        colDestination < 0 &&
-        (h === 'destination' || h === 'dest')
-      ) {
-        colDestination = c;
-      } else if (
-        colCtns < 0 &&
-        (h === 'ctns' ||
-          h === 'ctn' ||
-          h === 'cartonnoctns' ||
-          h === 'totalctns' ||
-          h.includes('ctn') ||
-          h.includes('carton'))
-      ) {
-        colCtns = c;
-      } else if (
-        colPairs < 0 &&
-        (h === 'pairs' ||
-          h === 'pair' ||
-          h === 'prs' ||
-          h === 'qty' ||
-          h === 'quantity' ||
-          h === 'quantityprs' ||
-          h === 'quantitypair' ||
-          h === 'totalpairs' ||
-          h === 'orderqty' ||
-          h.includes('pair') ||
-          h.includes('prs') ||
-          h.includes('qty'))
-      ) {
-        colPairs = c;
+      for (const h of candidates) {
+        if (
+          colWsvPo < 0 &&
+          (h === 'wsvpo' ||
+            h === 'wsvpono' ||
+            h === 'factorypo' ||
+            h.includes('wsvpo'))
+        ) {
+          colWsvPo = c;
+        } else if (
+          colFactoryPo < 0 &&
+          (h === 'onpo' ||
+            h === 'onpono' ||
+            h === 'customerpo' ||
+            h === 'buyerpo' ||
+            h.includes('onpo') ||
+            h.includes('customerpo'))
+        ) {
+          colFactoryPo = c;
+        } else if (
+          colBuyerItem < 0 &&
+          (h === 'buyeritem' ||
+            h === 'item' ||
+            h === 'style' ||
+            h === 'sku' ||
+            h.includes('buyeritem'))
+        ) {
+          colBuyerItem = c;
+        } else if (
+          colColorWay < 0 &&
+          (h === 'colorway' ||
+            h === 'color' ||
+            h === 'colour' ||
+            h.includes('colorway'))
+        ) {
+          colColorWay = c;
+        } else if (
+          colNewPackingPlanNo < 0 &&
+          (h === 'newpackingplanno' ||
+            h === 'newpackingplan' ||
+            (h.includes('new') && h.includes('packingplan')))
+        ) {
+          colNewPackingPlanNo = c;
+        } else if (
+          colPackingPlanNo < 0 &&
+          (h === 'packingplanno' ||
+            h === 'packingplan' ||
+            h.includes('packingplan'))
+        ) {
+          colPackingPlanNo = c;
+        } else if (
+          colCountryExact < 0 &&
+          (h === 'country' ||
+            h === 'countryname' ||
+            h === 'shiptocountry' ||
+            h === 'shipcountry' ||
+            h === 'destinationcountry' ||
+            h === 'deliverycountry' ||
+            h === 'customercountry' ||
+            h === 'countryregion' ||
+            h === 'quocgia' ||
+            h === 'nuoc')
+        ) {
+          colCountryExact = c;
+        } else if (
+          colCountryPartial < 0 &&
+          h.includes('country') &&
+          !h.includes('origin') &&
+          !h.includes('factory') &&
+          !h.includes('vendor')
+        ) {
+          colCountryPartial = c;
+        } else if (
+          colDestination < 0 &&
+          (h === 'destination' ||
+            h === 'finaldestination' ||
+            h === 'dest' ||
+            h === 'shipto' ||
+            h === 'shiptoparty')
+        ) {
+          colDestination = c;
+        } else if (
+          colMarket < 0 &&
+          (h === 'market' || h === 'region')
+        ) {
+          colMarket = c;
+        } else if (
+          colCtns < 0 &&
+          (h === 'ctns' ||
+            h === 'ctn' ||
+            h === 'cartonnoctns' ||
+            h === 'totalctns' ||
+            h.includes('ctn') ||
+            h.includes('carton'))
+        ) {
+          colCtns = c;
+        } else if (
+          colPairs < 0 &&
+          (h === 'pairs' ||
+            h === 'pair' ||
+            h === 'prs' ||
+            h === 'qty' ||
+            h === 'quantity' ||
+            h === 'quantityprs' ||
+            h === 'quantitypair' ||
+            h === 'totalpairs' ||
+            h === 'orderqty' ||
+            h.includes('pair') ||
+            h.includes('prs') ||
+            h.includes('qty'))
+        ) {
+          colPairs = c;
+        }
       }
     }
 
-    const resolvedCountryCol = colCountry >= 0 ? colCountry : colDestination;
+    const resolvedCountryCol =
+      colCountryExact >= 0
+        ? colCountryExact
+        : colCountryPartial >= 0
+        ? colCountryPartial
+        : colDestination >= 0
+        ? colDestination
+        : colMarket;
 
     let score = 0;
     if (colWsvPo >= 0) score += 3;
@@ -2142,6 +2181,7 @@ export async function generateSelectedPOListWorkbook(
     wsvPo: string;
     factoryPo: string;
     buyerItem: string;
+    country?: string;
     colorWay: string;
     totalCtns: number;
     totalPairs: number;
@@ -2160,6 +2200,7 @@ export async function generateSelectedPOListWorkbook(
     { key: 'wsvPo', width: 18 },
     { key: 'factoryPo', width: 18 },
     { key: 'buyerItem', width: 18 },
+    { key: 'country', width: 18 },
     { key: 'colorWay', width: 28 },
     { key: 'totalCtns', width: 12 },
     { key: 'totalPairs', width: 14 },
@@ -2170,6 +2211,7 @@ export async function generateSelectedPOListWorkbook(
     'WSV PO',
     'ON PO',
     'BUYER ITEM',
+    'COUNTRY',
     'COLOR WAY',
     'CTNS',
     'PAIRS',
@@ -2223,14 +2265,15 @@ export async function generateSelectedPOListWorkbook(
     r.getCell(1).value = item.wsvPo || '';
     r.getCell(2).value = item.factoryPo || '';
     r.getCell(3).value = item.buyerItem || '';
-    r.getCell(4).value = item.colorWay || '';
-    r.getCell(5).value = ctns > 0 ? ctns : 0;
-    r.getCell(6).value = pairs > 0 ? pairs : 0;
-    r.getCell(7).value = item.packingPlanNo || '';
+    r.getCell(4).value = item.country || '';
+    r.getCell(5).value = item.colorWay || '';
+    r.getCell(6).value = ctns > 0 ? ctns : 0;
+    r.getCell(7).value = pairs > 0 ? pairs : 0;
+    r.getCell(8).value = item.packingPlanNo || '';
 
     const rowBg = idx % 2 === 1 ? 'FFF8FAFC' : 'FFFFFFFF';
 
-    for (let c = 1; c <= 7; c++) {
+    for (let c = 1; c <= 8; c++) {
       const cell = r.getCell(c);
       cell.font = {
         name: 'Aptos',
@@ -2250,13 +2293,13 @@ export async function generateSelectedPOListWorkbook(
         right: borderThin,
       };
 
-      if (c === 5 || c === 6) {
+      if (c === 6 || c === 7) {
         cell.numFmt = '#,##0';
         cell.alignment = { horizontal: 'right', vertical: 'middle' };
-      } else if (c === 7) {
+      } else if (c === 8) {
         cell.numFmt = '@';
         cell.alignment = { horizontal: 'center', vertical: 'middle' };
-      } else if (c === 4) {
+      } else if (c === 5) {
         cell.alignment = {
           horizontal: 'left',
           vertical: 'middle',

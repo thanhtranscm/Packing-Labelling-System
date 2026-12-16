@@ -58,6 +58,7 @@ interface MainPORow {
   wsvPo: string;
   factoryPo: string;
   buyerItem: string;
+  country: string;
   colorWay: string;
   totalCtns: number;
   totalPairs: number;
@@ -66,7 +67,6 @@ interface MainPORow {
   sizeQty: Record<string, number>;
   checkStatus: '' | 'CHECK';
   packingPlanNo: string;
-  country: string;
   sourceFile: string;
   ppSourceFile: string;
   hasPp: boolean;
@@ -122,6 +122,7 @@ type ColumnKey =
   | 'wsvPo'
   | 'factoryPo'
   | 'buyerItem'
+  | 'country'
   | 'colorWay'
   | 'totalCtns'
   | 'totalPairs'
@@ -132,6 +133,7 @@ type MasterColumnKey =
   | 'wsvPo'
   | 'factoryPo'
   | 'buyerItem'
+  | 'country'
   | 'colorWay'
   | 'totalCtns'
   | 'totalPairs'
@@ -174,6 +176,26 @@ function compareSizes(a: string, b: string): number {
   const nb = Number(b);
   if (Number.isFinite(na) && Number.isFinite(nb)) return na - nb;
   return a.localeCompare(b);
+}
+
+function extractFieldByKeys(
+  row: Record<string, unknown>,
+  patterns: RegExp[]
+): string {
+  const entries = Object.entries(row);
+  for (const pat of patterns) {
+    for (const [k, v] of entries) {
+      const normK = k.toLowerCase().replace(/[^a-z0-9]/g, '');
+      if (pat.test(normK)) {
+        const text = String(v ?? '')
+          .replace(/[\r\n\t]+/g, ' ')
+          .replace(/\s+/g, ' ')
+          .trim();
+        if (text && text !== '-' && text !== '—') return text;
+      }
+    }
+  }
+  return '';
 }
 
 function buildEffectiveMasterRecord(
@@ -319,6 +341,7 @@ function ButtonCountSlot({ count }: { count: number }) {
 
 export default function PPPackingWorkspace({
   ppWorkspace,
+  masterRows = [],
   onSavePPWorkspace,
   onRefreshWorkspace,
   isAdmin = false,
@@ -410,8 +433,68 @@ export default function PPPackingWorkspace({
     return () => window.clearInterval(timer);
   }, [onRefreshWorkspace, isAdmin]);
 
+  const parentMasterCountryMap = useMemo(() => {
+    const byPair = new Map<string, string>();
+    const byWsv = new Map<string, string>();
+    for (const row of masterRows || []) {
+      if (!row || typeof row !== 'object') continue;
+      const w = cleanWsvPo(
+        extractFieldByKeys(row, [/^wsvpo$/, /^wsvpono$/, /wsvpo/])
+      );
+      const f = cleanOnPo(
+        extractFieldByKeys(row, [
+          /^onpo$/,
+          /^onpono$/,
+          /^customerpo$/,
+          /^buyerpo$/,
+          /onpo/,
+          /customerpo/,
+        ])
+      );
+      const country = extractFieldByKeys(row, [
+        /^country$/,
+        /^countryname$/,
+        /^shiptocountry$/,
+        /^destinationcountry$/,
+        /^deliverycountry$/,
+        /^customercountry$/,
+        /^countryregion$/,
+        /country/,
+        /^destination$/,
+        /^finaldestination$/,
+        /^dest$/,
+        /^shipto$/,
+        /^market$/,
+      ]);
+      if (!country) continue;
+      const pairKey = normPoKey(w, f);
+      if (pairKey !== '__' && !byPair.has(pairKey)) {
+        byPair.set(pairKey, country);
+      }
+      if (w && !byWsv.has(w)) {
+        byWsv.set(w, country);
+      }
+    }
+    return { byPair, byWsv };
+  }, [masterRows]);
+
+  const resolveCountryForPo = (
+    wsvPo: string,
+    factoryPo: string,
+    storedCountry?: string
+  ): string => {
+    const direct = String(storedCountry || '').trim();
+    if (direct && direct !== '—' && direct !== '-') return direct;
+    const key = normPoKey(wsvPo, factoryPo);
+    return (
+      parentMasterCountryMap.byPair.get(key) ||
+      parentMasterCountryMap.byWsv.get(cleanWsvPo(wsvPo)) ||
+      ''
+    );
+  };
+
   const stagingMasterRecords = useMemo(() => {
-    const list: (MasterPORecord & { key: string })[] = [];
+    const list: (MasterPORecord & { key: string; country: string })[] = [];
     const seen = new Set<string>();
     for (const m of ppWorkspace.masterRecords || []) {
       const w = cleanWsvPo(m.wsvPo);
@@ -419,22 +502,34 @@ export default function PPPackingWorkspace({
       const key = normPoKey(w, f);
       if (key === '__' || seen.has(key)) continue;
       seen.add(key);
-      list.push({ ...m, wsvPo: w, factoryPo: f, key });
+      list.push({
+        ...m,
+        wsvPo: w,
+        factoryPo: f,
+        country: resolveCountryForPo(w, f, m.country),
+        key,
+      });
     }
     return list;
-  }, [ppWorkspace.masterRecords]);
+  }, [ppWorkspace.masterRecords, parentMasterCountryMap]);
 
   const activeMasterList = useMemo(() => {
-    const map = new Map<string, MasterPORecord & { key: string }>();
+    const map = new Map<string, MasterPORecord & { key: string; country: string }>();
     for (const m of ppWorkspace.activeMasterRecords || []) {
       const w = cleanWsvPo(m.wsvPo);
       const f = cleanOnPo(m.factoryPo);
       const key = normPoKey(w, f);
       if (key === '__') continue;
-      map.set(key, { ...m, wsvPo: w, factoryPo: f, key });
+      map.set(key, {
+        ...m,
+        wsvPo: w,
+        factoryPo: f,
+        country: resolveCountryForPo(w, f, m.country),
+        key,
+      });
     }
     return Array.from(map.values());
-  }, [ppWorkspace.activeMasterRecords]);
+  }, [ppWorkspace.activeMasterRecords, parentMasterCountryMap]);
 
   const ppDataByPoKey = useMemo(() => {
     const map = new Map<string, PPDatabaseRow>();
@@ -488,6 +583,7 @@ export default function PPPackingWorkspace({
         wsvPo: m.wsvPo,
         factoryPo: m.factoryPo,
         buyerItem: m.buyerItem || pp?.buyerItem || '',
+        country: m.country || '',
         colorWay: m.colorWay || pp?.colorWay || '',
         totalCtns: masterCtns > 0 ? masterCtns : Number(pp?.totalCtns || 0),
         totalPairs: masterPairs > 0 ? masterPairs : Number(pp?.totalPairs || 0),
@@ -496,7 +592,6 @@ export default function PPPackingWorkspace({
         sizeQty: pp?.sizeQty || {},
         checkStatus,
         packingPlanNo: m.packingPlanNo || '',
-        country: m.country || '',
         sourceFile: m.sourceFile || 'Master Plan',
         ppSourceFile: pp?.sourceFile || '',
         hasPp: Boolean(pp),
@@ -508,6 +603,7 @@ export default function PPPackingWorkspace({
     ['wsvPo', 'WSV PO'],
     ['factoryPo', 'ON PO'],
     ['buyerItem', 'BUYER ITEM'],
+    ['country', 'COUNTRY'],
     ['colorWay', 'COLOR WAY'],
     ['totalCtns', 'CTNS'],
     ['totalPairs', 'PAIRS'],
@@ -553,9 +649,9 @@ export default function PPPackingWorkspace({
           d.wsvPo,
           d.factoryPo,
           d.buyerItem,
+          d.country,
           d.colorWay,
           d.packingPlanNo,
-          d.country,
           d.sourceFile,
           d.ppSourceFile,
           d.checkStatus,
@@ -632,6 +728,7 @@ export default function PPPackingWorkspace({
     ['wsvPo', 'WSV PO'],
     ['factoryPo', 'ON PO'],
     ['buyerItem', 'BUYER ITEM'],
+    ['country', 'COUNTRY'],
     ['colorWay', 'COLOR WAY'],
     ['totalCtns', 'CTNS'],
     ['totalPairs', 'PAIRS'],
@@ -639,7 +736,7 @@ export default function PPPackingWorkspace({
   ];
 
   const masterCellDisplayValue = (
-    row: MasterPORecord & { key: string },
+    row: MasterPORecord & { key: string; country: string },
     key: MasterColumnKey
   ): string => {
     if (key === 'totalCtns' || key === 'totalPairs') {
@@ -678,9 +775,9 @@ export default function PPPackingWorkspace({
           m.wsvPo,
           m.factoryPo,
           m.buyerItem,
+          m.country,
           m.colorWay,
           m.packingPlanNo || '',
-          m.country || '',
           m.sourceFile,
         ]
           .join(' ')
@@ -1199,7 +1296,12 @@ export default function PPPackingWorkspace({
         const f = cleanOnPo(m.factoryPo);
         const key = normPoKey(w, f);
         if (moveSet.has(key)) {
-          recordsToMove.push({ ...m, wsvPo: w, factoryPo: f });
+          recordsToMove.push({
+            ...m,
+            wsvPo: w,
+            factoryPo: f,
+            country: resolveCountryForPo(w, f, m.country),
+          });
         } else {
           remainingStaging.push(m);
         }
@@ -1625,6 +1727,7 @@ export default function PPPackingWorkspace({
           wsvPo: row.wsvPo,
           factoryPo: row.factoryPo,
           buyerItem: row.buyerItem,
+          country: row.country,
           colorWay: row.colorWay,
           totalCtns: row.totalCtns,
           totalPairs: row.totalPairs,
@@ -1729,8 +1832,8 @@ export default function PPPackingWorkspace({
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder={
                 vi
-                  ? 'Tìm WSV PO, ON PO, Buyer Item, Color, Packing Plan No...'
-                  : 'Search WSV PO, ON PO, Buyer Item, Color, Packing Plan No...'
+                  ? 'Tìm WSV PO, ON PO, Buyer Item, Country, Color, Packing Plan No...'
+                  : 'Search WSV PO, ON PO, Buyer Item, Country, Color, Packing Plan No...'
               }
             />
           </div>
@@ -1796,7 +1899,7 @@ export default function PPPackingWorkspace({
       <div className="po-scroll full-po-list overflow-x-auto">
         <Table className="w-full table-fixed border-collapse">
           <colgroup>
-            {[3, 12, 12, 13, 13, 8, 8, 8, 23].map((width, i) => (
+            {[3, 11, 11, 12, 11, 13, 7, 8, 7, 17].map((width, i) => (
               <col key={i} style={{ width: width + '%' }} />
             ))}
           </colgroup>
@@ -1911,6 +2014,9 @@ export default function PPPackingWorkspace({
                     {d.buyerItem || '—'}
                   </TableCell>
                   <TableCell className="h-11 box-border truncate py-0 align-middle">
+                    {d.country || '—'}
+                  </TableCell>
+                  <TableCell className="h-11 box-border truncate py-0 align-middle">
                     {d.colorWay || '—'}
                   </TableCell>
                   <TableCell className="h-11 box-border overflow-hidden py-0 align-middle">
@@ -1936,7 +2042,7 @@ export default function PPPackingWorkspace({
           <tfoot className="sticky bottom-0 z-10 border-t-2 border-slate-300 bg-slate-100/95 font-bold text-[#14263D] backdrop-blur-[1px]">
             <TableRow className="h-11 box-border hover:bg-slate-100/95">
               <TableCell
-                colSpan={5}
+                colSpan={6}
                 className="h-11 box-border px-4 py-0 text-right align-middle text-xs tracking-wider uppercase tabular-nums"
               >
                 {vi
@@ -2033,8 +2139,8 @@ export default function PPPackingWorkspace({
               onChange={(e) => setMasterSearchQuery(e.target.value)}
               placeholder={
                 vi
-                  ? 'Tìm WSV PO, ON PO, Buyer Item, Color, Packing Plan No...'
-                  : 'Search WSV PO, ON PO, Buyer Item, Color, Packing Plan No...'
+                  ? 'Tìm WSV PO, ON PO, Buyer Item, Country, Color, Packing Plan No...'
+                  : 'Search WSV PO, ON PO, Buyer Item, Country, Color, Packing Plan No...'
               }
             />
           </div>
@@ -2100,7 +2206,7 @@ export default function PPPackingWorkspace({
       <div className="po-scroll full-po-list overflow-x-auto">
         <Table className="w-full table-fixed border-collapse">
           <colgroup>
-            {[3, 13, 13, 14, 15, 9, 9, 24].map((width, i) => (
+            {[3, 12, 12, 13, 12, 14, 8, 8, 18].map((width, i) => (
               <col key={i} style={{ width: width + '%' }} />
             ))}
           </colgroup>
@@ -2211,6 +2317,9 @@ export default function PPPackingWorkspace({
                     {m.buyerItem || '—'}
                   </TableCell>
                   <TableCell className="h-11 box-border truncate py-0 align-middle">
+                    {m.country || '—'}
+                  </TableCell>
+                  <TableCell className="h-11 box-border truncate py-0 align-middle">
                     {m.colorWay || '—'}
                   </TableCell>
                   <TableCell className="h-11 box-border overflow-hidden py-0 align-middle">
@@ -2229,7 +2338,7 @@ export default function PPPackingWorkspace({
           <tfoot className="sticky bottom-0 z-10 border-t-2 border-slate-300 bg-slate-100/95 font-bold text-[#14263D] backdrop-blur-[1px]">
             <TableRow className="h-11 box-border hover:bg-slate-100/95">
               <TableCell
-                colSpan={5}
+                colSpan={6}
                 className="h-11 box-border px-4 py-0 text-right align-middle text-xs tracking-wider uppercase tabular-nums"
               >
                 {vi
@@ -2921,7 +3030,7 @@ export default function PPPackingWorkspace({
 
             {/* Metadata & Summary */}
             <div className="space-y-2.5 border-b border-slate-200 bg-white px-6 py-3 text-xs">
-              <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+              <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-5">
                 <div className="rounded-lg bg-slate-100 px-3 py-1.5">
                   <div className="text-[10px] font-bold text-slate-500">
                     CUSTOMER PO
@@ -2952,6 +3061,14 @@ export default function PPPackingWorkspace({
                   </div>
                   <div className="font-bold text-slate-900">
                     {activeModalRow.buyerItem || '—'}
+                  </div>
+                </div>
+                <div className="rounded-lg bg-slate-100 px-3 py-1.5">
+                  <div className="text-[10px] font-bold text-slate-500">
+                    COUNTRY
+                  </div>
+                  <div className="font-bold text-slate-900">
+                    {activeModalRow.country || '—'}
                   </div>
                 </div>
               </div>
