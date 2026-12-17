@@ -67,6 +67,7 @@ interface MainPORow {
   sequenceValid: boolean;
   sizeQty: Record<string, number>;
   checkStatus: '' | 'CHECK';
+  checkReason?: string;
   packingPlanNo: string;
   sourceFile: string;
   ppSourceFile: string;
@@ -109,7 +110,8 @@ interface POChangeItem {
   key: string;
   wsvPo: string;
   factoryPo: string;
-  location: 'Packing List' | 'Master File';
+  locationType: 'main' | 'master' | 'secondary';
+  location: string;
   diffs: POFieldDiff[];
 }
 
@@ -317,6 +319,136 @@ function getMasterRecordDiffs(
   }
 
   return diffs;
+}
+
+function getEffectiveStandaloneValues(
+  existing: PPDatabaseRow,
+  fresh: MasterPORecord
+) {
+  const curBuyerItem = existing.masterBuyerItem || existing.buyerItem || '';
+  const curColorWay = existing.masterColorWay || existing.colorWay || '';
+  const curCtns =
+    Number(existing.masterCtns || 0) > 0
+      ? Math.round(Number(existing.masterCtns))
+      : Math.round(Number(existing.totalCtns || 0));
+  const curPairs =
+    Number(existing.masterPairs || 0) > 0
+      ? Math.round(Number(existing.masterPairs))
+      : Math.round(Number(existing.totalPairs || 0));
+
+  const nextBuyerItem = normalizePoText(fresh.buyerItem)
+    ? fresh.buyerItem.trim()
+    : curBuyerItem;
+  const nextColorWay = normalizePoText(fresh.colorWay)
+    ? fresh.colorWay.trim()
+    : curColorWay;
+  const nextCtns =
+    Number(fresh.totalCtns || 0) > 0
+      ? Math.round(Number(fresh.totalCtns))
+      : curCtns;
+  const nextPairs =
+    Number(fresh.totalPairs || 0) > 0
+      ? Math.round(Number(fresh.totalPairs))
+      : curPairs;
+
+  return {
+    curBuyerItem,
+    curColorWay,
+    curCtns,
+    curPairs,
+    nextBuyerItem,
+    nextColorWay,
+    nextCtns,
+    nextPairs,
+  };
+}
+
+function getStandaloneRecordDiffs(
+  existing: PPDatabaseRow,
+  fresh: MasterPORecord,
+  vi: boolean
+): POFieldDiff[] {
+  const {
+    curBuyerItem,
+    curColorWay,
+    curCtns,
+    curPairs,
+    nextBuyerItem,
+    nextColorWay,
+    nextCtns,
+    nextPairs,
+  } = getEffectiveStandaloneValues(existing, fresh);
+
+  const diffs: POFieldDiff[] = [];
+
+  if (curCtns !== nextCtns) {
+    diffs.push({
+      field: 'CTNS',
+      oldVal: curCtns.toLocaleString(),
+      newVal: nextCtns.toLocaleString(),
+    });
+  }
+
+  if (curPairs !== nextPairs) {
+    diffs.push({
+      field: 'PAIRS',
+      oldVal: curPairs.toLocaleString(),
+      newVal: nextPairs.toLocaleString(),
+    });
+  }
+
+  if (normalizePoText(curBuyerItem) !== normalizePoText(nextBuyerItem)) {
+    diffs.push({
+      field: 'BUYER ITEM',
+      oldVal: curBuyerItem.trim() || (vi ? '(Trống)' : '(Empty)'),
+      newVal: nextBuyerItem.trim() || (vi ? '(Trống)' : '(Empty)'),
+    });
+  }
+
+  if (normalizePoText(curColorWay) !== normalizePoText(nextColorWay)) {
+    diffs.push({
+      field: 'COLOR WAY',
+      oldVal: curColorWay.trim() || (vi ? '(Trống)' : '(Empty)'),
+      newVal: nextColorWay.trim() || (vi ? '(Trống)' : '(Empty)'),
+    });
+  }
+
+  return diffs;
+}
+
+function buildUpdatedStandaloneRecord(
+  existing: PPDatabaseRow,
+  fresh: MasterPORecord
+): PPDatabaseRow {
+  const { nextBuyerItem, nextColorWay, nextCtns, nextPairs } =
+    getEffectiveStandaloneValues(existing, fresh);
+  const ppCtns = Math.round(Number(existing.totalCtns || 0));
+  const ppPairs = Math.round(Number(existing.totalPairs || 0));
+  const ppBuyerItem = existing.buyerItem || '';
+  const ppColorWay = existing.colorWay || '';
+
+  const next: PPDatabaseRow = { ...existing };
+  if (normalizePoText(nextBuyerItem) !== normalizePoText(ppBuyerItem)) {
+    next.masterBuyerItem = nextBuyerItem;
+  } else {
+    delete next.masterBuyerItem;
+  }
+  if (normalizePoText(nextColorWay) !== normalizePoText(ppColorWay)) {
+    next.masterColorWay = nextColorWay;
+  } else {
+    delete next.masterColorWay;
+  }
+  if (nextCtns !== ppCtns) {
+    next.masterCtns = nextCtns;
+  } else {
+    delete next.masterCtns;
+  }
+  if (nextPairs !== ppPairs) {
+    next.masterPairs = nextPairs;
+  } else {
+    delete next.masterPairs;
+  }
+  return next;
 }
 
 function CenteredLeftAlignedNumber({
@@ -696,14 +828,39 @@ export default function PPPackingWorkspace({
       const masterPairs = Number(m.totalPairs || 0);
 
       let checkStatus: '' | 'CHECK' = '';
-      if (pp) {
+      let checkReason = '';
+      if (!pp) {
+        checkStatus = 'CHECK';
+        checkReason = vi
+          ? 'Chưa có dữ liệu PP tương ứng ở mục Nhập PP'
+          : 'Missing matching PP in Import PP';
+      } else {
         const ppCtns = Number(pp.totalCtns || 0);
         const ppPairs = Number(pp.totalPairs || 0);
-        const mismatch =
-          pp.sequenceValid === false ||
-          (masterCtns > 0 && ppCtns > 0 && ppCtns !== masterCtns) ||
-          (masterPairs > 0 && ppPairs > 0 && ppPairs !== masterPairs);
-        checkStatus = mismatch ? 'CHECK' : '';
+        const reasons: string[] = [];
+        if (pp.sequenceValid === false) {
+          reasons.push(
+            vi ? 'Số thứ tự thùng (CTN) không liên tục' : 'Invalid carton sequence'
+          );
+        }
+        if (masterCtns > 0 && ppCtns > 0 && ppCtns !== masterCtns) {
+          reasons.push(
+            vi
+              ? `Lệch số thùng (Master: ${masterCtns.toLocaleString()} / PP: ${ppCtns.toLocaleString()})`
+              : `Carton mismatch (Master: ${masterCtns.toLocaleString()} / PP: ${ppCtns.toLocaleString()})`
+          );
+        }
+        if (masterPairs > 0 && ppPairs > 0 && ppPairs !== masterPairs) {
+          reasons.push(
+            vi
+              ? `Lệch số đôi (Master: ${masterPairs.toLocaleString()} / PP: ${ppPairs.toLocaleString()})`
+              : `Pairs mismatch (Master: ${masterPairs.toLocaleString()} / PP: ${ppPairs.toLocaleString()})`
+          );
+        }
+        if (reasons.length > 0) {
+          checkStatus = 'CHECK';
+          checkReason = reasons.join(' · ');
+        }
       }
 
       return {
@@ -719,13 +876,14 @@ export default function PPPackingWorkspace({
         sequenceValid: pp?.sequenceValid !== false,
         sizeQty: pp?.sizeQty || {},
         checkStatus,
+        checkReason,
         packingPlanNo: m.packingPlanNo || '',
         sourceFile: m.sourceFile || 'Master Plan',
         ppSourceFile: pp?.sourceFile || '',
         hasPp: Boolean(pp),
       };
     });
-  }, [activeMasterList, ppDataByPoKey]);
+  }, [activeMasterList, ppDataByPoKey, vi]);
 
   // =========================================================================
   // PRODUCT LINE 2 (SECONDARY - PP ONLY, NO MASTER PLAN)
@@ -754,29 +912,56 @@ export default function PPPackingWorkspace({
 
       const cartons = standaloneCartonsMap.get(key) || [];
       const hasCartons = cartons.some((c) => Number(c.qty || 0) > 0);
-      const checkStatus: '' | 'CHECK' = d.sequenceValid === false ? 'CHECK' : '';
+      const ppCtns = Number(d.totalCtns || 0);
+      const ppPairs = Number(d.totalPairs || 0);
+      const masterCtns = Number(d.masterCtns || 0);
+      const masterPairs = Number(d.masterPairs || 0);
+
+      const reasons: string[] = [];
+      if (d.sequenceValid === false) {
+        reasons.push(
+          vi ? 'Số thứ tự thùng (CTN) không liên tục' : 'Invalid carton sequence'
+        );
+      }
+      if (masterCtns > 0 && ppCtns > 0 && ppCtns !== masterCtns) {
+        reasons.push(
+          vi
+            ? `Lệch số thùng (Master: ${masterCtns.toLocaleString()} / PP: ${ppCtns.toLocaleString()})`
+            : `Carton mismatch (Master: ${masterCtns.toLocaleString()} / PP: ${ppCtns.toLocaleString()})`
+        );
+      }
+      if (masterPairs > 0 && ppPairs > 0 && ppPairs !== masterPairs) {
+        reasons.push(
+          vi
+            ? `Lệch số đôi (Master: ${masterPairs.toLocaleString()} / PP: ${ppPairs.toLocaleString()})`
+            : `Pairs mismatch (Master: ${masterPairs.toLocaleString()} / PP: ${ppPairs.toLocaleString()})`
+        );
+      }
+      const checkStatus: '' | 'CHECK' = reasons.length > 0 ? 'CHECK' : '';
+      const checkReason = reasons.join(' · ');
 
       map.set(key, {
         key,
         wsvPo: w,
         factoryPo: f,
-        buyerItem: d.buyerItem || '',
+        buyerItem: d.masterBuyerItem || d.buyerItem || '',
         country: '',
-        colorWay: d.colorWay || '',
-        totalCtns: Number(d.totalCtns || 0),
-        totalPairs: Number(d.totalPairs || 0),
+        colorWay: d.masterColorWay || d.colorWay || '',
+        totalCtns: masterCtns > 0 ? masterCtns : ppCtns,
+        totalPairs: masterPairs > 0 ? masterPairs : ppPairs,
         emptyCount: Number(d.emptyCount || 0),
         sequenceValid: d.sequenceValid !== false,
         sizeQty: { ...(d.sizeQty || {}) },
         checkStatus,
+        checkReason,
         packingPlanNo: '',
         sourceFile: d.sourceFile || '',
         ppSourceFile: d.sourceFile || '',
-        hasPp: hasCartons || Number(d.totalPairs || 0) > 0,
+        hasPp: hasCartons || ppPairs > 0,
       });
     }
     return Array.from(map.values());
-  }, [ppWorkspace.standaloneDatabaseRows, standaloneCartonsMap]);
+  }, [ppWorkspace.standaloneDatabaseRows, standaloneCartonsMap, vi]);
 
   const standaloneByPoKey = useMemo(() => {
     const map = new Map<string, MainPORow>();
@@ -1520,21 +1705,44 @@ export default function PPPackingWorkspace({
       syncedActiveMaster.map((m) => normPoKey(m.wsvPo, m.factoryPo))
     );
 
-    const stagingRecordsToMerge = recordsToApply.filter(
-      (rec) => !activeKeySet.has(normPoKey(rec.wsvPo, rec.factoryPo))
+    const syncedStandaloneRows = (
+      ppWorkspace.standaloneDatabaseRows || []
+    ).map((existing) => {
+      const k = normPoKey(existing.wsvPo, existing.factoryPo);
+      if (activeKeySet.has(k)) return existing;
+      const fresh = importedByKey.get(k);
+      if (!fresh) return existing;
+      if (getStandaloneRecordDiffs(existing, fresh, vi).length === 0) {
+        return existing;
+      }
+      return buildUpdatedStandaloneRecord(existing, fresh);
+    });
+
+    const standaloneKeySet = new Set(
+      syncedStandaloneRows.map((d) => normPoKey(d.wsvPo, d.factoryPo))
     );
+
+    const stagingRecordsToMerge = recordsToApply.filter((rec) => {
+      const k = normPoKey(rec.wsvPo, rec.factoryPo);
+      return !activeKeySet.has(k) && !standaloneKeySet.has(k);
+    });
 
     const merged = mergePPWorkspace(
       {
         ...ppWorkspace,
         activeMasterRecords: syncedActiveMaster,
+        standaloneDatabaseRows: syncedStandaloneRows,
       },
       {
         masterRecords: stagingRecordsToMerge,
       }
     );
 
-    await onSavePPWorkspace(preserveExtraWorkspaceFields(merged));
+    await onSavePPWorkspace({
+      ...preserveExtraWorkspaceFields(merged),
+      activeMasterRecords: syncedActiveMaster,
+      standaloneDatabaseRows: syncedStandaloneRows,
+    });
   };
 
   const handleImportMasterFiles = async (
@@ -1589,6 +1797,14 @@ export default function PPPackingWorkspace({
         stagingByKey.set(normPoKey(m.wsvPo, m.factoryPo), m);
       }
 
+      const standaloneByKeyMap = new Map<string, PPDatabaseRow>();
+      for (const d of ppWorkspace.standaloneDatabaseRows || []) {
+        const k = normPoKey(d.wsvPo, d.factoryPo);
+        if (k !== '__') {
+          standaloneByKeyMap.set(k, d);
+        }
+      }
+
       const changedItems: POChangeItem[] = [];
       const newOnlyRecords: MasterPORecord[] = [];
 
@@ -1596,24 +1812,41 @@ export default function PPPackingWorkspace({
         const k = normPoKey(fresh.wsvPo, fresh.factoryPo);
         const existingActive = activeByKey.get(k);
         const existingStaging = stagingByKey.get(k);
-        const existing = existingActive || existingStaging;
+        const existingMaster = existingActive || existingStaging;
 
-        if (!existing) {
-          newOnlyRecords.push(fresh);
+        if (existingMaster) {
+          const effective = buildEffectiveMasterRecord(existingMaster, fresh);
+          const diffs = getMasterRecordDiffs(existingMaster, effective, vi);
+          if (diffs.length > 0) {
+            changedItems.push({
+              key: k,
+              wsvPo: fresh.wsvPo,
+              factoryPo: fresh.factoryPo,
+              locationType: existingActive ? 'main' : 'master',
+              location: existingActive ? 'Packing List' : 'Master File',
+              diffs,
+            });
+          }
           continue;
         }
 
-        const effective = buildEffectiveMasterRecord(existing, fresh);
-        const diffs = getMasterRecordDiffs(existing, effective, vi);
-        if (diffs.length > 0) {
-          changedItems.push({
-            key: k,
-            wsvPo: fresh.wsvPo,
-            factoryPo: fresh.factoryPo,
-            location: existingActive ? 'Packing List' : 'Master File',
-            diffs,
-          });
+        const existingStandalone = standaloneByKeyMap.get(k);
+        if (existingStandalone) {
+          const diffs = getStandaloneRecordDiffs(existingStandalone, fresh, vi);
+          if (diffs.length > 0) {
+            changedItems.push({
+              key: k,
+              wsvPo: fresh.wsvPo,
+              factoryPo: fresh.factoryPo,
+              locationType: 'secondary',
+              location: secondaryButtonLabel,
+              diffs,
+            });
+          }
+          continue;
         }
+
+        newOnlyRecords.push(fresh);
       }
 
       if (changedItems.length > 0) {
@@ -2665,7 +2898,10 @@ export default function PPPackingWorkspace({
                   </TableCell>
                   <TableCell className="h-11 box-border truncate py-0 align-middle">
                     {d.checkStatus === 'CHECK' && (
-                      <span className="badge status-Cancelled inline-flex items-center leading-none">
+                      <span
+                        title={d.checkReason || undefined}
+                        className="badge status-Cancelled inline-flex items-center leading-none"
+                      >
                         CHECK
                       </span>
                     )}
@@ -3562,7 +3798,10 @@ export default function PPPackingWorkspace({
                   </TableCell>
                   <TableCell className="h-11 box-border truncate py-0 align-middle">
                     {d.checkStatus === 'CHECK' && (
-                      <span className="badge status-Cancelled inline-flex items-center leading-none">
+                      <span
+                        title={d.checkReason || undefined}
+                        className="badge status-Cancelled inline-flex items-center leading-none"
+                      >
                         CHECK
                       </span>
                     )}
@@ -3806,8 +4045,10 @@ export default function PPPackingWorkspace({
                       </div>
                       <span
                         className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
-                          item.location === 'Packing List'
+                          item.locationType === 'main'
                             ? 'bg-sky-100 text-sky-800'
+                            : item.locationType === 'secondary'
+                            ? 'bg-amber-100 text-amber-800'
                             : 'bg-slate-200 text-slate-700'
                         }`}
                       >

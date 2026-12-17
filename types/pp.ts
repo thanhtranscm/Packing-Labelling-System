@@ -23,6 +23,10 @@ export interface PPDatabaseRow {
   sizeQty: Record<string, number>;
   sourceFile: string;
   importedAt: string;
+  masterCtns?: number;
+  masterPairs?: number;
+  masterBuyerItem?: string;
+  masterColorWay?: string;
 }
 
 export interface PPCartonRow {
