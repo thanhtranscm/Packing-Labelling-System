@@ -1,19 +1,28 @@
-import {norm} from './model';
-import {materialImageNote} from './material-state';
-import {resolveVersionImagesForPo} from './image-application';
+import {resolveMaterialImagesContext} from './material-state';
+import {monthOrdersList} from './image-application';
 export const poSections=[['label','Label'],['special','Special Label'],['card','Card'],['pack','Outer - Empty - Inner'],['wrapping','Wrapping Paper'],['stuffing','Stuffing Paper']] as const;
 export const purchasePoFields=[['brand','BRAND'],['season','SEASON'],['createDate','CREATE DATE'],['price','PRICE'],['type','ORDER TYPE'],['category','PO CATEGORY'],['factoryPo','FACTORY PO'],['onPo','ON PO'],['sku','SKU'],['color','COLOR'],['country','COUNTRY'],['warehouse','WAREHOUSE'],['mos','MOS'],['model','MODEL'],['gender','GENDER']] as const;
 const baseHead=purchasePoFields.map(([,label])=>label);
 const base=(o:any)=>purchasePoFields.map(([field])=>o[field]??'');
-// Attach current references only to the exact material code, month, and PO (when PO-specific images exist). Published quantities stay intact.
+// Attach current references only to the exact material code, month, and PO (or same SKU in per-SKU mode). Published quantities stay intact.
 export function detailResult(result:any,orders:any[],month:any,ws:any){
  const ids=new Set(orders.map(o=>o.id));
  const next={...result,orders};
+ const isActiveOrder=(o:any)=>!!o&&typeof o.id==='string'&&!o.previousOnly&&!/cancel/i.test(o.status||'');
+ const latestBase=month?.latest?.length?month.latest:(result.orders?.length?result.orders:monthOrdersList(month));
+ const skuPoIdsMap=new Map<string,Set<string>>();
+ for(const o of latestBase.filter(isActiveOrder)){
+  const sku=String(o.sku||'').trim().toUpperCase();
+  if(!sku)continue;
+  const set=skuPoIdsMap.get(sku)||new Set<string>();
+  set.add(o.id);
+  skuPoIdsMap.set(sku,set);
+ }
  for(const kind of ['label','special','card'])next[kind]=(result[kind]||[]).filter((r:any)=>ids.has(r.po.id)).map((r:any)=>{
-  let current=ws.items.filter((m:any)=>norm(m.destination)===norm(r.item.destination||r.po.country));
-  if(!current.length)current=ws.items.filter((m:any)=>m.destination==='STANDARD');
-  const liveImages=current.flatMap((m:any)=>(m.versions||[]).filter((v:any)=>norm(v.item_code)===norm(r.item.item_code)).flatMap((v:any)=>(v.images||[]).map((im:any)=>({...im,groupNote:materialImageNote(ws.items,m,v)}))));
-  const matches=resolveVersionImagesForPo(liveImages,month.id,r.po.id);
+  const country=r.po?.country||r.item?.destination;
+  const sku=String(r.po?.sku||'').trim().toUpperCase();
+  const skuPoIds=sku?[...(skuPoIdsMap.get(sku)||[])]:[];
+  const {liveImages,matches}=resolveMaterialImagesContext(ws.items,country,r.item?.list_no,r.item?.item_code,month.id,r.po?.id,skuPoIds,{description:r.item?.description,includeGroupNote:true});
   const notes=new Map(liveImages.map((im:any)=>[im.id,im]));
   const historical=r.item.images||[];
   const resolved=matches.length?matches.map((im:any)=>({...im,referenceSource:'Current month reference'})):historical.map((im:any)=>notes.has(im.id)?{...im,note:(notes.get(im.id) as any).note||'',groupNote:(notes.get(im.id) as any).groupNote||''}:im);

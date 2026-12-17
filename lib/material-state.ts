@@ -13,7 +13,7 @@ function buildStandardVersionIndex(items:any[]){
   for(const m of items){
     if(m.destination!=='STANDARD')continue;
     for(const v of m.versions||[]){
-      const code=String(v.item_code||'').trim().toUpperCase();
+      const code=versionText(v.item_code);
       if(!code)continue;
       const list=index.get(code)||[];
       list.push(v);
@@ -24,12 +24,12 @@ function buildStandardVersionIndex(items:any[]){
 }
 
 export function standardImageVersion(items:any[],version:any,stdIndex?:Map<string,any[]>,ownerItem?:any){
-  const code=String(version.item_code||'').trim().toUpperCase();
+  const code=versionText(version?.item_code);
   if(!code)return undefined;
-  const sources=stdIndex?stdIndex.get(code)||[]:items.filter(m=>m.destination==='STANDARD').flatMap(m=>m.versions||[]).filter(v=>String(v.item_code||'').trim().toUpperCase()===code);
+  const sources=stdIndex?stdIndex.get(code)||[]:items.filter(m=>m.destination==='STANDARD').flatMap(m=>m.versions||[]).filter(v=>versionText(v.item_code)===code);
   if(!sources.length)return undefined;
   const owner=ownerItem||(version.id&&items.find(m=>(m.versions||[]).some((v:any)=>v.id===version.id)));
-  const duplicateCode=owner&&(owner.versions||[]).filter((v:any)=>versionText(v.item_code)===versionText(version.item_code)).length>1;
+  const duplicateCode=owner&&(owner.versions||[]).filter((v:any)=>versionText(v.item_code)===code).length>1;
   return sources.find(v=>v.id===version.standardVersionId)||sources.find(v=>v.id===version.id)||sources.find(v=>sameMaterialVersion(v,version))||(sources.length===1&&!duplicateCode?sources[0]:undefined);
 }
 
@@ -154,18 +154,19 @@ export function reconcileStandardWorkspace(data:any){
   return migrate||before!==JSON.stringify(data.items);
 }
 
-export function isPerSkuImage(items:any[],country:string,no:number,code?:string):boolean{
-  const normalize=(s:any)=>String(s||'').trim().toUpperCase();
+export function isPerSkuImage(items:any[],country:string,no:number,code?:string,options?:{description?:string;stdIndex?:Map<string,any[]>}):boolean{
+  const countryKey=String(country||'').trim().toUpperCase();
+  const item=items.find(m=>String(m.destination||'').trim().toUpperCase()===countryKey&&m.list_no===no);
+  if(item?.perSkuImage||item?.imageMode==='sku')return true;
   if(code){
-    const shared=standardImageVersion(items,{item_code:code});
+    const versionArg=options?.description!=null?{item_code:code,description:options.description}:{item_code:code};
+    const shared=standardImageVersion(items,versionArg,options?.stdIndex);
     if(shared){
       const stdParent=items.find(m=>m.destination==='STANDARD'&&(m.versions||[]).some((v:any)=>v.id===shared.id));
       if(stdParent?.perSkuImage||stdParent?.imageMode==='sku')return true;
     }
   }
-  const item=items.find(m=>normalize(m.destination)===normalize(country)&&m.list_no===no);
   if(!item)return false;
-  if(item.perSkuImage||item.imageMode==='sku')return true;
   if(item.destination!=='STANDARD'&&(item.standardId||item.versions?.some((v:any)=>v.standardVersionId))){
     const std=items.find(s=>s.destination==='STANDARD'&&s.list_no===no);
     if(std?.perSkuImage||std?.imageMode==='sku')return true;
@@ -173,12 +174,100 @@ export function isPerSkuImage(items:any[],country:string,no:number,code?:string)
   return false;
 }
 
-export function hasMaterialImage(items:any[],country:string,no:number,code:string,monthId:string,poId?:string,skuPoIds?:string[]){
-  const normalize=(s:any)=>String(s||'').trim().toUpperCase();
-  const perSku=isPerSkuImage(items,country,no,code);
-  const shared=standardImageVersion(items,{item_code:code});
-  if(shared)return resolveVersionImagesForPo(shared.images||[],monthId,poId,perSku,skuPoIds).length>0;
-  return items.some(m=>normalize(m.destination)===normalize(country)&&m.list_no===no&&(m.versions||[]).some((v:any)=>normalize(v.item_code)===normalize(code)&&resolveVersionImagesForPo(v.images||[],monthId,poId,perSku,skuPoIds).length>0));
+function effectiveVersionImages(items:any[],ownerItem:any,version:any,stdIndex?:Map<string,any[]>,includeGroupNote=false):any[]{
+  const source=ownerItem?.destination==='STANDARD'?version:(standardImageVersion(items,version,stdIndex,ownerItem)||version);
+  const rawImages=source?.images||[];
+  const useVersionMonthFilter=!!ownerItem&&ownerItem.destination!=='STANDARD'&&source!==version&&(ownerItem.versions||[]).length>1;
+  const allowedMonths=new Set<string>(version?.months||[]);
+  const groupNote=includeGroupNote?materialImageNote(items,ownerItem,version,stdIndex):'';
+  return rawImages.map((im:any)=>{
+    const months=useVersionMonthFilter?(im.months||[]).filter((id:string)=>allowedMonths.has(id)):[...(im.months||[])];
+    const next:any={...im,months,poIds:months.length?[...(im.poIds||[])]:[],conditions:Array.isArray(im.conditions)?[...im.conditions]:[]};
+    if(includeGroupNote)next.groupNote=groupNote;
+    return next;
+  });
+}
+
+// Single source of truth for Dashboard missing-image checks and PO Detail image resolution.
+export function resolveMaterialImagesContext(
+  items:any[],
+  country:string,
+  no:number|undefined,
+  code:string,
+  monthId:string,
+  poId?:string,
+  skuPoIds?:string[],
+  options?:{description?:string;includeGroupNote?:boolean;stdIndex?:Map<string,any[]>}
+){
+  const codeKey=versionText(code);
+  const countryKey=String(country||'').trim().toUpperCase();
+  if(!codeKey||!monthId)return {liveImages:[] as any[],matches:[] as any[],perSku:false};
+
+  const descKey=options?.description!=null?versionText(options.description):'';
+  const stdIndex=options?.stdIndex;
+  const includeGroupNote=!!options?.includeGroupNote;
+
+  const collectMatches=(candidates:any[])=>{
+    const found:{item:any;version:any}[]=[];
+    for(const m of candidates){
+      const versions=(m.versions||[]).filter((v:any)=>versionText(v.item_code)===codeKey);
+      if(!versions.length)continue;
+      const exact=descKey?versions.filter((v:any)=>versionText(v.description)===descKey):[];
+      for(const v of (exact.length?exact:versions))found.push({item:m,version:v});
+    }
+    return found;
+  };
+
+  let owners=(items||[]).filter((m:any)=>String(m.destination||'').trim().toUpperCase()===countryKey);
+  if(no!=null){
+    const byNo=owners.filter((m:any)=>m.list_no===no);
+    if(byNo.length)owners=byNo;
+  }
+  let matchedEntries=collectMatches(owners);
+
+  if(!matchedEntries.length&&countryKey!=='STANDARD'){
+    const allStd=(items||[]).filter((m:any)=>String(m.destination||'').trim().toUpperCase()==='STANDARD');
+    if(no!=null){
+      const byNo=allStd.filter((m:any)=>m.list_no===no);
+      if(byNo.length)matchedEntries=collectMatches(byNo);
+    }
+    if(!matchedEntries.length)matchedEntries=collectMatches(allStd);
+  }
+
+  if(!matchedEntries.length)return {liveImages:[] as any[],matches:[] as any[],perSku:false};
+
+  const liveImages=matchedEntries.flatMap(({item,version})=>
+    effectiveVersionImages(items,item,version,stdIndex,includeGroupNote)
+  );
+  const perSku=isPerSkuImage(
+    items,
+    countryKey,
+    no??matchedEntries[0].item.list_no,
+    code,
+    descKey?{description:options?.description,stdIndex}:{stdIndex}
+  );
+  const rawMatches=resolveVersionImagesForPo(liveImages,monthId,poId,perSku,skuPoIds);
+  const seen=new Set<string>();
+  const matches=rawMatches.filter((im:any)=>{
+    const k=im.id?String(im.id):JSON.stringify([im.name,im.months,im.poIds]);
+    if(seen.has(k))return false;
+    seen.add(k);
+    return true;
+  });
+  return {liveImages,matches,perSku};
+}
+
+export function hasMaterialImage(
+  items:any[],
+  country:string,
+  no:number,
+  code:string,
+  monthId:string,
+  poId?:string,
+  skuPoIds?:string[],
+  options?:{description?:string;stdIndex?:Map<string,any[]>}
+){
+  return resolveMaterialImagesContext(items,country,no,code,monthId,poId,skuPoIds,options).matches.length>0;
 }
 
 function buildDirectOrderMaterialRefs(items:any[],orders:any[],monthId:string){
@@ -228,6 +317,7 @@ function buildDirectOrderMaterialRefs(items:any[],orders:any[],monthId:string){
         country:m.destination,
         no:m.list_no,
         code:chosenVersion.item_code,
+        description:chosenVersion.description,
         poId:o.id,
         sku
       });
@@ -238,48 +328,59 @@ function buildDirectOrderMaterialRefs(items:any[],orders:any[],monthId:string){
 
 export function missingMaterialImages(versions:any[],items:any[],monthId:string,latestVersion:string,fallbackOrders:any[]=[]){
   if(!Array.isArray(versions)||!versions.length)return [];
-  const rows=new Map<string,any>(),imageChecks=new Map<string,boolean>();
+  const rows=new Map<string,any>();
+  const stdIndex=buildStandardVersionIndex(items||[]);
+  const isActiveOrder=(o:any)=>!!o&&typeof o.id==='string'&&!o.previousOnly&&!/cancel/i.test(o.status||'');
   const poSkuMap=new Map<string,string>();
-  const skuPoIdsMap=new Map<string,Set<string>>();
-  const registerOrder=(o:any)=>{
-    if(!o||typeof o.id!=='string'||o.previousOnly)return;
+  const registerSku=(o:any)=>{
+    if(!isActiveOrder(o))return;
     const sku=String(o.sku||'').trim().toUpperCase();
-    if(!sku)return;
-    poSkuMap.set(o.id,sku);
-    const set=skuPoIdsMap.get(sku)||new Set<string>();
-    set.add(o.id);
-    skuPoIdsMap.set(sku,set);
+    if(sku)poSkuMap.set(o.id,sku);
   };
-  for(const o of fallbackOrders||[])registerOrder(o);
-  for(const v of versions||[])for(const o of v.orders||[])registerOrder(o);
-
-  const checkMaterialList=(materials:any[],isNewest:boolean)=>{
-    for(const material of materials){
-      if(!material.code||!material.country||material.no==null)continue;
-      const c=String(material.country).trim().toUpperCase();
-      const key=c+'|'+material.no+'|'+String(material.code).trim().toUpperCase();
-      const sku=material.sku||'';
-      const skuPoIds=sku?[...(skuPoIdsMap.get(sku)||[])]:[];
-      const checkKey=key+'|'+(material.poId||'')+'|'+sku;
-      if(!imageChecks.has(checkKey))imageChecks.set(checkKey,hasMaterialImage(items,c,material.no,material.code,monthId,material.poId,skuPoIds));
-      if(imageChecks.get(checkKey))continue;
-      const perSku=isPerSkuImage(items,c,material.no,material.code);
-      const displaySku=sku||material.poId||'DEFAULT';
-      const existing=rows.get(key);
-      const skus=existing?new Set<string>(existing.missingSkus):new Set<string>();
-      skus.add(displaySku);
-      rows.set(key,{country:c,no:material.no,code:material.code,newest:isNewest||(existing?.newest||false),perSku,missingSkus:[...skus],missingCount:skus.size});
-    }
-  };
+  for(const o of fallbackOrders||[])registerSku(o);
+  for(const v of versions||[])for(const o of v.orders||[])registerSku(o);
 
   for(const version of [...versions].sort((a,b)=>Number(a.id===latestVersion)-Number(b.id===latestVersion))){
     const isNewest=version.id===latestVersion;
     const result=version.result||{};
-    const versionOrders=(version.orders&&version.orders.length?version.orders:fallbackOrders).filter((o:any)=>o&&!o.previousOnly&&!/cancel/i.test(o.status||''));
+    const versionOrders=((version.orders&&version.orders.length?version.orders:fallbackOrders)||[]).filter(isActiveOrder);
+    const skuPoIdsMap=new Map<string,Set<string>>();
+    for(const o of versionOrders){
+      const sku=String(o.sku||'').trim().toUpperCase();
+      if(!sku)continue;
+      const set=skuPoIdsMap.get(sku)||new Set<string>();
+      set.add(o.id);
+      skuPoIdsMap.set(sku,set);
+    }
+    const imageChecks=new Map<string,boolean>();
+
+    const checkMaterialList=(materials:any[])=>{
+      for(const material of materials){
+        if(!material.code||!material.country||material.no==null)continue;
+        const c=String(material.country).trim().toUpperCase();
+        const key=c+'|'+material.no+'|'+versionText(material.code);
+        const sku=material.sku||'';
+        const skuPoIds=sku?[...(skuPoIdsMap.get(sku)||[])]:[];
+        const descKey=material.description!=null?versionText(material.description):'';
+        const checkKey=key+'|'+descKey+'|'+(material.poId||'')+'|'+sku;
+        if(!imageChecks.has(checkKey)){
+          imageChecks.set(checkKey,hasMaterialImage(items,c,material.no,material.code,monthId,material.poId,skuPoIds,{description:material.description,stdIndex}));
+        }
+        if(imageChecks.get(checkKey))continue;
+        const perSku=isPerSkuImage(items,c,material.no,material.code,{description:material.description,stdIndex});
+        const displaySku=sku||material.poId||'DEFAULT';
+        const existing=rows.get(key);
+        const skus=existing?new Set<string>(existing.missingSkus):new Set<string>();
+        skus.add(displaySku);
+        rows.set(key,{country:c,no:material.no,code:material.code,newest:isNewest||(existing?.newest||false),perSku,missingSkus:[...skus],missingCount:skus.size});
+      }
+    };
+
     const referenced=['label','special','card'].flatMap(section=>(result[section]||[]).map((row:any)=>({
       country:row.po?.country||row.country||row.item?.destination,
       no:row.item?.list_no??row.no,
       code:row.item?.item_code||row.code,
+      description:row.item?.description||row.description,
       poId:row.po?.id||row.poId,
       sku:row.po?.sku||row.sku
     })));
@@ -287,13 +388,14 @@ export function missingMaterialImages(versions:any[],items:any[],monthId:string,
       country:row.po?.country||row.country||row.item?.destination,
       no:row.no??row.item?.list_no,
       code:row.code||row.item?.item_code,
+      description:row.description||row.item?.description,
       poId:row.poId||row.po?.id,
       sku:row.sku||row.po?.sku
     }));
 
     const rawRefs=[...missingRefs,...referenced];
     if(!rawRefs.length){
-      checkMaterialList(buildDirectOrderMaterialRefs(items,versionOrders,monthId),isNewest);
+      checkMaterialList(buildDirectOrderMaterialRefs(items,versionOrders,monthId));
       continue;
     }
 
@@ -310,14 +412,14 @@ export function missingMaterialImages(versions:any[],items:any[],monthId:string,
           :versionOrders.filter((o:any)=>String(o.country||'').trim().toUpperCase()===c);
         if(matchingOrders.length){
           for(const o of matchingOrders){
-            expanded.push({country:c,no:material.no,code:material.code,poId:o.id,sku:String(o.sku||'').trim().toUpperCase()});
+            expanded.push({country:c,no:material.no,code:material.code,description:material.description,poId:o.id,sku:String(o.sku||'').trim().toUpperCase()});
           }
         }else{
           expanded.push({...material,country:c,sku:''});
         }
       }
     }
-    checkMaterialList(expanded,isNewest);
+    checkMaterialList(expanded);
   }
 
   return [...rows.values()];
@@ -346,9 +448,9 @@ export function materialDescription(item:any){
 
 // A Country / NO. note applies across its versions; shared Standard versions
 // inherit their source note unless the country has an explicit override.
-export function materialImageNote(items:any[],item:any,version:any):string{
- if(typeof item.imageNote==='string')return item.imageNote;
- const shared=standardImageVersion(items,version);
+export function materialImageNote(items:any[],item:any,version:any,stdIndex?:Map<string,any[]>):string{
+ if(typeof item?.imageNote==='string')return item.imageNote;
+ const shared=standardImageVersion(items,version,stdIndex,item);
  const source=shared&&items.find(m=>m.destination==='STANDARD'&&(m.versions||[]).some((v:any)=>v.id===shared.id));
  return typeof source?.imageNote==='string'?source.imageNote:'';
 }

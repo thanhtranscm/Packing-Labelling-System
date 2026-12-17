@@ -30,10 +30,16 @@ export function monthOrdersList(month:any):any[]{
 
 export function resolveVersionImagesForPo(images:any[],monthId:string,poId?:string,perSku=false,skuPoIds?:string[]):any[]{
   const monthImages=(images||[]).filter((im:any)=>(im.months||[]).includes(monthId));
-  const candidateIds=new Set<string>([...(poId?[poId]:[]),...(skuPoIds||[])]);
-  if(!candidateIds.size)return perSku?[]:monthImages;
-  const specific=monthImages.filter((im:any)=>Array.isArray(im.poIds)&&im.poIds.some((id:string)=>candidateIds.has(id)));
-  if(specific.length)return specific;
+  if(poId){
+    const exactPo=monthImages.filter((im:any)=>Array.isArray(im.poIds)&&im.poIds.includes(poId));
+    if(exactPo.length)return exactPo;
+  }
+  if(perSku&&skuPoIds?.length){
+    const skuIdSet=new Set(skuPoIds);
+    const skuMatched=monthImages.filter((im:any)=>Array.isArray(im.poIds)&&im.poIds.some((id:string)=>skuIdSet.has(id)));
+    if(skuMatched.length)return skuMatched;
+  }
+  if(!poId&&!(perSku&&skuPoIds?.length))return perSku?[]:monthImages;
   if(perSku)return [];
   return monthImages.filter((im:any)=>!im.poIds||im.poIds.length===0);
 }
