@@ -185,6 +185,80 @@ function cleanOnPo(raw: unknown): string {
 const normPoKey = (wsvPo: unknown, factoryPo: unknown) =>
   `${cleanWsvPo(wsvPo)}__${cleanOnPo(factoryPo)}`;
 
+function extractOnPoFromFileName(sourceFile: string, wsvPo: string): string {
+  const base = String(sourceFile || '')
+    .replace(/\.(xlsx|xls)$/i, '')
+    .trim();
+  if (!base) return '';
+
+  const tokens = base
+    .split(/[_\s]+/)
+    .filter(Boolean)
+    .map((t) => normalizePoText(t));
+
+  // Prioritize ON PO pattern (e.g., 3100ONWSV1, 3100ONWSV1FG)
+  const onToken = tokens.find((t) => /^\d+ON[A-Z0-9]+$/.test(t));
+  if (onToken) return onToken;
+
+  // Fallback: take the token right after WSV PO if it is not a carton count (e.g., 137CTNS)
+  const cleanW = cleanWsvPo(wsvPo);
+  if (cleanW) {
+    const idx = tokens.indexOf(cleanW);
+    if (idx >= 0 && idx + 1 < tokens.length) {
+      const nextTok = tokens[idx + 1];
+      if (nextTok && !/^\d+CTNS?$/.test(nextTok)) {
+        return nextTok;
+      }
+    }
+  }
+  return '';
+}
+
+function getEffectiveStandaloneOnPo(row: PPDatabaseRow): string {
+  return (
+    cleanOnPo(row.factoryPo) ||
+    extractOnPoFromFileName(row.sourceFile, row.wsvPo)
+  );
+}
+
+function buildStandaloneLookup(rows: PPDatabaseRow[]) {
+  const byExactKey = new Map<string, PPDatabaseRow>();
+  const byFallbackKey = new Map<string, PPDatabaseRow>();
+  const byWsvOnly = new Map<string, PPDatabaseRow[]>();
+
+  for (const d of rows) {
+    const w = cleanWsvPo(d.wsvPo);
+    if (!w) continue;
+    byExactKey.set(normPoKey(w, d.factoryPo), d);
+
+    const effOn = getEffectiveStandaloneOnPo(d);
+    if (effOn) {
+      byFallbackKey.set(normPoKey(w, effOn), d);
+    }
+
+    const list = byWsvOnly.get(w) || [];
+    list.push(d);
+    byWsvOnly.set(w, list);
+  }
+
+  return (wsvPo: unknown, factoryPo: unknown): PPDatabaseRow | undefined => {
+    const w = cleanWsvPo(wsvPo);
+    const f = cleanOnPo(factoryPo);
+    const exact = byExactKey.get(normPoKey(w, f));
+    if (exact) return exact;
+
+    const fb = byFallbackKey.get(normPoKey(w, f));
+    if (fb) return fb;
+
+    // Match by WSV PO alone only when there is a single row and neither cell nor filename has ON PO
+    const sameWsv = byWsvOnly.get(w) || [];
+    if (sameWsv.length === 1 && !getEffectiveStandaloneOnPo(sameWsv[0])) {
+      return sameWsv[0];
+    }
+    return undefined;
+  };
+}
+
 function compareSizes(a: string, b: string): number {
   const ia = STANDARD_SIZES.indexOf(a);
   const ib = STANDARD_SIZES.indexOf(b);
@@ -943,7 +1017,7 @@ export default function PPPackingWorkspace({
       map.set(key, {
         key,
         wsvPo: w,
-        factoryPo: f,
+        factoryPo: f || extractOnPoFromFileName(d.sourceFile, w),
         buyerItem: d.masterBuyerItem || d.buyerItem || '',
         country: '',
         colorWay: d.masterColorWay || d.colorWay || '',
@@ -1683,7 +1757,8 @@ export default function PPPackingWorkspace({
   });
 
   const applyMasterImportRecords = async (
-    recordsToApply: MasterPORecord[]
+    recordsToApply: MasterPORecord[],
+    cleanAllMatchedStandalone = true
   ) => {
     if (!recordsToApply.length) return;
 
@@ -1705,12 +1780,21 @@ export default function PPPackingWorkspace({
       syncedActiveMaster.map((m) => normPoKey(m.wsvPo, m.factoryPo))
     );
 
-    const syncedStandaloneRows = (
-      ppWorkspace.standaloneDatabaseRows || []
-    ).map((existing) => {
-      const k = normPoKey(existing.wsvPo, existing.factoryPo);
-      if (activeKeySet.has(k)) return existing;
-      const fresh = importedByKey.get(k);
+    const rawStandaloneRows = ppWorkspace.standaloneDatabaseRows || [];
+    const findStandalone = buildStandaloneLookup(rawStandaloneRows);
+    const matchedStandaloneFresh = new Map<PPDatabaseRow, MasterPORecord>();
+
+    for (const rec of recordsToApply) {
+      const k = normPoKey(rec.wsvPo, rec.factoryPo);
+      if (activeKeySet.has(k)) continue;
+      const matched = findStandalone(rec.wsvPo, rec.factoryPo);
+      if (matched) {
+        matchedStandaloneFresh.set(matched, rec);
+      }
+    }
+
+    const syncedStandaloneRows = rawStandaloneRows.map((existing) => {
+      const fresh = matchedStandaloneFresh.get(existing);
       if (!fresh) return existing;
       if (getStandaloneRecordDiffs(existing, fresh, vi).length === 0) {
         return existing;
@@ -1718,18 +1802,30 @@ export default function PPPackingWorkspace({
       return buildUpdatedStandaloneRecord(existing, fresh);
     });
 
-    const standaloneKeySet = new Set(
-      syncedStandaloneRows.map((d) => normPoKey(d.wsvPo, d.factoryPo))
+    const findSyncedStandalone = buildStandaloneLookup(syncedStandaloneRows);
+
+    // Clean POs that belong to Secondary (Tango) out of Master File staging
+    const cleanedExistingStaging = (ppWorkspace.masterRecords || []).filter(
+      (m) => {
+        const matched = findSyncedStandalone(m.wsvPo, m.factoryPo);
+        if (!matched) return true;
+        if (cleanAllMatchedStandalone) return false;
+        return getStandaloneRecordDiffs(matched, m, vi).length > 0;
+      }
     );
 
     const stagingRecordsToMerge = recordsToApply.filter((rec) => {
       const k = normPoKey(rec.wsvPo, rec.factoryPo);
-      return !activeKeySet.has(k) && !standaloneKeySet.has(k);
+      return (
+        !activeKeySet.has(k) &&
+        !findSyncedStandalone(rec.wsvPo, rec.factoryPo)
+      );
     });
 
     const merged = mergePPWorkspace(
       {
         ...ppWorkspace,
+        masterRecords: cleanedExistingStaging,
         activeMasterRecords: syncedActiveMaster,
         standaloneDatabaseRows: syncedStandaloneRows,
       },
@@ -1797,40 +1893,37 @@ export default function PPPackingWorkspace({
         stagingByKey.set(normPoKey(m.wsvPo, m.factoryPo), m);
       }
 
-      const standaloneByKeyMap = new Map<string, PPDatabaseRow>();
-      for (const d of ppWorkspace.standaloneDatabaseRows || []) {
-        const k = normPoKey(d.wsvPo, d.factoryPo);
-        if (k !== '__') {
-          standaloneByKeyMap.set(k, d);
-        }
-      }
+      const findStandalone = buildStandaloneLookup(
+        ppWorkspace.standaloneDatabaseRows || []
+      );
 
       const changedItems: POChangeItem[] = [];
       const newOnlyRecords: MasterPORecord[] = [];
 
       for (const fresh of importedMasterRecords) {
         const k = normPoKey(fresh.wsvPo, fresh.factoryPo);
-        const existingActive = activeByKey.get(k);
-        const existingStaging = stagingByKey.get(k);
-        const existingMaster = existingActive || existingStaging;
 
-        if (existingMaster) {
-          const effective = buildEffectiveMasterRecord(existingMaster, fresh);
-          const diffs = getMasterRecordDiffs(existingMaster, effective, vi);
+        // Priority 1: Already moved to Packing List (Primary)
+        const existingActive = activeByKey.get(k);
+        if (existingActive) {
+          const effective = buildEffectiveMasterRecord(existingActive, fresh);
+          const diffs = getMasterRecordDiffs(existingActive, effective, vi);
           if (diffs.length > 0) {
             changedItems.push({
               key: k,
               wsvPo: fresh.wsvPo,
               factoryPo: fresh.factoryPo,
-              locationType: existingActive ? 'main' : 'master',
-              location: existingActive ? 'Packing List' : 'Master File',
+              locationType: 'main',
+              location: 'Packing List',
               diffs,
             });
           }
           continue;
         }
 
-        const existingStandalone = standaloneByKeyMap.get(k);
+        // Priority 2: Already imported under Secondary (Tango) — check BEFORE staging
+        // so POs stuck in Master File from earlier imports still trigger the Tango diff popup
+        const existingStandalone = findStandalone(fresh.wsvPo, fresh.factoryPo);
         if (existingStandalone) {
           const diffs = getStandaloneRecordDiffs(existingStandalone, fresh, vi);
           if (diffs.length > 0) {
@@ -1840,6 +1933,24 @@ export default function PPPackingWorkspace({
               factoryPo: fresh.factoryPo,
               locationType: 'secondary',
               location: secondaryButtonLabel,
+              diffs,
+            });
+          }
+          continue;
+        }
+
+        // Priority 3: Already sitting in Master File staging
+        const existingStaging = stagingByKey.get(k);
+        if (existingStaging) {
+          const effective = buildEffectiveMasterRecord(existingStaging, fresh);
+          const diffs = getMasterRecordDiffs(existingStaging, effective, vi);
+          if (diffs.length > 0) {
+            changedItems.push({
+              key: k,
+              wsvPo: fresh.wsvPo,
+              factoryPo: fresh.factoryPo,
+              locationType: 'master',
+              location: 'Master File',
               diffs,
             });
           }
@@ -1858,7 +1969,7 @@ export default function PPPackingWorkspace({
         return;
       }
 
-      await applyMasterImportRecords(importedMasterRecords);
+      await applyMasterImportRecords(importedMasterRecords, true);
     } catch (err) {
       setAlertModal({
         title: vi ? 'Lỗi nhập Master File' : 'Master File Import Error',
@@ -1889,7 +2000,7 @@ export default function PPPackingWorkspace({
     setIsImporting(true);
     setAlertModal(null);
     try {
-      await applyMasterImportRecords(recordsToApply);
+      await applyMasterImportRecords(recordsToApply, mode === 'update_all');
     } catch (err) {
       setAlertModal({
         title: vi ? 'Lỗi cập nhật Master File' : 'Master File Update Error',
