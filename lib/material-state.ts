@@ -94,7 +94,7 @@ export function syncStandard(previous:any[],draft:any[]){
           const linked=after.versions.map((source:any)=>{
             const old=m.versions.find((v:any)=>v.standardVersionId===source.id)||m.versions.find((v:any)=>!v.standardVersionId&&sameMaterialVersion(v,source));
             const months=(source.months||[]).filter((id:string)=>!privateMonths.has(id));
-            return {...structuredClone(source),id:old?.id||crypto.randomUUID(),standardVersionId:source.id,months,all:privateVersions.some((v:any)=>v.all)?false:source.all,images:(source.images||[]).map((im:any)=>{const kept=(im.months||[]).filter((id:string)=>months.includes(id));return {...structuredClone(im),months:kept,poIds:kept.length?(im.poIds||[]):[]};})};
+            return {...structuredClone(source),id:old?.id||crypto.randomUUID(),standardVersionId:source.id,months,all:privateVersions.some((v:any)=>v.all)?false:source.all,images:(source.images||[]).map((im:any)=>{const kept=(im.months||[]).filter((id:string)=>months.includes(id));return {...structuredClone(im),months:kept,poIds:kept.length?[...(im.poIds||[])]:[]};})};
           });
           m.versions=[...privateVersions,...linked];
         }else if(follows&&!after)m.versions=m.versions.filter((v:any)=>!v.standardVersionId&&!before.versions.some((s:any)=>sameMaterialVersion(s,v)));

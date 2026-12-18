@@ -22,10 +22,16 @@ export function detailResult(result:any,orders:any[],month:any,ws:any){
   const country=r.po?.country||r.item?.destination;
   const sku=String(r.po?.sku||'').trim().toUpperCase();
   const skuPoIds=sku?[...(skuPoIdsMap.get(sku)||[])]:[];
-  const {liveImages,matches}=resolveMaterialImagesContext(ws.items,country,r.item?.list_no,r.item?.item_code,month.id,r.po?.id,skuPoIds,{description:r.item?.description,includeGroupNote:true});
+  const {liveImages,matches,perSku}=resolveMaterialImagesContext(ws.items,country,r.item?.list_no,r.item?.item_code,month.id,r.po?.id,skuPoIds,{description:r.item?.description,includeGroupNote:true});
   const notes=new Map(liveImages.map((im:any)=>[im.id,im]));
   const historical=r.item.images||[];
-  const resolved=matches.length?matches.map((im:any)=>({...im,referenceSource:'Current month reference'})):historical.map((im:any)=>notes.has(im.id)?{...im,note:(notes.get(im.id) as any).note||'',groupNote:(notes.get(im.id) as any).groupNote||''}:im);
+  const resolved=matches.length
+    ?matches.map((im:any)=>({...im,referenceSource:'Current month reference'}))
+    :perSku
+      ?historical
+          .filter((im:any)=>!notes.has(im.id)&&Array.isArray(im.poIds)&&im.poIds.length>0&&(im.poIds.includes(r.po?.id)||(skuPoIds.length>0&&im.poIds.some((id:string)=>skuPoIds.includes(id)))))
+          .map((im:any)=>({...im}))
+      :historical.map((im:any)=>notes.has(im.id)?{...im,note:(notes.get(im.id) as any).note||'',groupNote:(notes.get(im.id) as any).groupNote||''}:im);
   return {...r,item:{...r.item,images:resolved}};
  });
  next.pack=(result.pack||[]).filter((r:any)=>ids.has(r.po.id));

@@ -1,7 +1,7 @@
 import {visiblePoMonthNotices,applyPoMonthNotices} from '@/lib/po-month-notices';
 import {readStage} from '@/lib/read-stage';
-import {validateImageMonthChanges,validateVersionImages} from '@/lib/image-application';
-import {syncStandard} from '@/lib/material-state';
+import {validateImageMonthChanges,validateVersionImages,validatePerSkuPoSelection} from '@/lib/image-application';
+import {syncStandard,isPerSkuImage,standardImageVersion} from '@/lib/material-state';
 import {reconcileSummaryRows} from '@/lib/order-rows';
 import {workspaceData,auditChanges,commitWorkspace,sameValue,slimWorkspaceForStorage,readVersionSnapshot} from '@/lib/workspace-store';
 import {db,bucket,identity,fail} from '@/lib/server';
@@ -413,15 +413,24 @@ export async function PATCH(req:Request){
 
  if(operation==='image-coverage'){
   const {itemId,versionId,imageId}=input;
-  const months=Array.isArray(input.months)?input.months.filter((x:any)=>typeof x==='string'):[];
+  const months=Array.isArray(input.months)?[...new Set<string>(input.months.filter((x:any)=>typeof x==='string'))]:[];
   const targetPoIds=Array.isArray(input.poIds)?[...new Set<string>(input.poIds.filter((x:any)=>typeof x==='string'))]:[];
   const item=data.items.find((m:any)=>m.id===itemId);
   const version=item?.versions?.find((v:any)=>v.id===versionId);
   const targetImage=version?.images?.find((im:any)=>im.id===imageId);
   if(!targetImage)throw Error('Save the new No., version, or image first.');
+  if(item.destination!=='STANDARD'&&standardImageVersion(data.items,version,undefined,item)){
+   throw Error('This version inherits images from STANDARD. Edit image coverage in STANDARD instead.');
+  }
+  if(months.length>1)throw Error('Each image can only be applied to one month.');
   if(item.versions.length>1&&months.some((id:string)=>!version.months.includes(id)))throw Error('Image month is outside version coverage');
-  const prevItem=structuredClone(item);
   const activeMonth=months[0]||'';
+  const perSku=isPerSkuImage(data.items,item.destination,item.list_no,version.item_code,{description:version.description});
+  if(perSku&&activeMonth&&targetPoIds.length>1){
+   const monthObj=(data.months||[]).find((m:any)=>m.id===activeMonth);
+   if(monthObj)validatePerSkuPoSelection(targetPoIds,monthObj);
+  }
+  const prevItem=structuredClone(item);
   for(const im of version.images){
    if(im.id===imageId){
     im.months=months;

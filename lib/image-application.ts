@@ -1,7 +1,7 @@
 export function uploadImageMonths(item:any,version:any,monthId:string,perSku=false){
   if(!monthId)throw Error('Select a month before uploading an image.');
   if(item.versions.length>1&&!(version.months||[]).includes(monthId))throw Error('Select this month for the version before uploading an image.');
-  if(perSku||item?.perSkuImage)return [];
+  if(perSku||item?.perSkuImage||item?.imageMode==='sku')return [];
   if((version.images||[]).some((im:any)=>(im.months||[]).includes(monthId)))return [];
   return [monthId];
 }
@@ -18,7 +18,7 @@ export function imageNameIssue(image:any,months:any[]){
 export function monthOrdersList(month:any):any[]{
   if(!month)return [];
   const seen=new Set<string>(),list:any[]=[];
-  const sources=[...(month.orders||[]),...(month.latest||[]),...(month.versions||[]).flatMap((v:any)=>v.orders||[])];
+  const sources=[...(month.latest||[]),...(month.orders||[]),...(month.versions||[]).flatMap((v:any)=>v.orders||[])];
   for(const o of sources){
     if(!o||typeof o.id!=='string'||o.previousOnly||seen.has(o.id))continue;
     if(/^(TOTAL|GRAND TOTAL|SUBTOTAL)\b/i.test(String(o.factoryPo||o.onPo||'').trim()))continue;
@@ -26,6 +26,26 @@ export function monthOrdersList(month:any):any[]{
     list.push(o);
   }
   return list;
+}
+
+export function validatePerSkuPoSelection(poIds:string[],month:any,language='EN'){
+  if(!poIds.length||poIds.length===1)return;
+  const orders=monthOrdersList(month);
+  const byId=new Map<string,any>(orders.map((o:any)=>[o.id,o]));
+  const skus=new Set<string>();
+  let missingSku=0;
+  for(const id of poIds){
+    const o=byId.get(id);
+    if(!o)continue;
+    const sku=String(o.sku||'').trim().toUpperCase();
+    if(!sku)missingSku++;
+    else skus.add(sku);
+  }
+  if(skus.size>1||(missingSku>0&&(skus.size>0||missingSku>1))){
+    throw Error(language==='VI'
+      ?'Chế độ hình theo SKU chỉ cho phép gắn các PO cùng một SKU vào một hình.'
+      :'Per-SKU image mode only allows selecting POs from a single SKU on one image.');
+  }
 }
 
 export function resolveVersionImagesForPo(images:any[],monthId:string,poId?:string,perSku=false,skuPoIds?:string[]):any[]{
@@ -107,7 +127,7 @@ export function appliedImageLabels(image:any,months:any[]):string{
   const month=months.find((m:any)=>m.id===image.months[0]);
   const orders=monthOrdersList(month);
   const names=poIds.map((id:string)=>{const o=orders.find((a:any)=>a.id===id);return o?(o.factoryPo||o.onPo):'';}).filter(Boolean);
-  if(names.length>0&&names.length<=2)return `${base} · ${names.join(', ')}`;
+  if(names.length===poIds.length&&names.length<=2)return `${base} · ${names.join(', ')}`;
   return `${base} · ${poIds.length} PO`;
 }
 
