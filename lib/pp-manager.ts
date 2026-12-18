@@ -128,31 +128,101 @@ const INVALID_SIZE_TOKENS = new Set([
   'lastcarton',
 ]);
 
+function formatSizeNum(num: number): string {
+  return Number.isInteger(num) ? String(num) : String(Number(num.toFixed(2)));
+}
+
 function normalizeSizeLabel(val: unknown): string {
   if (val === null || val === undefined) return '';
   if (typeof val === 'number' && Number.isFinite(val)) {
     if (val <= 0 || val > 25) return '';
-    return Number.isInteger(val) ? String(val) : String(Number(val.toFixed(2)));
+    return formatSizeNum(val);
   }
-  const raw = normalizeText(val)
-    .replace(/^(size|sz|shoes\s*size|no\.?)\s*[:\-]?\s*/i, '')
+
+  let raw = normalizeText(val)
+    .replace(/^(size|sz|shoes\s*size|shoe\s*size|no\.?)\s*[:\-]?\s*/i, '')
     .trim();
   if (!raw) return '';
 
   const token = normalizeHeader(raw);
   if (!token || INVALID_SIZE_TOKENS.has(token)) return '';
 
-  const num = Number(raw);
-  if (Number.isFinite(num)) {
-    if (num > 0 && num <= 25) {
-      return Number.isInteger(num)
-        ? String(num)
-        : String(Number(num.toFixed(2)));
+  // EU sizes like "EU 42", "EU42.5"
+  const euMatch = raw.match(/^eu\s*[:\-]?\s*(\d{1,2}(?:[.,]\d{1,2})?)$/i);
+  if (euMatch) {
+    const euNum = Number(euMatch[1].replace(',', '.'));
+    if (Number.isFinite(euNum) && euNum >= 15 && euNum <= 55) {
+      return `EU${formatSizeNum(euNum)}`;
     }
     return '';
   }
 
-  if (/^(\d{1,2}(\.\d)?[cyk]|[xsml]{1,3})$/i.test(raw)) {
+  // Strip leading region marker when followed by gender/kids/number (e.g. "US M9", "US W7.5", "US 10")
+  raw = raw.replace(/^(us|uk)\s*[:\-]?\s*(?=[mwukyc\d])/i, '').trim();
+
+  // Normalize gender words only when followed by a number
+  raw = raw
+    .replace(/^(women'?s?|wmns|ladies|female)\s*[:\-]?\s*(?=\d)/i, 'W')
+    .replace(/^(men'?s?|male)\s*[:\-]?\s*(?=\d)/i, 'M')
+    .replace(/^unisex\s*[:\-]?\s*(?=\d)/i, 'U')
+    .trim();
+
+  // Pure numeric (supports comma decimal like "9,5")
+  const plainNumCandidate = /^\d{1,2}(?:[.,]\d{1,2})?$/.test(raw)
+    ? raw.replace(',', '.')
+    : raw;
+  const num = Number(plainNumCandidate);
+  if (Number.isFinite(num)) {
+    if (num > 0 && num <= 25) {
+      return formatSizeNum(num);
+    }
+    return '';
+  }
+
+  // Dual gender sizes like "M7/W8.5", "M9 / W10.5", "M10-W11.5"
+  const dualMatch = raw.match(
+    /^([mwu])\s*[-.]?\s*(\d{1,2}(?:[.,]\d{1,2})?)\s*[\/\-]\s*([mwu])\s*[-.]?\s*(\d{1,2}(?:[.,]\d{1,2})?)$/i
+  );
+  if (dualMatch) {
+    const n1 = Number(dualMatch[2].replace(',', '.'));
+    const n2 = Number(dualMatch[4].replace(',', '.'));
+    if (
+      Number.isFinite(n1) &&
+      n1 > 0 &&
+      n1 <= 25 &&
+      Number.isFinite(n2) &&
+      n2 > 0 &&
+      n2 <= 25
+    ) {
+      return `${dualMatch[1].toUpperCase()}${formatSizeNum(n1)}/${dualMatch[3].toUpperCase()}${formatSizeNum(n2)}`;
+    }
+    return '';
+  }
+
+  // Gender-prefixed sizes like "M9", "M9.5", "M 10", "M-10.5", "W7", "W7.5", "U9"
+  const prefixMatch = raw.match(
+    /^([mwu])\s*[-.]?\s*(\d{1,2}(?:[.,]\d{1,2})?)$/i
+  );
+  if (prefixMatch) {
+    const n = Number(prefixMatch[2].replace(',', '.'));
+    if (Number.isFinite(n) && n > 0 && n <= 25) {
+      return `${prefixMatch[1].toUpperCase()}${formatSizeNum(n)}`;
+    }
+    return '';
+  }
+
+  // Suffixed sizes like "10C", "3.5Y", "5K", "9M", "9.5W"
+  const suffixMatch = raw.match(/^(\d{1,2}(?:[.,]\d{1,2})?)\s*([cykmw])$/i);
+  if (suffixMatch) {
+    const n = Number(suffixMatch[1].replace(',', '.'));
+    if (Number.isFinite(n) && n > 0 && n <= 25) {
+      return `${formatSizeNum(n)}${suffixMatch[2].toUpperCase()}`;
+    }
+    return '';
+  }
+
+  // Apparel sizes
+  if (/^(xxxs|xxs|xs|s|m|l|xl|xxl|xxxl|[2-5]xl|os)$/i.test(raw)) {
     return raw.toUpperCase();
   }
 
@@ -182,10 +252,16 @@ function isPairPerCartonHeader(h: string): boolean {
     h === 'pairsctn' ||
     h === 'prsperctn' ||
     h === 'prspercarton' ||
+    h === 'prsctn' ||
+    h === 'prscarton' ||
     h === 'qtypercarton' ||
     h === 'qtyperctn' ||
+    h === 'qtyctn' ||
+    h === 'qtycarton' ||
     h === 'pcsperctn' ||
     h === 'pcspercarton' ||
+    h === 'pcsctn' ||
+    h === 'pcscarton' ||
     h === 'stdpack'
   );
 }
@@ -201,6 +277,71 @@ function isEmptyBoxHeader(h: string): boolean {
   );
 }
 
+function isFirstCartonHeader(h: string): boolean {
+  return (
+    h === 'firstcarton' ||
+    h === 'firstcartonno' ||
+    h === 'firstctn' ||
+    h === 'firstctnno' ||
+    h === 'fromctn' ||
+    h === 'fromcarton' ||
+    h === 'cartonfrom' ||
+    h === 'ctnfrom' ||
+    h === 'startcarton' ||
+    h === 'startctn'
+  );
+}
+
+function isLastCartonHeader(h: string): boolean {
+  return (
+    h === 'lastcarton' ||
+    h === 'lastcartonno' ||
+    h === 'lastctn' ||
+    h === 'lastctnno' ||
+    h === 'toctn' ||
+    h === 'tocarton' ||
+    h === 'cartonto' ||
+    h === 'ctnto' ||
+    h === 'endcarton' ||
+    h === 'endctn'
+  );
+}
+
+function isSingleCartonHeader(h: string): boolean {
+  return (
+    h === 'cartonno' ||
+    h === 'ctnno' ||
+    h === 'cartonnumber' ||
+    h === 'ctnnumber' ||
+    h === 'carton' ||
+    h === 'ctn' ||
+    h === 'cartonrange' ||
+    h === 'ctnrange'
+  );
+}
+
+function isSizeBandHeader(h: string): boolean {
+  if (!h) return true;
+  return (
+    h === 'size' ||
+    h === 'sizes' ||
+    h === 'sz' ||
+    h === 'shoessize' ||
+    h === 'shoesize' ||
+    h === 'ussize' ||
+    h === 'uksize' ||
+    h === 'eusize' ||
+    h === 'sizerun' ||
+    h === 'sizebreakdown' ||
+    h === 'mensize' ||
+    h === 'menssize' ||
+    h === 'womensize' ||
+    h === 'womenssize' ||
+    h === 'gender' ||
+    h.includes('size')
+  );
+}
+
 function parseCartonRange(
   firstVal: unknown,
   lastVal?: unknown
@@ -210,7 +351,7 @@ function parseCartonRange(
   const lText = hasSeparateLast ? normalizeText(lastVal) : '';
 
   if (fText) {
-    const rangeMatch = fText.match(/^(\d+)\s*(?:-|~|\.\.|to)\s*(\d+)$/i);
+    const rangeMatch = fText.match(/^(\d+)\s*(?:-|–|—|~|\.\.|to)\s*(\d+)$/i);
     if (rangeMatch) {
       const s = Number(rangeMatch[1]);
       const e = Number(rangeMatch[2]);
@@ -227,22 +368,84 @@ function parseCartonRange(
       end: lNum >= fNum ? lNum : fNum,
     };
   }
-  if (lNum > 0 && !lText.includes('-')) {
+  if (lNum > 0 && !/[-–—]/.test(lText)) {
     return { start: lNum, end: lNum };
   }
   return null;
 }
 
-function compareSizes(a: string, b: string): number {
-  const ia = STANDARD_SIZES.indexOf(a);
-  const ib = STANDARD_SIZES.indexOf(b);
-  if (ia >= 0 && ib >= 0) return ia - ib;
-  if (ia >= 0) return -1;
-  if (ib >= 0) return 1;
-  const na = Number(a);
-  const nb = Number(b);
-  if (Number.isFinite(na) && Number.isFinite(nb)) return na - nb;
-  return a.localeCompare(b);
+function parseSizeSortKey(sz: string): {
+  group: number;
+  num: number;
+  raw: string;
+} {
+  const s = sz.trim().toUpperCase();
+  const stdIdx = STANDARD_SIZES.indexOf(s);
+  if (stdIdx >= 0) return { group: 0, num: stdIdx, raw: s };
+  if (/^\d+(\.\d+)?$/.test(s)) {
+    return { group: 0, num: Number(s) + 100, raw: s };
+  }
+
+  const dualMatch = s.match(/^([MWU])(\d+(?:\.\d+)?)\/[MWU](\d+(?:\.\d+)?)$/);
+  if (dualMatch) {
+    const g = dualMatch[1] === 'M' ? 1 : dualMatch[1] === 'W' ? 2 : 3;
+    return { group: g, num: Number(dualMatch[2]), raw: s };
+  }
+
+  const prefixMatch = s.match(/^([MWU]|EU)(\d+(?:\.\d+)?)$/);
+  if (prefixMatch) {
+    const g =
+      prefixMatch[1] === 'M'
+        ? 1
+        : prefixMatch[1] === 'W'
+        ? 2
+        : prefixMatch[1] === 'U'
+        ? 3
+        : 4;
+    return { group: g, num: Number(prefixMatch[2]), raw: s };
+  }
+
+  const suffixMatch = s.match(/^(\d+(?:\.\d+)?)([CYKMW])$/);
+  if (suffixMatch) {
+    const g =
+      suffixMatch[2] === 'C'
+        ? 5
+        : suffixMatch[2] === 'K'
+        ? 6
+        : suffixMatch[2] === 'Y'
+        ? 7
+        : 8;
+    return { group: g, num: Number(suffixMatch[1]), raw: s };
+  }
+
+  const apparelOrder = [
+    'XXXS',
+    'XXS',
+    'XS',
+    'S',
+    'M',
+    'L',
+    'XL',
+    '2XL',
+    'XXL',
+    '3XL',
+    'XXXL',
+    '4XL',
+    '5XL',
+    'OS',
+  ];
+  const appIdx = apparelOrder.indexOf(s);
+  if (appIdx >= 0) return { group: 9, num: appIdx, raw: s };
+
+  return { group: 10, num: 0, raw: s };
+}
+
+export function compareSizes(a: string, b: string): number {
+  const ka = parseSizeSortKey(a);
+  const kb = parseSizeSortKey(b);
+  if (ka.group !== kb.group) return ka.group - kb.group;
+  if (ka.num !== kb.num) return ka.num - kb.num;
+  return ka.raw.localeCompare(kb.raw);
 }
 
 interface ZipCentralEntry {
@@ -340,21 +543,61 @@ function colRefToZeroBasedIndex(cellRef: string): number {
   return col - 1;
 }
 
+function getXmlTags(parent: Document | Element, localName: string): Element[] {
+  const nsNodes = parent.getElementsByTagNameNS('*', localName);
+  const out: Element[] = [];
+  for (let i = 0; i < nsNodes.length; i++) {
+    out.push(nsNodes[i]);
+  }
+  return out;
+}
+
+function parseXmlStrict(xmlText: string): Document {
+  const doc = new DOMParser().parseFromString(xmlText, 'application/xml');
+  if (doc.getElementsByTagName('parsererror').length > 0) {
+    throw new Error('INVALID_XML');
+  }
+  return doc;
+}
+
+function resolveZipTarget(target: string): string {
+  const cleaned = target.replace(/\\/g, '/').trim();
+  const raw = cleaned.startsWith('/')
+    ? cleaned.slice(1)
+    : cleaned.startsWith('xl/')
+    ? cleaned
+    : `xl/${cleaned}`;
+  const parts: string[] = [];
+  for (const part of raw.split('/')) {
+    if (!part || part === '.') continue;
+    if (part === '..') {
+      parts.pop();
+    } else {
+      parts.push(part);
+    }
+  }
+  return parts.join('/');
+}
+
 function parseSharedStringsXml(xmlText: string): string[] {
   if (!xmlText) return [];
-  const doc = new DOMParser().parseFromString(xmlText, 'application/xml');
-  const siNodes = doc.getElementsByTagName('si');
+  const doc = parseXmlStrict(xmlText);
+  const siNodes = getXmlTags(doc, 'si');
   const strings: string[] = new Array(siNodes.length);
 
   for (let i = 0; i < siNodes.length; i++) {
     const si = siNodes[i];
     let text = '';
-    for (let child = si.firstElementChild; child; child = child.nextElementSibling) {
+    for (
+      let child = si.firstElementChild;
+      child;
+      child = child.nextElementSibling
+    ) {
       const tag = child.localName || child.nodeName;
       if (tag === 't') {
         text += child.textContent || '';
       } else if (tag === 'r') {
-        const tNodes = child.getElementsByTagName('t');
+        const tNodes = getXmlTags(child, 't');
         for (let j = 0; j < tNodes.length; j++) {
           text += tNodes[j].textContent || '';
         }
@@ -370,8 +613,8 @@ function parseWorksheetXmlToMatrix(
   xmlText: string,
   sharedStrings: string[]
 ): SheetMatrix {
-  const doc = new DOMParser().parseFromString(xmlText, 'application/xml');
-  const rowNodes = doc.getElementsByTagName('row');
+  const doc = parseXmlStrict(xmlText);
+  const rowNodes = getXmlTags(doc, 'row');
   const matrix: SheetMatrix = [];
   let maxRowIdx = -1;
 
@@ -381,7 +624,7 @@ function parseWorksheetXmlToMatrix(
     const rowIdx = rAttr ? Number(rAttr) - 1 : r;
     if (rowIdx < 0) continue;
 
-    const cells = rowEl.getElementsByTagName('c');
+    const cells = getXmlTags(rowEl, 'c');
     if (cells.length === 0) continue;
 
     let rowArr: (string | number | boolean | null)[] | null = null;
@@ -398,14 +641,14 @@ function parseWorksheetXmlToMatrix(
       let parsedVal: string | number | boolean | null = null;
 
       if (type === 'inlineStr') {
-        const tNodes = cEl.getElementsByTagName('t');
+        const tNodes = getXmlTags(cEl, 't');
         let joined = '';
         for (let k = 0; k < tNodes.length; k++) {
           joined += tNodes[k].textContent || '';
         }
         if (joined !== '') parsedVal = joined;
       } else {
-        const vNodes = cEl.getElementsByTagName('v');
+        const vNodes = getXmlTags(cEl, 'v');
         const rawV = vNodes.length > 0 ? vNodes[0].textContent : null;
         if (rawV !== null && rawV !== '') {
           if (type === 's') {
@@ -459,24 +702,19 @@ async function loadFastXlsxSheets(
       : Promise.resolve(''),
   ]);
 
-  const relDoc = new DOMParser().parseFromString(relsXml, 'application/xml');
+  const relDoc = parseXmlStrict(relsXml);
   const relMap = new Map<string, string>();
-  const relNodes = relDoc.getElementsByTagName('Relationship');
+  const relNodes = getXmlTags(relDoc, 'Relationship');
   for (let i = 0; i < relNodes.length; i++) {
     const rel = relNodes[i];
     const id = rel.getAttribute('Id') || '';
     const target = rel.getAttribute('Target') || '';
     if (!id || !target) continue;
-    const normalizedPath = target.startsWith('/')
-      ? target.slice(1)
-      : target.startsWith('xl/')
-      ? target
-      : `xl/${target}`;
-    relMap.set(id, normalizedPath);
+    relMap.set(id, resolveZipTarget(target));
   }
 
-  const wbDoc = new DOMParser().parseFromString(wbXml, 'application/xml');
-  const sheetNodes = wbDoc.getElementsByTagName('sheet');
+  const wbDoc = parseXmlStrict(wbXml);
+  const sheetNodes = getXmlTags(wbDoc, 'sheet');
   const sharedStrings = parseSharedStringsXml(ssXml);
 
   const sheetsOut: FastWorksheetData[] = [];
@@ -536,7 +774,10 @@ async function loadWorkbookSheetsFallback(
 ): Promise<FastWorksheetData[]> {
   if (isZipBuffer(buffer) && typeof DOMParser !== 'undefined') {
     try {
-      return await loadFastXlsxSheets(buffer, skipSheetPredicate);
+      const fastSheets = await loadFastXlsxSheets(buffer, skipSheetPredicate);
+      if (fastSheets.some((s) => s.matrix.length > 0)) {
+        return fastSheets;
+      }
     } catch {
       // Fallback
     }
@@ -587,12 +828,17 @@ function extractPoFromFileName(fileName: string): {
   factoryPo: string;
   ctnsFromName: number;
 } {
-  const wsvMatch = fileName.match(/(WSV[A-Z0-9]+)/i);
-  const poMatch = fileName.match(/(PO[A-Z0-9]+)/i);
+  const wsvMatch = fileName.match(/(?:^|[^A-Z0-9])(WSV[A-Z0-9]+)/i);
+  const onMatch = fileName.match(/(?:^|[^A-Z0-9])(\d+ON[A-Z0-9]+)/i);
+  const poMatch = fileName.match(/(?:^|[^A-Z0-9])(PO\d[A-Z0-9]*)/i);
   const ctnMatch = fileName.match(/(\d+)\s*ctns?/i);
   return {
     wsvPo: wsvMatch ? wsvMatch[1].toUpperCase() : '',
-    factoryPo: poMatch ? poMatch[1].toUpperCase() : '',
+    factoryPo: onMatch
+      ? onMatch[1].toUpperCase()
+      : poMatch
+      ? poMatch[1].toUpperCase()
+      : '',
     ctnsFromName: ctnMatch ? Number(ctnMatch[1]) : 0,
   };
 }
@@ -716,10 +962,7 @@ function detectHeaderRow(
             h === 'shiptoparty')
         ) {
           colDestination = c;
-        } else if (
-          colMarket < 0 &&
-          (h === 'market' || h === 'region')
-        ) {
+        } else if (colMarket < 0 && (h === 'market' || h === 'region')) {
           colMarket = c;
         } else if (
           colCtns < 0 &&
@@ -867,9 +1110,7 @@ export async function parseMasterPlanBuffer(
           : '';
       const packingPlanNo = newPackingPlanNo || basePackingPlanNo;
       const country =
-        header.colCountry >= 0
-          ? normalizeText(row[header.colCountry])
-          : '';
+        header.colCountry >= 0 ? normalizeText(row[header.colCountry]) : '';
 
       const totalCtns =
         header.colCtns >= 0 ? Math.round(parseNumeric(row[header.colCtns])) : 0;
@@ -944,118 +1185,200 @@ function parseDetailsMatrixSheet(
   let colEmpty = -1;
   let sizeCols: { col: number; size: string }[] = [];
 
-  for (let r = 0; r < Math.min(matrix.length, 40); r++) {
-    const row = matrix[r] || [];
-    let fIdx = -1;
-    let lIdx = -1;
-    let ctnNoIdx = -1;
-    let wsvIdx = -1;
-    let onIdx = -1;
-    let itemIdx = -1;
-    let colorIdx = -1;
-    let ppcIdx = -1;
-    let tpIdx = -1;
-    let emptyIdx = -1;
-    const foundSizes: { col: number; size: string }[] = [];
+  const scanHeader = (allowTwoRow: boolean): boolean => {
+    const scanLimit = Math.min(matrix.length, 40);
+    for (let r = 0; r < scanLimit; r++) {
+      const row = matrix[r] || [];
+      const nextRow = allowTwoRow ? matrix[r + 1] || [] : [];
+      const maxCols = Math.min(Math.max(row.length, nextRow.length), 120);
 
-    for (let c = 0; c < row.length; c++) {
-      const h = normalizeHeader(row[c]);
-      if (!h) continue;
+      let fIdx = -1;
+      let lIdx = -1;
+      let ctnNoIdx = -1;
+      let wsvIdx = -1;
+      let onIdx = -1;
+      let itemIdx = -1;
+      let colorIdx = -1;
+      let ppcIdx = -1;
+      let tpIdx = -1;
+      let emptyIdx = -1;
+      let hasGeneralSizeCol = false;
+      let hasGeneralQtyCol = false;
+      const foundSizes: { col: number; size: string }[] = [];
 
-      if (
-        fIdx < 0 &&
-        (h === 'firstcarton' ||
-          h === 'firstcartonno' ||
-          h === 'fromctn' ||
-          h === 'cartonfrom')
-      ) {
-        fIdx = c;
-      } else if (
-        lIdx < 0 &&
-        (h === 'lastcarton' ||
-          h === 'lastcartonno' ||
-          h === 'toctn' ||
-          h === 'cartonto')
-      ) {
-        lIdx = c;
-      } else if (
-        ctnNoIdx < 0 &&
-        (h === 'cartonno' || h === 'ctnno' || h === 'cartonnumber')
-      ) {
-        ctnNoIdx = c;
-      } else if (
-        wsvIdx < 0 &&
-        (h === 'factoryponumber' ||
-          h === 'factorypo' ||
-          h === 'wsvpo' ||
-          h === 'wsvpono' ||
-          h.includes('wsvpo'))
-      ) {
-        wsvIdx = c;
-      } else if (
-        onIdx < 0 &&
-        (h === 'customerpono' ||
-          h === 'customerpo' ||
-          h === 'onpo' ||
-          h === 'onpono' ||
-          h === 'buyerpo' ||
-          h.includes('customerpo') ||
-          h.includes('onpo'))
-      ) {
-        onIdx = c;
-      } else if (
-        itemIdx < 0 &&
-        (h === 'buyeritemnumber' ||
-          h === 'buyeritem' ||
-          h === 'sku' ||
-          h === 'item' ||
-          h.includes('buyeritem'))
-      ) {
-        itemIdx = c;
-      } else if (
-        colorIdx < 0 &&
-        (h === 'color' ||
-          h === 'colour' ||
-          h === 'colorway' ||
-          h.includes('colorway'))
-      ) {
-        colorIdx = c;
-      } else if (ppcIdx < 0 && isPairPerCartonHeader(h)) {
-        ppcIdx = c;
-      } else if (
-        tpIdx < 0 &&
-        (h === 'totalpair' ||
-          h === 'totalpairs' ||
-          h === 'totalprs' ||
-          h === 'ttlpair' ||
-          h === 'ttlpairs')
-      ) {
-        tpIdx = c;
-      } else if (emptyIdx < 0 && isEmptyBoxHeader(h)) {
-        emptyIdx = c;
-      } else {
-        const sz = normalizeSizeLabel(row[c]);
-        if (sz) {
-          foundSizes.push({ col: c, size: sz });
+      for (let c = 0; c < maxCols; c++) {
+        const hTop = normalizeHeader(row[c]);
+        const hBot = allowTwoRow ? normalizeHeader(nextRow[c]) : '';
+        const hCandidates =
+          allowTwoRow && hBot && hBot !== hTop
+            ? [hTop, hBot].filter(Boolean)
+            : hTop
+            ? [hTop]
+            : [];
+
+        if (
+          hTop === 'size' ||
+          hTop === 'shoessize' ||
+          hTop === 'shoesize' ||
+          hTop === 'sz'
+        ) {
+          hasGeneralSizeCol = true;
+        }
+        if (
+          hTop &&
+          !isPairPerCartonHeader(hTop) &&
+          !isEmptyBoxHeader(hTop) &&
+          (hTop === 'qty' ||
+            hTop === 'quantity' ||
+            hTop === 'pairs' ||
+            hTop === 'quantitypair' ||
+            hTop === 'quantitypairs' ||
+            hTop === 'qtypairs' ||
+            hTop === 'qtypair')
+        ) {
+          hasGeneralQtyCol = true;
+        }
+
+        let matchedMeta = false;
+        for (const h of hCandidates) {
+          if (fIdx < 0 && isFirstCartonHeader(h)) {
+            fIdx = c;
+            matchedMeta = true;
+            break;
+          } else if (lIdx < 0 && isLastCartonHeader(h)) {
+            lIdx = c;
+            matchedMeta = true;
+            break;
+          } else if (ctnNoIdx < 0 && isSingleCartonHeader(h)) {
+            ctnNoIdx = c;
+            matchedMeta = true;
+            break;
+          } else if (
+            wsvIdx < 0 &&
+            (h === 'factoryponumber' ||
+              h === 'factorypo' ||
+              h === 'wsvpo' ||
+              h === 'wsvpono' ||
+              h.includes('wsvpo'))
+          ) {
+            wsvIdx = c;
+            matchedMeta = true;
+            break;
+          } else if (
+            onIdx < 0 &&
+            (h === 'customerpono' ||
+              h === 'customerpo' ||
+              h === 'onpo' ||
+              h === 'onpono' ||
+              h === 'buyerpo' ||
+              h === 'buyerpono' ||
+              h === 'buyerponumber' ||
+              h === 'ponumber' ||
+              h === 'pono' ||
+              h === 'po' ||
+              h.includes('customerpo') ||
+              h.includes('onpo'))
+          ) {
+            onIdx = c;
+            matchedMeta = true;
+            break;
+          } else if (
+            itemIdx < 0 &&
+            (h === 'buyeritemnumber' ||
+              h === 'buyeritem' ||
+              h === 'sku' ||
+              h === 'item' ||
+              h.includes('buyeritem'))
+          ) {
+            itemIdx = c;
+            matchedMeta = true;
+            break;
+          } else if (
+            colorIdx < 0 &&
+            (h === 'color' ||
+              h === 'colour' ||
+              h === 'colorway' ||
+              h.includes('colorway'))
+          ) {
+            colorIdx = c;
+            matchedMeta = true;
+            break;
+          } else if (ppcIdx < 0 && isPairPerCartonHeader(h)) {
+            ppcIdx = c;
+            matchedMeta = true;
+            break;
+          } else if (
+            tpIdx < 0 &&
+            (h === 'totalpair' ||
+              h === 'totalpairs' ||
+              h === 'totalprs' ||
+              h === 'ttlpair' ||
+              h === 'ttlpairs' ||
+              h === 'totalqty' ||
+              h === 'ttlqty' ||
+              h === 'total' ||
+              h === 'ttl')
+          ) {
+            tpIdx = c;
+            matchedMeta = true;
+            break;
+          } else if (emptyIdx < 0 && isEmptyBoxHeader(h)) {
+            emptyIdx = c;
+            matchedMeta = true;
+            break;
+          }
+        }
+
+        if (matchedMeta) continue;
+
+        if (allowTwoRow) {
+          if (
+            isSizeBandHeader(hTop) &&
+            nextRow[c] !== null &&
+            nextRow[c] !== undefined &&
+            nextRow[c] !== ''
+          ) {
+            const szBot = normalizeSizeLabel(nextRow[c]);
+            if (szBot) foundSizes.push({ col: c, size: szBot });
+          }
+        } else {
+          const szTop = normalizeSizeLabel(row[c]);
+          if (szTop) foundSizes.push({ col: c, size: szTop });
         }
       }
-    }
 
-    const hasCartonCol = fIdx >= 0 || lIdx >= 0 || ctnNoIdx >= 0;
-    if (foundSizes.length >= 2 && hasCartonCol) {
-      headerIdx = r;
-      colFirst = fIdx >= 0 ? fIdx : lIdx >= 0 ? lIdx : ctnNoIdx;
-      colLast = lIdx >= 0 ? lIdx : fIdx >= 0 ? fIdx : ctnNoIdx;
-      colWsvPo = wsvIdx;
-      colFactoryPo = onIdx;
-      colBuyerItem = itemIdx;
-      colColorWay = colorIdx;
-      colPairPerCtn = ppcIdx;
-      colTotalPair = tpIdx;
-      colEmpty = emptyIdx;
-      sizeCols = foundSizes;
-      break;
+      if (allowTwoRow) {
+        if (hasGeneralSizeCol && hasGeneralQtyCol) continue;
+        const ctnCheckCol = fIdx >= 0 ? fIdx : lIdx >= 0 ? lIdx : ctnNoIdx;
+        if (
+          ctnCheckCol >= 0 &&
+          parseCartonRange(nextRow[ctnCheckCol]) !== null
+        ) {
+          continue;
+        }
+      }
+
+      const hasCartonCol = fIdx >= 0 || lIdx >= 0 || ctnNoIdx >= 0;
+      if (foundSizes.length >= 2 && hasCartonCol) {
+        headerIdx = allowTwoRow ? r + 1 : r;
+        colFirst = fIdx >= 0 ? fIdx : lIdx >= 0 ? lIdx : ctnNoIdx;
+        colLast = lIdx >= 0 ? lIdx : fIdx >= 0 ? fIdx : ctnNoIdx;
+        colWsvPo = wsvIdx;
+        colFactoryPo = onIdx;
+        colBuyerItem = itemIdx;
+        colColorWay = colorIdx;
+        colPairPerCtn = ppcIdx;
+        colTotalPair = tpIdx;
+        colEmpty = emptyIdx;
+        sizeCols = foundSizes;
+        return true;
+      }
     }
+    return false;
+  };
+
+  if (!scanHeader(false)) {
+    scanHeader(true);
   }
 
   if (headerIdx < 0 || sizeCols.length === 0) return rowsOut;
@@ -1194,7 +1517,7 @@ function parseGeneralCartonSheet(
   let colPairPerCtn = -1;
   let colEmpty = -1;
 
-  for (let r = 0; r < Math.min(matrix.length, 25); r++) {
+  for (let r = 0; r < Math.min(matrix.length, 40); r++) {
     const row = matrix[r] || [];
     let fIdx = -1;
     let lIdx = -1;
@@ -1211,26 +1534,11 @@ function parseGeneralCartonSheet(
     for (let c = 0; c < row.length; c++) {
       const h = normalizeHeader(row[c]);
       if (!h) continue;
-      if (
-        fIdx < 0 &&
-        (h === 'firstcarton' ||
-          h === 'firstcartonno' ||
-          h === 'fromctn' ||
-          h === 'cartonfrom')
-      ) {
+      if (fIdx < 0 && isFirstCartonHeader(h)) {
         fIdx = c;
-      } else if (
-        lIdx < 0 &&
-        (h === 'lastcarton' ||
-          h === 'lastcartonno' ||
-          h === 'toctn' ||
-          h === 'cartonto')
-      ) {
+      } else if (lIdx < 0 && isLastCartonHeader(h)) {
         lIdx = c;
-      } else if (
-        ctnNoIdx < 0 &&
-        (h === 'cartonno' || h === 'ctnno' || h === 'cartonnumber')
-      ) {
+      } else if (ctnNoIdx < 0 && isSingleCartonHeader(h)) {
         ctnNoIdx = c;
       } else if (
         sIdx < 0 &&
@@ -1240,12 +1548,16 @@ function parseGeneralCartonSheet(
       } else if (
         qIdx < 0 &&
         !isPairPerCartonHeader(h) &&
+        !isEmptyBoxHeader(h) &&
         (h === 'quantitypair' ||
           h === 'quantitypairs' ||
           h === 'qtypair' ||
           h === 'qtypairs' ||
+          h === 'totalpair' ||
+          h === 'totalpairs' ||
           h === 'qty' ||
           h === 'pairs' ||
+          h === 'prs' ||
           h.includes('quantity') ||
           h.includes('pair'))
       ) {
@@ -1266,6 +1578,11 @@ function parseGeneralCartonSheet(
           h === 'onpo' ||
           h === 'onpono' ||
           h === 'buyerpo' ||
+          h === 'buyerpono' ||
+          h === 'buyerponumber' ||
+          h === 'ponumber' ||
+          h === 'pono' ||
+          h === 'po' ||
           h.includes('customerpo') ||
           h.includes('onpo'))
       ) {
@@ -1367,8 +1684,17 @@ function parseGeneralCartonSheet(
     if (!wsvPo && !factoryPo) continue;
 
     const span = activeEnd - activeStart + 1;
-    const perCtnQty =
-      span > 1 && qty % span === 0 ? Math.round(qty / span) : qty;
+    let perCtnQty = qty;
+    if (span > 1) {
+      if (ppcVal > 0 && Math.abs(qty - ppcVal) < 0.01) {
+        perCtnQty = qty;
+      } else if (ppcVal > 0 && Math.abs(qty / span - ppcVal) < 0.01) {
+        perCtnQty = Math.round(qty / span);
+      } else if (qty % span === 0) {
+        perCtnQty = Math.round(qty / span);
+      }
+    }
+
     const rowCapacity =
       ppcVal > 0
         ? Math.round(ppcVal)
@@ -1421,8 +1747,7 @@ export function calculateEmptyBoxCount(cartons: PPCartonRow[]): number {
   );
 
   return grouped.reduce((sum, item) => {
-    const effectiveCap =
-      item.capacity > 0 ? item.capacity : fallbackCapacity;
+    const effectiveCap = item.capacity > 0 ? item.capacity : fallbackCapacity;
     return sum + Math.max(0, effectiveCap - item.qty);
   }, 0);
 }
@@ -1575,10 +1900,8 @@ export async function parseSinglePPBuffer(
     }
 
     const firstEntry = poEntries[0];
-    const buyerItem =
-      poEntries.find((e) => e.buyerItem)?.buyerItem || '';
-    const colorWay =
-      poEntries.find((e) => e.colorWay)?.colorWay || '';
+    const buyerItem = poEntries.find((e) => e.buyerItem)?.buyerItem || '';
+    const colorWay = poEntries.find((e) => e.colorWay)?.colorWay || '';
 
     databaseRows.push({
       id: `${key}__${fileName}`,
