@@ -153,6 +153,12 @@ const REUSE_FIX_CSS = `
   margin-left: 0 !important;
   padding-left: 0 !important;
 }
+.item-box {
+  border: 2px solid #1e3a8a !important;
+  border-radius: 10px !important;
+  margin-bottom: 20px !important;
+  box-shadow: 0 2px 6px rgba(30, 58, 138, 0.08) !important;
+}
 `;
 
 export default function Portal({signedIn}:any){const [company,setCompany]=useState<string>(initialCompany),[ws,setWs]=useState<any>(null),[revision,setRevision]=useState(0),[user,setUser]=useState<any>(null),[page,setPage]=useState('Dashboard'),[monthId,setMonthId]=useState('2026-11'),[tab,setTab]=useState('files'),[language,setLanguage]=useState<string>(()=>initialUi().language),[busy,setBusy]=useState(false),[reuseSaving,setReuseSaving]=useState(false),[monthSaving,setMonthSaving]=useState(''),[error,setError]=useState(''),[selected,setSelected]=useState<string[]>([]),[filter,setFilter]=useState<any>({}),[country,setCountry]=useState('STANDARD'),[sizeProfiles,setSizeProfiles]=useState<any[]>([]),[profileId,setProfileId]=useState('adult'),[query,setQuery]=useState(''),[results,setResults]=useState<any[]|null>(null),[dialog,setDialog]=useState<any>(null),[imageDialog,setImageDialog]=useState<any>(null),[confirm,setConfirm]=useState<any>(null),[tempOrders,setTempOrders]=useState<any[]>([]),[settings,setSettings]=useState<any>(null),[items,setItems]=useState<any[]>([]),[clipboard,setClipboard]=useState(''),[infoTitle,setInfoTitle]=useState('General information'),[open,setOpen]=useState<any>(()=>initialUi().open),[poHighlight,setPoHighlight]=useState<any>(null),[highlight,setHighlight]=useState(''),[viewCompany,setViewCompany]=useState(''),[loadedCompany,setLoadedCompany]=useState(''),[visitedPages,setVisitedPages]=useState<Record<string,boolean>>({Dashboard:true}),[loadStatus,setLoadStatus]=useState('');
