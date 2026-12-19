@@ -123,6 +123,38 @@ function Block({name,children}:any){const {open,setOpen,t}=useContext(PanelConte
 function initialCompany(){try{const c=getStored('pls-company');return ['WSV','CTC'].includes(c||'')?c!:'WSV';}catch{return 'WSV';}}
 function initialUi(){const fallback={language:'EN',open:{settings:true,buffer:true,groups:true,sizes:false,country:true,countryDetails:true,imageApplication:false,reuse:false,'Wrapping Paper':true,'Stuffing Paper':true}};try{const raw=getStored('pls-ui');if(raw){const p=JSON.parse(raw);return {language:p.language||'EN',open:p.open||fallback.open};}}catch{}return fallback;}
 
+const REUSE_FIX_CSS = `
+.reuse-fix-wrap,
+.reuse-fix-wrap * {
+  box-sizing: border-box !important;
+  height: auto !important;
+  max-height: none !important;
+  overflow: visible !important;
+  white-space: normal !important;
+  line-height: 1.45 !important;
+  position: static !important;
+  text-align: left !important;
+}
+.reuse-fix-wrap > div,
+.reuse-fix-wrap button,
+.reuse-fix-wrap label {
+  padding-top: 4px !important;
+  padding-bottom: 4px !important;
+  padding-left: 0 !important;
+  padding-right: 0 !important;
+  margin-left: 0 !important;
+  justify-content: flex-start !important;
+  align-items: flex-start !important;
+  min-height: fit-content !important;
+  width: 100% !important;
+}
+.reuse-fix-wrap button > span,
+.reuse-fix-wrap label > span {
+  margin-left: 0 !important;
+  padding-left: 0 !important;
+}
+`;
+
 export default function Portal({signedIn}:any){const [company,setCompany]=useState<string>(initialCompany),[ws,setWs]=useState<any>(null),[revision,setRevision]=useState(0),[user,setUser]=useState<any>(null),[page,setPage]=useState('Dashboard'),[monthId,setMonthId]=useState('2026-11'),[tab,setTab]=useState('files'),[language,setLanguage]=useState<string>(()=>initialUi().language),[busy,setBusy]=useState(false),[reuseSaving,setReuseSaving]=useState(false),[monthSaving,setMonthSaving]=useState(''),[error,setError]=useState(''),[selected,setSelected]=useState<string[]>([]),[filter,setFilter]=useState<any>({}),[country,setCountry]=useState('STANDARD'),[sizeProfiles,setSizeProfiles]=useState<any[]>([]),[profileId,setProfileId]=useState('adult'),[query,setQuery]=useState(''),[results,setResults]=useState<any[]|null>(null),[dialog,setDialog]=useState<any>(null),[imageDialog,setImageDialog]=useState<any>(null),[confirm,setConfirm]=useState<any>(null),[tempOrders,setTempOrders]=useState<any[]>([]),[settings,setSettings]=useState<any>(null),[items,setItems]=useState<any[]>([]),[clipboard,setClipboard]=useState(''),[infoTitle,setInfoTitle]=useState('General information'),[open,setOpen]=useState<any>(()=>initialUi().open),[poHighlight,setPoHighlight]=useState<any>(null),[highlight,setHighlight]=useState(''),[viewCompany,setViewCompany]=useState(''),[loadedCompany,setLoadedCompany]=useState(''),[visitedPages,setVisitedPages]=useState<Record<string,boolean>>({Dashboard:true}),[loadStatus,setLoadStatus]=useState('');
 const [ppWorkspace,setPpWorkspace]=useState<PPWorkspaceState>(EMPTY_PP_WORKSPACE);
 useEffect(()=>{
@@ -500,7 +532,7 @@ const controls=useMemo(()=>page==='Production Materials'?tempOrders:month?contro
 const columns=[['factoryPo',company+' PO'],['onPo',"ON'S PO#"],['sku','SKU'],['type','TYPE'],['country',t('Country')],['mos','MOS'],['status','STATUS'],['exgo','EXGO MONTH'],['total','QTY']];
 const visible=useMemo(()=>controls.filter((o:any)=>columns.every(([k])=>!filter[k]?.length||filter[k].includes(k==='status'?poStatus(o):k==='total'?String(o.total??0):String(o[k]||'—')))),[controls,filter,poStatuses,page]);
 const runTotal=useMemo(()=>page==='Production Materials'||!month?{count:0,total:0}:generatedQuantity(month,visible),[month,visible,page]);
-const filterOptions=useMemo(()=>Object.fromEntries(columns.map(([key])=>[key,[...new Set(controls.map((o:any)=>key==='status'?poStatus(o):key==='total'?String(o.total??0):String(o[k]||'—')))].sort((a:any,b:any)=>key==='total'?Number(a)-Number(b):key==='exgo'?compareExgoMonths(a,b,monthCalendar):a.localeCompare(b))])),[controls,poStatuses,page,monthCalendar]);
+const filterOptions=useMemo(()=>Object.fromEntries(columns.map(([key])=>[key,[...new Set(controls.map((o:any)=>key==='status'?poStatus(o):key==='total'?String(o.total??0):String(o[key]||'—')))].sort((a:any,b:any)=>key==='total'?Number(a)-Number(b):key==='exgo'?compareExgoMonths(a,b,monthCalendar):a.localeCompare(b))])),[controls,poStatuses,page,monthCalendar]);
 useEffect(()=>{setFilter((current:Record<string,string[]>)=>reconcilePoFilters(current,filterOptions));},[filterOptions]);
 useEffect(()=>{const valid=new Set(controls.filter((o:any)=>!o.previousOnly).map((o:any)=>o.id));setSelected(current=>{const next=current.filter(id=>valid.has(id));return next.length===current.length?current:next;});},[controls]);
 const missing=useMemo(()=>ws&&month?missingMaterialImages(month.versions,ws.items,month.id,month.latestVersion,month.latest||[]):[],[month,ws?.items]);
@@ -808,7 +840,7 @@ if(!ws)return <div id="pls-workspace-loading" className="signin"><Boxes size={48
 
 let settingIssue='';if(page==='Master Data'&&month&&settings&&profile){try{prepareMonthSettings({...month,settings,profiles:sizeProfiles,profileId},ws);}catch(e:any){settingIssue=e.message;}}
 const locked=busy||!!serverStop;
-return <CountryToneProvider items={ws.items}><PanelContext.Provider value={panelContextValue}><SidebarProvider><Toaster position="top-right" richColors/>{serverStop&&<div role="alert" aria-live="assertive" onClick={e=>{e.preventDefault();e.stopPropagation();}} onMouseDown={e=>{e.preventDefault();e.stopPropagation();}} onPointerDown={e=>{e.preventDefault();e.stopPropagation();}} style={{position:'fixed',inset:0,zIndex:99999,background:'rgba(15,23,42,0.35)',display:'flex',alignItems:'center',justifyContent:'center',cursor:'not-allowed',pointerEvents:'all'}}><div style={{padding:'10px 24px',borderRadius:'999px',background:'#fef2f2',border:'2px solid #ef4444',color:'#991b1b',fontWeight:800,fontSize:'16px',letterSpacing:'0.1em',boxShadow:'0 10px 25px rgba(15,23,42,0.2)'}}>STOP</div></div>}{loadedCompany!==company&&<div className="busy-bar" role={error?'alert':'status'} aria-live="polite">{error?<div className="processing-card workspace-switch-error"><p>{error}</p><div className="row wrap"><button disabled={busy} onClick={()=>load()}>{language==='VI'?'Thử lại':'Retry'}</button><button disabled={busy} onClick={()=>switchCompany(loadedCompany)}>{language==='VI'?'Quay lại ':'Back to '}{loadedCompany}</button></div></div>:<div className="processing-card"><span className="processing-spinner" aria-hidden="true"/>{loadStatus||(language==='VI'?'Đang xử lý…':'Processing…')}</div>}</div>}<FullscreenButton language={language}/>{importSession&&<ImportMapping key={importSession.company+'|'+importSession.monthId+'|'+importSession.page} file={importSession.file} company={company} profile={importSession.profile} language={language} admin={admin} initialError={importSession.error} initialMapping={importSession.mapping} onClose={()=>setImportSession(null)} onConfirm={confirmMappedImport}/>}<div className="portal" inert={loadedCompany!==company||!!serverStop}><header className="topbar"><div className="topbar-start"><div className="brand"><Boxes/><span>Packing & Labelling</span></div><div className="company-switch">{['WSV','CTC'].map(c=><button key={c} disabled={locked} aria-pressed={company===c} className={company===c?'chosen':''} onClick={()=>switchCompany(c)}>{c}</button>)}{admin&&<button aria-label="Rename workspace" disabled={locked||loadedCompany!==company} onClick={()=>setDialog({type:'rename',name:ws.name})}><Pencil size={15}/></button>}</div></div><form className="search" onSubmit={e=>{e.preventDefault();search();}} onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget as Node))setSearchSuggestionsOpen(false);}} onKeyDown={e=>{if(e.key==='Escape')setSearchSuggestionsOpen(false);}}><input placeholder={t('Search processed PO across all months')} value={query} onFocus={()=>setSearchSuggestionsOpen(true)} onChange={e=>{setQuery(e.target.value);setSearchSuggestionsOpen(true);}} aria-expanded={searchSuggestionsOpen&&!!norm(query)} aria-controls="global-po-suggestions" autoComplete="off"/><button type="submit" aria-label={language==='VI'?'Tìm kiếm':'Search'}><Search size={19}/></button>{searchSuggestionsOpen&&!!norm(query)&&<div className="global-po-suggestions" id="global-po-suggestions"><div className="global-po-suggestions-heading">{language==='VI'?'PO phù hợp':'Matching POs'} · {searchMatches.length}</div>{!searchMatches.length?<div className="global-po-suggestions-empty">{t('No matching POs')}</div>:<div className="global-po-suggestions-list">{searchMatches.slice(0,100).map(({o,m}:any)=><button type="button" className="global-po-suggestion" key={m.id+'|'+o.id} onClick={()=>{setSearchSuggestionsOpen(false);poInfo([o],m,true);}}><span className="global-po-suggestion-primary"><b>{o.factoryPo||o.onPo}</b><span>{o.onPo&&o.onPo!==o.factoryPo?o.onPo:'—'}</span></span><span className={"global-po-suggestion-country market-tone-"+(searchCountryTones.get(String(o.country||'').trim().toUpperCase())||'')} title={({replace:language==='VI'?'Thay thế':'Replace',extra:language==='VI'?'Bổ sung':'Extra',both:language==='VI'?'Thay thế và bổ sung':'Replace and extra'} as Record<string,string>)[searchCountryTones.get(String(o.country||'').trim().toUpperCase())||'']||'Standard'}>{o.country||'—'}</span><span className="global-po-suggestion-month">{m.name}{cleanPoNotices.filter((n:any)=>noticeKey(n.sourceMonthId,n.poId)===noticeKey(m.id,o.id)).map((n:any)=><strong key={n.poId}>{language==='VI'?'EXGO mới: ':'New EXGO: '}{n.newMonth}</strong>)}</span></button>)}</div>}{searchMatches.length>100&&<button type="submit" className="global-po-suggestions-more">{language==='VI'?'Xem tất cả kết quả':'View all results'} ({searchMatches.length})</button>}</div>}</form><div className="topbar-account"><button className="language" onClick={()=>setLanguage(language==='EN'?'VI':'EN')}><Globe size={16}/>{language}</button><div className="account"><b>{user?.displayName}</b><small>{user?.email}</small></div><a href="/cdn-cgi/access/logout" title="Sign out">↪</a></div></header><Sidebar className="side"><SidebarContent><SidebarMenu>{[['Dashboard',LayoutDashboard],['Master Data',Database],...(admin?[['Balance review',ClipboardCheck]]:[]),['PO month notices',CalendarDays],['General Information',FileImage],['Production Materials',Factory],['PP & Packing List',FileText],['User access',Users],...(user?.role==='owner'?[['Website backup',Archive]]:[])].filter(([name])=>admin||name!=='User access').map(([name,Icon]:any)=><SidebarMenuItem key={name} className="min-w-0"><SidebarMenuButton isActive={page===name} onClick={()=>navigate(name)} className="w-full min-w-0 overflow-hidden"><Icon size={18} className="shrink-0"/><span className="min-w-0 flex-1 truncate text-left">{t(name)}</span></SidebarMenuButton></SidebarMenuItem>)}</SidebarMenu><div className="role"><Shield size={18}/>{user?.role==='owner'?'Administrator':user?.role==='admin'?'Admin':'User'}</div></SidebarContent></Sidebar><main className="workspace"><div className="mobile-nav"><Picker value={page} onChange={navigate} options={['Dashboard','Master Data',...(admin?['Balance review']:[]),'PO month notices','General Information','Production Materials','PP & Packing List',...(admin?['User access']:[]),...(user?.role==='owner'?['Website backup']:[])].map(v=>({value:v,label:t(v)}))}/></div>{page!=='PP & Packing List'&&<div className="page-heading"><div><h1>{t(page==='Dashboard'?'Monthly PO workspace':page==='Master Data'?'Master Data':page==='Production Materials'?'Production Material Usage':page)}</h1><span className="company-badge">{ws.name}</span></div>{page==='Dashboard'&&admin&&<button className="primary" disabled={locked} onClick={()=>setDialog({type:'create',year:2026,month:11,slots:[{day:'',prefix:''}],exgoYear:monthCalendar.year,exgoMonth:monthCalendar.month})}><Plus size={16}/>{t('Create month')}</button>}</div>}{(reuseSaving||monthSaving)&&<div className="reuse-saving-status" role="status">{monthSaving?(language==='VI'?'Đang lưu Show/Hide…':'Saving month visibility…'):(language==='VI'?'Đang lưu Reuse…':'Saving Reuse…')}</div>}{busy&&loadedCompany===company&&<div className="busy-bar" role="status" aria-live="polite"><div className="processing-card"><span className="processing-spinner" aria-hidden="true"/>{language==='VI'?'Đang xử lý…':'Processing…'}</div></div>}
+return <CountryToneProvider items={ws.items}><PanelContext.Provider value={panelContextValue}><SidebarProvider><style>{REUSE_FIX_CSS}</style><Toaster position="top-right" richColors/>{serverStop&&<div role="alert" aria-live="assertive" onClick={e=>{e.preventDefault();e.stopPropagation();}} onMouseDown={e=>{e.preventDefault();e.stopPropagation();}} onPointerDown={e=>{e.preventDefault();e.stopPropagation();}} style={{position:'fixed',inset:0,zIndex:99999,background:'rgba(15,23,42,0.35)',display:'flex',alignItems:'center',justifyContent:'center',cursor:'not-allowed',pointerEvents:'all'}}><div style={{padding:'10px 24px',borderRadius:'999px',background:'#fef2f2',border:'2px solid #ef4444',color:'#991b1b',fontWeight:800,fontSize:'16px',letterSpacing:'0.1em',boxShadow:'0 10px 25px rgba(15,23,42,0.2)'}}>STOP</div></div>}{loadedCompany!==company&&<div className="busy-bar" role={error?'alert':'status'} aria-live="polite">{error?<div className="processing-card workspace-switch-error"><p>{error}</p><div className="row wrap"><button disabled={busy} onClick={()=>load()}>{language==='VI'?'Thử lại':'Retry'}</button><button disabled={busy} onClick={()=>switchCompany(loadedCompany)}>{language==='VI'?'Quay lại ':'Back to '}{loadedCompany}</button></div></div>:<div className="processing-card"><span className="processing-spinner" aria-hidden="true"/>{loadStatus||(language==='VI'?'Đang xử lý…':'Processing…')}</div>}</div>}<FullscreenButton language={language}/>{importSession&&<ImportMapping key={importSession.company+'|'+importSession.monthId+'|'+importSession.page} file={importSession.file} company={company} profile={importSession.profile} language={language} admin={admin} initialError={importSession.error} initialMapping={importSession.mapping} onClose={()=>setImportSession(null)} onConfirm={confirmMappedImport}/>}<div className="portal" inert={loadedCompany!==company||!!serverStop}><header className="topbar"><div className="topbar-start"><div className="brand"><Boxes/><span>Packing & Labelling</span></div><div className="company-switch">{['WSV','CTC'].map(c=><button key={c} disabled={locked} aria-pressed={company===c} className={company===c?'chosen':''} onClick={()=>switchCompany(c)}>{c}</button>)}{admin&&<button aria-label="Rename workspace" disabled={locked||loadedCompany!==company} onClick={()=>setDialog({type:'rename',name:ws.name})}><Pencil size={15}/></button>}</div></div><form className="search" onSubmit={e=>{e.preventDefault();search();}} onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget as Node))setSearchSuggestionsOpen(false);}} onKeyDown={e=>{if(e.key==='Escape')setSearchSuggestionsOpen(false);}}><input placeholder={t('Search processed PO across all months')} value={query} onFocus={()=>setSearchSuggestionsOpen(true)} onChange={e=>{setQuery(e.target.value);setSearchSuggestionsOpen(true);}} aria-expanded={searchSuggestionsOpen&&!!norm(query)} aria-controls="global-po-suggestions" autoComplete="off"/><button type="submit" aria-label={language==='VI'?'Tìm kiếm':'Search'}><Search size={19}/></button>{searchSuggestionsOpen&&!!norm(query)&&<div className="global-po-suggestions" id="global-po-suggestions"><div className="global-po-suggestions-heading">{language==='VI'?'PO phù hợp':'Matching POs'} · {searchMatches.length}</div>{!searchMatches.length?<div className="global-po-suggestions-empty">{t('No matching POs')}</div>:<div className="global-po-suggestions-list">{searchMatches.slice(0,100).map(({o,m}:any)=><button type="button" className="global-po-suggestion" key={m.id+'|'+o.id} onClick={()=>{setSearchSuggestionsOpen(false);poInfo([o],m,true);}}><span className="global-po-suggestion-primary"><b>{o.factoryPo||o.onPo}</b><span>{o.onPo&&o.onPo!==o.factoryPo?o.onPo:'—'}</span></span><span className={"global-po-suggestion-country market-tone-"+(searchCountryTones.get(String(o.country||'').trim().toUpperCase())||'')} title={({replace:language==='VI'?'Thay thế':'Replace',extra:language==='VI'?'Bổ sung':'Extra',both:language==='VI'?'Thay thế và bổ sung':'Replace and extra'} as Record<string,string>)[searchCountryTones.get(String(o.country||'').trim().toUpperCase())||'']||'Standard'}>{o.country||'—'}</span><span className="global-po-suggestion-month">{m.name}{cleanPoNotices.filter((n:any)=>noticeKey(n.sourceMonthId,n.poId)===noticeKey(m.id,o.id)).map((n:any)=><strong key={n.poId}>{language==='VI'?'EXGO mới: ':'New EXGO: '}{n.newMonth}</strong>)}</span></button>)}</div>}{searchMatches.length>100&&<button type="submit" className="global-po-suggestions-more">{language==='VI'?'Xem tất cả kết quả':'View all results'} ({searchMatches.length})</button>}</div>}</form><div className="topbar-account"><button className="language" onClick={()=>setLanguage(language==='EN'?'VI':'EN')}><Globe size={16}/>{language}</button><div className="account"><b>{user?.displayName}</b><small>{user?.email}</small></div><a href="/cdn-cgi/access/logout" title="Sign out">↪</a></div></header><Sidebar className="side"><SidebarContent><SidebarMenu>{[['Dashboard',LayoutDashboard],['Master Data',Database],...(admin?[['Balance review',ClipboardCheck]]:[]),['PO month notices',CalendarDays],['General Information',FileImage],['Production Materials',Factory],['PP & Packing List',FileText],['User access',Users],...(user?.role==='owner'?[['Website backup',Archive]]:[])].filter(([name])=>admin||name!=='User access').map(([name,Icon]:any)=><SidebarMenuItem key={name} className="min-w-0"><SidebarMenuButton isActive={page===name} onClick={()=>navigate(name)} className="w-full min-w-0 overflow-hidden"><Icon size={18} className="shrink-0"/><span className="min-w-0 flex-1 truncate text-left">{t(name)}</span></SidebarMenuButton></SidebarMenuItem>)}</SidebarMenu><div className="role"><Shield size={18}/>{user?.role==='owner'?'Administrator':user?.role==='admin'?'Admin':'User'}</div></SidebarContent></Sidebar><main className="workspace"><div className="mobile-nav"><Picker value={page} onChange={navigate} options={['Dashboard','Master Data',...(admin?['Balance review']:[]),'PO month notices','General Information','Production Materials','PP & Packing List',...(admin?['User access']:[]),...(user?.role==='owner'?['Website backup']:[])].map(v=>({value:v,label:t(v)}))}/></div>{page!=='PP & Packing List'&&<div className="page-heading"><div><h1>{t(page==='Dashboard'?'Monthly PO workspace':page==='Master Data'?'Master Data':page==='Production Materials'?'Production Material Usage':page)}</h1><span className="company-badge">{ws.name}</span></div>{page==='Dashboard'&&admin&&<button className="primary" disabled={locked} onClick={()=>setDialog({type:'create',year:2026,month:11,slots:[{day:'',prefix:''}],exgoYear:monthCalendar.year,exgoMonth:monthCalendar.month})}><Plus size={16}/>{t('Create month')}</button>}</div>}{(reuseSaving||monthSaving)&&<div className="reuse-saving-status" role="status">{monthSaving?(language==='VI'?'Đang lưu Show/Hide…':'Saving month visibility…'):(language==='VI'?'Đang lưu Reuse…':'Saving Reuse…')}</div>}{busy&&loadedCompany===company&&<div className="busy-bar" role="status" aria-live="polite"><div className="processing-card"><span className="processing-spinner" aria-hidden="true"/>{language==='VI'?'Đang xử lý…':'Processing…'}</div></div>}
 {page==='Dashboard'&&<>{!month?<div className="empty">{language==='VI'?'Tạo tháng để bắt đầu.':'Create a month to begin.'}</div>:<Tabs value={tab} onValueChange={setTab}><TabsList className="workspace-tabs"><TabsTrigger value="files">{t('Months & files')}</TabsTrigger><TabsTrigger value="control">{t('PO Control')}</TabsTrigger></TabsList><TabsContent value="files"><section className="panel month-card"><div className="panel-body"><div className="month-overview"><div><label>{t('Show month')}</label><div className="month-select-row"><Picker value={month.id} onChange={switchMonth} options={monthOptions}/>{admin&&<button className="danger" disabled={locked} onClick={()=>ask(t('Delete month'),()=>handleDeleteMonth(month.id))}>{t('Delete month')}</button>}</div><div className="row wrap mt"><label>{t('Month status')}</label>{admin?<Picker value={month.status} disabled={!admin||locked} onChange={v=>editMonth({status:v},'Month status updated')} options={['Active','Reroute','Cancelled'].map(v=>({value:v,label:v==='Cancelled'?(language==='VI'?'Đã hủy':'Cancelled'):t(v),tone:'month-'+v.toLowerCase(),disabled:v==='Reroute'&&month.versions.length<2}))}/>:<span className={'month-state state-'+month.status}>{t(month.status)}</span>}{admin&&<><button disabled={locked} onClick={()=>{const existing=getMonthExgoSlots(month).filter((s:any)=>Number.isInteger(Number(s.day))&&Number(s.day)>=1);setDialog({type:'prefix',slots:existing.length?existing.map((s:any)=>({day:s.day,prefix:s.prefix||''})):[{day:'',prefix:month.prefix||''}]});}}><Pencil size={14}/>{t('Edit date / prefix')}</button></>}</div></div><div className="metric"><small>POs available</small><b>{month.latest.length}</b></div><div className="metric"><small>Files published</small><b>{month.versions.length}</b></div><div className="metric"><small>Pending POs</small><b>{pendingPoCount}</b></div>{admin&&<Picker value={month.show?'Show':'Hide'} disabled={locked||!!monthSaving} onChange={v=>setMonthVisibility(v==='Show')} options={['Show','Hide'].map(v=>({value:v,label:t(v),tone:'visibility-'+v.toLowerCase()}))}/>}</div><BufferSummary settings={month.settings} items={ws.items} month={month}/></div>{latestVersionSyncIssues.length>0&&<div role="alert" style={{margin:'0 16px 16px',padding:'12px 14px',borderRadius:'10px',background:'#fef2f2',border:'1px solid #fca5a5',color:'#991b1b',display:'flex',flexDirection:'column',gap:'8px'}}><div className="row wrap" style={{gap:'8px',alignItems:'center'}}><AlertTriangle size={18}/><b>{language==='VI'?`Cảnh báo lệch version giữa Master Data và file Excel mới nhất (${latestVersionSyncIssues.length} mục)`:`Version mismatch between Master Data and latest Excel file (${latestVersionSyncIssues.length} item(s))`}</b></div><small style={{color:'#7f1d1d'}}>{language==='VI'?'Version áp dụng cho tháng này trong Master Data đang khác với mã vật tư đã xuất ra file Excel mới nhất. Hãy kiểm tra hoặc xuất lại file Excel để đồng bộ:':'The version applied to this month in Master Data differs from the item code exported in the latest Excel file. Review or regenerate the Excel file to sync:'}</small><div className="row wrap" style={{gap:'8px'}}>{latestVersionSyncIssues.map((issue:any)=><button type="button" key={`${issue.country}|${issue.no}|${issue.exportedCode}`} onClick={()=>jumpMissing({country:issue.country,no:issue.no})} style={{fontSize:'12px',padding:'5px 10px',borderRadius:'8px',background:'#ffffff',border:'1px solid #f87171',color:'#991b1b',fontWeight:600,cursor:'pointer'}}>{issue.country} · No.{issue.no}: Excel <b>{issue.exportedCode}</b> ≠ Master <b>{issue.expectedCode}</b></button>)}</div></div>}{missing.length>0&&<div className="missing"><div className="row spread wrap missing-heading"><h3>{t('Missing Item Images')} ({missingGroups.length})</h3><div className="missing-legend"><span><i className="latest-dot"/>{language==='VI'?'File mới nhất':'Latest file'}</span><span><i className="previous-dot"/>{language==='VI'?'File trước đó':'Previous files'}</span></div></div><div className="row wrap">{missingGroups.map(group=>(group.rows.length===1||items.some(s=>s.destination==='STANDARD'&&s.versions.some((v:any)=>norm(v.item_code)===norm(group.code))))?<button key={norm(group.code)} title={group.rows[0].country+' · No.'+group.rows[0].no+(group.perSku&&group.missingCount>0?` (${group.missingCount} SKU)`:'')} className={'missing-code missing-type-'+missingItemTone(group)} onClick={()=>jumpMissing((()=>{const s=items.find(s=>s.destination==='STANDARD'&&s.versions.some((v:any)=>norm(v.item_code)===norm(group.code)));return s?{country:'STANDARD',no:s.list_no}:group.rows[0];})())}><i className={group.newest?'latest-dot':'previous-dot'} aria-hidden="true"/>{group.code}{group.perSku&&group.missingCount>0?` (${group.missingCount})`:''}</button>:<Popover key={norm(group.code)} modal={false}><PopoverTrigger asChild><button className={'missing-code missing-type-'+missingItemTone(group)} title={group.rows.map((m:any)=>m.country+' · No.'+m.no+(group.perSku&&group.missingCount>0?` (${group.missingCount})`:'')).join(', ')}><i className={group.newest?'latest-dot':'previous-dot'} aria-hidden="true"/>{group.code}{group.perSku&&group.missingCount>0?` (${group.missingCount})`:''}</button></PopoverTrigger><PopoverContent className="missing-country-menu" align="start"><b>{group.code}</b><small>{language==='VI'?'Chọn quốc gia cần bổ sung hình':'Choose the country to add an image'}</small>{group.rows.map((m:any)=><button key={m.country+'|'+m.no} className={'missing-country-choice '+(m.newest?'newest-missing':'old-missing')} onClick={()=>jumpMissing(m)}>{m.country} · No.{m.no}{group.perSku&&group.missingCount>0?` (${group.missingCount})`:''}<span>{m.newest?t('Latest'):t('Previous version')}</span></button>)}</PopoverContent></Popover>)}</div></div>}<ProcessedPoPanel onExportProduction={exportPoProduction} key={company+'|'+month.id+'|'+month.latestVersion} month={month} ws={cleanWs} company={company} language={language} highlight={poHighlight} onImage={(im:any)=>setImageDialog({type:'image',image:im})}/></section>{Changes()}<section className="panel"><div className="version-list">{[...month.versions].reverse().map((v:any)=><div className="file-row" key={v.id}><Star size={21} fill={v.id===month.latestVersion?'#dce9ff':'none'}/><div className="file-title"><b>{v.name}</b><span className="badge">{t(v.id===month.latestVersion?'Latest':'Previous version')}</span><small>{new Date(v.created).toLocaleString()} · {v.actor}</small>{v.historicalWarning&&<small className="error">{language==='VI'?(v.historicalWarning.includes('subtotal')?'File này có dòng tổng Excel bị nhập nhầm thành PO. Hãy nhập lại file PO gốc và xuất phiên bản mới trước khi sử dụng.':'File nhập ngoài không có snapshot lịch sử hình/version.'):v.historicalWarning}</small>}</div><a className="button" href={fileUrl(v.fileId)+'&download=1'} download={v.name} onClick={()=>{void logDownload(v.name);}}><Download size={15}/>{t('Download')}</a>{admin&&<>{v.id!==month.latestVersion&&<button disabled={locked} onClick={()=>editMonth({latestVersion:v.id,latest:v.orders,},'Latest version changed')}>{t('Set as latest')}</button>}<button className="danger" disabled={locked} onClick={()=>ask(t('Delete'),()=>{const vs=month.versions.filter((a:any)=>a.id!==v.id),last=v.id===month.latestVersion?vs.at(-1):vs.find((a:any)=>a.id===month.latestVersion);return editMonth({versions:vs,latestVersion:last?.id||'',latest:last?.orders||[],...(vs.length===0&&month.controlCleared?clearControl({...month,versions:[]}):{}),status:vs.length<2&&month.status==='Reroute'?'Active':month.status},'Deleted file version');})}><Trash2 size={15}/></button></>}</div>)}{!month.versions.length&&<div className="empty">No generated files yet. Select POs in PO Control and Generate Excel File.</div>}</div>{admin&&<div className="panel-body"><label className="upload-zone">{t('Upload new .xlsx version')}<input type="file" accept=".xlsx" disabled={locked} onChange={e=>{const f=e.target.files?.[0];e.target.value='';if(f)act(async()=>{const {readExportVersion}=await import('@/lib/read-export');const v=await readExportVersion(f,company,ws,month);const blob=await upload(f);v.fileId=blob.id;v.name=f.name;v.created=new Date().toISOString();v.actor=user.email;await editMonth({versions:[...month.versions,v],latestVersion:v.id,latest:v.orders},'Uploaded Excel version');})();}}/></label></div>}</section></TabsContent><TabsContent value="control"><section className="panel"><div className="panel-body"><div className="row wrap"><Picker value={month.id} onChange={switchMonth} options={monthOptions}/>{admin&&<><label className="button primary"><Upload size={16}/>{t('Import')} {company}<input type="file" accept=".xlsx" disabled={locked} onChange={e=>{const file=e.target.files?.[0];e.target.value='';if(file)void importFile(file);}}/></label><button className="danger" disabled={!selected.length||locked} onClick={()=>ask(t('Delete selected'),()=>editMonth({orders:month.orders.filter((o:any)=>!selectedIds.has(o.id))},'Deleted selected pending POs'))}>{t('Delete selected')}</button><button className="danger" disabled={locked} onClick={()=>ask(t('Clear Data'),()=>editMonth(clearControl(month),'Cleared pending PO data'))}>{t('Clear Data')}</button><button className="exgo-settings-button" disabled={locked} onClick={()=>setDialog({type:'exgo-calendar',year:monthCalendar.year||2026,month:monthCalendar.month||9,overrides:{...monthCalendar.overrides},targetMonths:[month.id]})}>{language==='VI'?'Chỉnh năm EXGO':'EXGO year settings'}</button><button className="orange" disabled={!chosen.length||locked} onClick={act(()=>generate())}>{t('Generate Excel File')}</button></>}<button className="export-usage" disabled={!chosen.length||locked} onClick={act(()=>generate(true))}><Download size={16}/>{t('Export Production Material Usage')}</button></div></div>{Changes()}{POtable()}</section></TabsContent></Tabs>}</>}
 {page==='PP & Packing List'&&<Suspense fallback={<div className="empty">{language==='VI'?'Đang tải PP & Packing List…':'Loading PP & Packing List…'}</div>}><PPPackingWorkspace key={company} ppWorkspace={ppWorkspace} masterRows={ppMasterRows} onSavePPWorkspace={handleSavePPWorkspace} onRefreshWorkspace={()=>refreshWorkspaceSilent(company)} isAdmin={!!admin} language={language==='VI'?'VI':'EN'} hasUnsyncedLocalData={!!admin&&hasUnsyncedPp}/></Suspense>}
 {(page==='PO month notices'||visitedPages['PO month notices'])&&<div hidden={page!=='PO month notices'}><PoMonthNotices key={company} workspace={ws} language={language} company={company} admin={!!admin} onSave={savePoMonthNotices} onSaveEmptyBoxCode={saveEmptyBoxCode} onLogDownload={logDownload}/></div>}
@@ -864,7 +896,6 @@ return <CountryToneProvider items={ws.items}><PanelContext.Provider value={panel
         )}
       </div>
 
-      {/* Description & Item code nằm chung 1 hàng */}
       <div
         style={{
           display: 'grid',
@@ -1169,39 +1200,33 @@ function VersionImageGrid({
   );
 
   const groups = useMemo(() => {
-    const map = new Map<string, { id: string; label: string; images: any[] }>();
+    const map = new Map<string, { id: string; label: string; images: any[]; order: number }>();
     const orderedMonths = sortMonths<any>(ws.months || []);
-    const monthLabelMap = new Map<string, string>(
-      orderedMonths.map((mo: any) => [mo.id, shortMonth(mo)])
+    const monthMetaMap = new Map<string, { label: string; order: number }>(
+      orderedMonths.map((mo: any, idx: number) => [mo.id, { label: shortMonth(mo), order: idx }])
     );
 
     for (const im of sortedImages) {
       const mIds: string[] = Array.isArray(im.months) ? im.months : [];
       const key = mIds.length > 0 ? mIds[0] : 'UNASSIGNED';
+      const meta = monthMetaMap.get(key);
       const label =
         key === 'UNASSIGNED'
           ? language === 'VI'
             ? 'Chưa gán'
             : 'Unassigned'
-          : monthLabelMap.get(key) || key;
+          : meta?.label || key;
+      const order = key === 'UNASSIGNED' ? 999999 : (meta?.order ?? 99999);
 
-      if (!map.has(key)) map.set(key, { id: key, label, images: [] });
+      if (!map.has(key)) map.set(key, { id: key, label, images: [], order });
       map.get(key)!.images.push(im);
     }
 
-    return [...map.values()].sort((a, b) => {
-      if (a.id === 'UNASSIGNED') return 1;
-      if (b.id === 'UNASSIGNED') return -1;
-      const ai = orderedMonths.findIndex((mo: any) => mo.id === a.id);
-      const bi = orderedMonths.findIndex((mo: any) => mo.id === b.id);
-      if (ai === -1 && bi === -1) return a.id.localeCompare(b.id);
-      if (ai === -1) return 1;
-      if (bi === -1) return -1;
-      return ai - bi;
-    });
+    return [...map.values()].sort((a, b) =>
+      a.order !== b.order ? a.order - b.order : a.id.localeCompare(b.id)
+    );
   }, [sortedImages, ws.months, language]);
 
-  // Gom các tháng có tổng số hình <= 5 nằm chung trên 1 hàng ngang
   const rows = useMemo(() => {
     const result: Array<{ id: string; label: string; images: any[]; colorIdx: number }[]> = [];
     let currentRow: Array<{ id: string; label: string; images: any[]; colorIdx: number }> = [];
@@ -1214,7 +1239,7 @@ function VersionImageGrid({
         currentRow = [];
         currentCount = 0;
       }
-      currentRow.push({ ...g, colorIdx: idx });
+      currentRow.push({ id: g.id, label: g.label, images: g.images, colorIdx: idx });
       currentCount += count;
     });
 
@@ -1233,45 +1258,10 @@ function VersionImageGrid({
     { bg: '#f5f3ff', border: '#8b5cf6', text: '#6d28d9' },
   ];
 
-  // Kích thước chuẩn 5 cột giống End 31/01/27
   const MAX_COLS = 5;
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', width: '100%' }}>
-      {/* Căn thẳng mép trái cho ReuseChoices và không cắt chữ */}
-      <style>{`
-        .reuse-fix-wrap,
-        .reuse-fix-wrap * {
-          box-sizing: border-box !important;
-          height: auto !important;
-          max-height: none !important;
-          overflow: visible !important;
-          white-space: normal !important;
-          line-height: 1.45 !important;
-          position: static !important;
-          text-align: left !important;
-        }
-        .reuse-fix-wrap > div,
-        .reuse-fix-wrap button,
-        .reuse-fix-wrap label {
-          padding-top: 4px !important;
-          padding-bottom: 4px !important;
-          padding-left: 0 !important;
-          padding-right: 0 !important;
-          margin-left: 0 !important;
-          justify-content: flex-start !important;
-          align-items: flex-start !important;
-          min-height: fit-content !important;
-          width: 100% !important;
-        }
-        .reuse-fix-wrap button > span,
-        .reuse-fix-wrap label > span {
-          margin-left: 0 !important;
-          padding-left: 0 !important;
-        }
-      `}</style>
-
-      {/* Thanh tổng số hình & nút Upload */}
       <div
         className="row spread wrap"
         style={{
@@ -1352,7 +1342,6 @@ function VersionImageGrid({
         )}
       </div>
 
-      {/* Render từng hàng ngang (mỗi hàng tối đa 5 hình) */}
       <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', width: '100%' }}>
         {rows.map((rowGroups, rowIdx) => (
           <div
@@ -1390,7 +1379,6 @@ function VersionImageGrid({
                     boxSizing: 'border-box',
                   }}
                 >
-                  {/* Thanh tiêu đề tháng nằm NGANG ở trên cùng + nút đóng/mở bên phải */}
                   <button
                     type="button"
                     onClick={() => toggleMonth(g.id)}
@@ -1467,7 +1455,6 @@ function VersionImageGrid({
                     </span>
                   </button>
 
-                  {/* Các thẻ hình bên trong chia đều theo đúng số cột của tháng đó => kích thước y hệt nhau 100% */}
                   {!isCollapsed && (
                     <div
                       style={{
