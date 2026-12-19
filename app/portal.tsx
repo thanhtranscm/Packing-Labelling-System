@@ -864,7 +864,7 @@ return <CountryToneProvider items={ws.items}><PanelContext.Provider value={panel
         )}
       </div>
 
-      {/* Description & Item code nằm chung 1 hàng giống số 1 */}
+      {/* Description & Item code nằm chung 1 hàng */}
       <div
         style={{
           display: 'grid',
@@ -1197,6 +1197,26 @@ function VersionImageGrid({
     });
   }, [sortedImages, ws.months, language]);
 
+  // Gom các tháng liên tiếp vào từng hàng, mỗi hàng tối đa 4 hình
+  const rows = useMemo(() => {
+    const packed: { group: { id: string; label: string; images: any[] }; colorIndex: number }[][] = [];
+    let currentRow: { group: { id: string; label: string; images: any[] }; colorIndex: number }[] = [];
+    let currentCount = 0;
+
+    groups.forEach((group, idx) => {
+      const count = group.images.length;
+      if (currentRow.length > 0 && currentCount + count > 4) {
+        packed.push(currentRow);
+        currentRow = [];
+        currentCount = 0;
+      }
+      currentRow.push({ group, colorIndex: idx });
+      currentCount += count;
+    });
+    if (currentRow.length > 0) packed.push(currentRow);
+    return packed;
+  }, [groups]);
+
   const isLinkedStandard =
     m.destination !== 'STANDARD' && !!standardImageVersion(items, v);
 
@@ -1210,6 +1230,21 @@ function VersionImageGrid({
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', width: '100%' }}>
+      {/* Style cục bộ để tránh chữ "has production month" bị viền đè */}
+      <style>{`
+        .reuse-fix-wrap,
+        .reuse-fix-wrap * {
+          box-sizing: border-box;
+        }
+        .reuse-fix-wrap > * {
+          height: auto !important;
+          min-height: fit-content !important;
+          overflow: visible !important;
+          line-height: 1.45 !important;
+          white-space: normal !important;
+        }
+      `}</style>
+
       <div
         className="row spread wrap"
         style={{
@@ -1290,307 +1325,321 @@ function VersionImageGrid({
         )}
       </div>
 
-      {/* Container flex-wrap để các tháng ít hình tự xếp chung 1 hàng lấp khoảng trống */}
-      <div
-        style={{
-          display: 'flex',
-          flexWrap: 'wrap',
-          gap: '10px',
-          alignItems: 'stretch',
-          width: '100%',
-        }}
-      >
-        {groups.map((g, idx) => {
-          const isUnassigned = g.id === 'UNASSIGNED';
-          const palette = isUnassigned
-            ? { bg: '#f8fafc', border: '#94a3b8', text: '#475569' }
-            : monthColors[idx % monthColors.length];
-          const isSingle = g.images.length === 1;
+      {/* Render theo từng hàng đã gom (tối đa 4 hình/hàng) */}
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', width: '100%' }}>
+        {rows.map((row, rowIdx) => (
+          <div
+            key={rowIdx}
+            style={{
+              display: 'flex',
+              flexWrap: 'wrap',
+              gap: '10px',
+              alignItems: 'stretch',
+              width: '100%',
+            }}
+          >
+            {row.map(({ group: g, colorIndex }) => {
+              const isUnassigned = g.id === 'UNASSIGNED';
+              const palette = isUnassigned
+                ? { bg: '#f8fafc', border: '#94a3b8', text: '#475569' }
+                : monthColors[colorIndex % monthColors.length];
 
-          return (
-            <div
-              key={g.id}
-              style={{
-                display: 'flex',
-                alignItems: 'stretch',
-                border: '1px solid #cbd5e1',
-                borderLeft: `4px solid ${palette.border}`,
-                borderRadius: '8px',
-                background: '#ffffff',
-                overflow: 'hidden',
-                maxWidth: '100%',
-                flex: isSingle ? '0 0 auto' : '1 1 100%',
-                boxSizing: 'border-box',
-              }}
-            >
-              {/* Cột tên tháng bên trái */}
-              <div
-                style={{
-                  width: '140px',
-                  flexShrink: 0,
-                  background: palette.bg,
-                  padding: '10px 8px',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  justifyContent: 'center',
-                  alignItems: 'center',
-                  textAlign: 'center',
-                  borderRight: '1px solid #e2e8f0',
-                  gap: '4px',
-                  boxSizing: 'border-box',
-                }}
-              >
-                <span
+              return (
+                <div
+                  key={g.id}
                   style={{
-                    fontSize: '12px',
-                    fontWeight: 700,
-                    color: palette.text,
-                    lineHeight: 1.35,
-                    wordBreak: 'break-word',
+                    display: 'flex',
+                    alignItems: 'stretch',
+                    border: '1px solid #cbd5e1',
+                    borderLeft: `4px solid ${palette.border}`,
+                    borderRadius: '8px',
+                    background: '#ffffff',
+                    overflow: 'hidden',
+                    maxWidth: '100%',
+                    flex: '0 0 auto',
+                    boxSizing: 'border-box',
                   }}
                 >
-                  {g.label}
-                </span>
-                <span style={{ fontSize: '11px', color: '#475569' }}>
-                  {g.images.length} {language === 'VI' ? 'hình' : 'img'}
-                </span>
-              </div>
-
-              {/* Danh sách thẻ hình */}
-              <div
-                style={{
-                  flex: 1,
-                  display: 'flex',
-                  flexWrap: 'wrap',
-                  gap: '10px',
-                  padding: '10px',
-                  alignItems: 'stretch',
-                  minWidth: 0,
-                  boxSizing: 'border-box',
-                }}
-              >
-                {g.images.map((im: any) => (
+                  {/* Cột tên tháng bên trái */}
                   <div
-                    className="image-card"
-                    key={im.id}
                     style={{
-                      width: '230px',
-                      minWidth: 0,
-                      maxWidth: '100%',
-                      padding: '10px',
-                      gap: '8px',
-                      background: '#f8fafc',
-                      borderRadius: '8px',
-                      border: '1px solid #e2e8f0',
+                      width: '132px',
+                      flexShrink: 0,
+                      background: palette.bg,
+                      padding: '10px 8px',
                       display: 'flex',
                       flexDirection: 'column',
-                      justifyContent: 'space-between',
+                      justifyContent: 'center',
+                      alignItems: 'center',
+                      textAlign: 'center',
+                      borderRight: '1px solid #e2e8f0',
+                      gap: '4px',
                       boxSizing: 'border-box',
-                      overflow: 'hidden',
                     }}
                   >
-                    <div
+                    <span
                       style={{
-                        display: 'flex',
-                        flexDirection: 'column',
-                        gap: '6px',
-                        minWidth: 0,
-                        width: '100%',
+                        fontSize: '12px',
+                        fontWeight: 700,
+                        color: palette.text,
+                        lineHeight: 1.35,
+                        wordBreak: 'break-word',
                       }}
                     >
-                      {/* Khung ảnh cố định, căn giữa tuyệt đối */}
-                      <div
-                        style={{
-                          width: '100%',
-                          height: '145px',
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          overflow: 'hidden',
-                          background: '#ffffff',
-                          borderRadius: '6px',
-                          border: '1px solid #e2e8f0',
-                          padding: '6px',
-                          boxSizing: 'border-box',
-                        }}
-                      >
-                        <MaterialImage
-                          loading="lazy"
-                          language={language}
-                          onClick={() => setImageDialog({ type: 'image', image: im })}
-                          src={fileUrl(im.id)}
-                          alt={im.name}
-                          style={{
-                            maxWidth: '100%',
-                            maxHeight: '100%',
-                            width: 'auto',
-                            height: 'auto',
-                            objectFit: 'contain',
-                            display: 'block',
-                            margin: 'auto',
-                          }}
-                        />
-                      </div>
+                      {g.label}
+                    </span>
+                    <span style={{ fontSize: '11px', color: '#475569' }}>
+                      {g.images.length} {language === 'VI' ? 'hình' : 'img'}
+                    </span>
+                  </div>
 
-                      {/* Tên hình xuống tối đa 2 dòng, cắt dấu ..., không bao giờ tràn */}
+                  {/* Danh sách thẻ hình */}
+                  <div
+                    style={{
+                      display: 'flex',
+                      flexWrap: 'wrap',
+                      gap: '10px',
+                      padding: '10px',
+                      alignItems: 'stretch',
+                      minWidth: 0,
+                      boxSizing: 'border-box',
+                    }}
+                  >
+                    {g.images.map((im: any) => (
                       <div
-                        className={imageNameWarning(im) ? 'invalid-name' : ''}
-                        title={imageNameWarning(im) || im.name}
+                        className="image-card"
+                        key={im.id}
                         style={{
-                          fontSize: '12px',
-                          fontWeight: 600,
-                          lineHeight: 1.35,
-                          minHeight: '32px',
-                          display: '-webkit-box',
-                          WebkitLineClamp: 2,
-                          WebkitBoxOrient: 'vertical',
-                          overflow: 'hidden',
-                          textOverflow: 'ellipsis',
-                          overflowWrap: 'anywhere',
-                          wordBreak: 'break-word',
-                          color: imageNameWarning(im) ? '#dc2626' : '#0f172a',
-                          width: '100%',
-                        }}
-                      >
-                        {im.name}
-                      </div>
-
-                      <span
-                        className="badge"
-                        title={appliedImageLabels(im, ws.months || []) || ''}
-                        style={{
-                          fontSize: '11px',
-                          padding: '3px 8px',
-                          lineHeight: 1.3,
-                          whiteSpace: 'nowrap',
-                          overflow: 'hidden',
-                          textOverflow: 'ellipsis',
-                          alignSelf: 'flex-start',
+                          width: '215px',
+                          minWidth: 0,
                           maxWidth: '100%',
+                          padding: '10px',
+                          gap: '8px',
+                          background: '#f8fafc',
+                          borderRadius: '8px',
+                          border: '1px solid #e2e8f0',
+                          display: 'flex',
+                          flexDirection: 'column',
+                          justifyContent: 'space-between',
                           boxSizing: 'border-box',
+                          overflow: 'hidden',
                         }}
                       >
-                        {appliedImageLabels(im, ws.months || []) || '—'}
-                      </span>
-                    </div>
-
-                    <div
-                      style={{
-                        display: 'flex',
-                        flexDirection: 'column',
-                        gap: '6px',
-                        minWidth: 0,
-                        width: '100%',
-                      }}
-                    >
-                      <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
-                        <button
-                          type="button"
-                          style={{ flex: 1, fontSize: '12px', padding: '5px 8px' }}
-                          disabled={!admin || locked || isLinkedStandard}
-                          onClick={() => chooseCoverage(m, v, im)}
+                        <div
+                          style={{
+                            display: 'flex',
+                            flexDirection: 'column',
+                            gap: '6px',
+                            minWidth: 0,
+                            width: '100%',
+                          }}
                         >
-                          {t('Image months')}
-                        </button>
-                        {admin && !isLinkedStandard && (
-                          <button
-                            type="button"
-                            className="danger"
-                            title={language === 'VI' ? 'Xóa hình' : 'Delete image'}
-                            style={{ padding: '5px 8px', flexShrink: 0 }}
-                            disabled={locked}
-                            onClick={() =>
-                              ask(t('Delete'), () =>
-                                saveItemApplication(
-                                  items.map((a: any) =>
-                                    a.id === m.id
-                                      ? {
-                                          ...a,
-                                          versions: a.versions.map((b: any) =>
-                                            b.id === v.id
-                                              ? {
-                                                  ...b,
-                                                  images: b.images.filter(
-                                                    (x: any) => x.id !== im.id
-                                                  ),
-                                                }
-                                              : b
-                                          ),
-                                        }
-                                      : a
-                                  )
-                                )
-                              )
-                            }
-                          >
-                            <Trash2 size={14} />
-                          </button>
-                        )}
-                      </div>
-
-                      {admin &&
-                        !im.months.length &&
-                        month &&
-                        (!v.images.some((a: any) => a.months.includes(monthId)) ||
-                          isPerSkuImage(
-                            items,
-                            m.destination,
-                            m.list_no,
-                            v.item_code
-                          )) &&
-                        !isLinkedStandard && (
-                          <button
-                            type="button"
-                            className="primary"
-                            style={{ fontSize: '12px', padding: '5px 8px' }}
-                            disabled={locked}
-                            onClick={() => {
-                              if (
-                                isPerSkuImage(
-                                  items,
-                                  m.destination,
-                                  m.list_no,
-                                  v.item_code
-                                )
-                              ) {
-                                chooseCoverage(m, v, im, monthId);
-                                return;
-                              }
-                              act(async () => {
-                                if (
-                                  m.versions.length > 1 &&
-                                  !v.months.includes(monthId)
-                                )
-                                  throw Error('Select version months first');
-                                await saveImageCoverage(
-                                  m.id,
-                                  v.id,
-                                  im.id,
-                                  [monthId],
-                                  []
-                                );
-                              })();
+                          {/* Khung ảnh cố định, căn giữa tuyệt đối */}
+                          <div
+                            style={{
+                              width: '100%',
+                              height: '140px',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              overflow: 'hidden',
+                              background: '#ffffff',
+                              borderRadius: '6px',
+                              border: '1px solid #e2e8f0',
+                              padding: '6px',
+                              boxSizing: 'border-box',
                             }}
                           >
-                            {language === 'VI' ? 'Áp dụng ' : 'Apply '}
-                            {shortMonth(month)}
-                          </button>
-                        )}
+                            <MaterialImage
+                              loading="lazy"
+                              language={language}
+                              onClick={() => setImageDialog({ type: 'image', image: im })}
+                              src={fileUrl(im.id)}
+                              alt={im.name}
+                              style={{
+                                maxWidth: '100%',
+                                maxHeight: '100%',
+                                width: 'auto',
+                                height: 'auto',
+                                objectFit: 'contain',
+                                display: 'block',
+                                margin: 'auto',
+                              }}
+                            />
+                          </div>
 
-                      <ReuseChoices
-                        image={im}
-                        rules={ws.reuse}
-                        disabled={!admin || locked}
-                        t={t}
-                        onChange={(updated: any) => saveReuse(m.id, v.id, updated)}
-                      />
-                    </div>
+                          {/* Tên hình tối đa 2 dòng, cắt dấu ..., không tràn */}
+                          <div
+                            className={imageNameWarning(im) ? 'invalid-name' : ''}
+                            title={imageNameWarning(im) || im.name}
+                            style={{
+                              fontSize: '12px',
+                              fontWeight: 600,
+                              lineHeight: 1.35,
+                              minHeight: '32px',
+                              display: '-webkit-box',
+                              WebkitLineClamp: 2,
+                              WebkitBoxOrient: 'vertical',
+                              overflow: 'hidden',
+                              textOverflow: 'ellipsis',
+                              overflowWrap: 'anywhere',
+                              wordBreak: 'break-word',
+                              color: imageNameWarning(im) ? '#dc2626' : '#0f172a',
+                              width: '100%',
+                            }}
+                          >
+                            {im.name}
+                          </div>
+
+                          <span
+                            className="badge"
+                            title={appliedImageLabels(im, ws.months || []) || ''}
+                            style={{
+                              fontSize: '11px',
+                              padding: '3px 8px',
+                              lineHeight: 1.3,
+                              whiteSpace: 'nowrap',
+                              overflow: 'hidden',
+                              textOverflow: 'ellipsis',
+                              alignSelf: 'flex-start',
+                              maxWidth: '100%',
+                              boxSizing: 'border-box',
+                            }}
+                          >
+                            {appliedImageLabels(im, ws.months || []) || '—'}
+                          </span>
+                        </div>
+
+                        <div
+                          style={{
+                            display: 'flex',
+                            flexDirection: 'column',
+                            gap: '6px',
+                            minWidth: 0,
+                            width: '100%',
+                          }}
+                        >
+                          <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
+                            <button
+                              type="button"
+                              style={{ flex: 1, fontSize: '12px', padding: '5px 8px' }}
+                              disabled={!admin || locked || isLinkedStandard}
+                              onClick={() => chooseCoverage(m, v, im)}
+                            >
+                              {t('Image months')}
+                            </button>
+                            {admin && !isLinkedStandard && (
+                              <button
+                                type="button"
+                                className="danger"
+                                title={language === 'VI' ? 'Xóa hình' : 'Delete image'}
+                                style={{ padding: '5px 8px', flexShrink: 0 }}
+                                disabled={locked}
+                                onClick={() =>
+                                  ask(t('Delete'), () =>
+                                    saveItemApplication(
+                                      items.map((a: any) =>
+                                        a.id === m.id
+                                          ? {
+                                              ...a,
+                                              versions: a.versions.map((b: any) =>
+                                                b.id === v.id
+                                                  ? {
+                                                      ...b,
+                                                      images: b.images.filter(
+                                                        (x: any) => x.id !== im.id
+                                                      ),
+                                                    }
+                                                  : b
+                                              ),
+                                            }
+                                          : a
+                                      )
+                                    )
+                                  )
+                                }
+                              >
+                                <Trash2 size={14} />
+                              </button>
+                            )}
+                          </div>
+
+                          {admin &&
+                            !im.months.length &&
+                            month &&
+                            (!v.images.some((a: any) => a.months.includes(monthId)) ||
+                              isPerSkuImage(
+                                items,
+                                m.destination,
+                                m.list_no,
+                                v.item_code
+                              )) &&
+                            !isLinkedStandard && (
+                              <button
+                                type="button"
+                                className="primary"
+                                style={{ fontSize: '12px', padding: '5px 8px' }}
+                                disabled={locked}
+                                onClick={() => {
+                                  if (
+                                    isPerSkuImage(
+                                      items,
+                                      m.destination,
+                                      m.list_no,
+                                      v.item_code
+                                    )
+                                  ) {
+                                    chooseCoverage(m, v, im, monthId);
+                                    return;
+                                  }
+                                  act(async () => {
+                                    if (
+                                      m.versions.length > 1 &&
+                                      !v.months.includes(monthId)
+                                    )
+                                      throw Error('Select version months first');
+                                    await saveImageCoverage(
+                                      m.id,
+                                      v.id,
+                                      im.id,
+                                      [monthId],
+                                      []
+                                    );
+                                  })();
+                                }}
+                              >
+                                {language === 'VI' ? 'Áp dụng ' : 'Apply '}
+                                {shortMonth(month)}
+                              </button>
+                            )}
+
+                          <div
+                            className="reuse-fix-wrap"
+                            style={{
+                              width: '100%',
+                              minWidth: 0,
+                              paddingBottom: '4px',
+                              overflow: 'visible',
+                              lineHeight: 1.45,
+                            }}
+                          >
+                            <ReuseChoices
+                              image={im}
+                              rules={ws.reuse}
+                              disabled={!admin || locked}
+                              t={t}
+                              onChange={(updated: any) => saveReuse(m.id, v.id, updated)}
+                            />
+                          </div>
+                        </div>
+                      </div>
+                    ))}
                   </div>
-                ))}
-              </div>
-            </div>
-          );
-        })}
+                </div>
+              );
+            })}
+          </div>
+        ))}
       </div>
     </div>
   );
