@@ -1230,18 +1230,24 @@ function VersionImageGrid({
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', width: '100%' }}>
-      {/* Style cục bộ để tránh chữ "has production month" bị viền đè */}
+      {/* Ép toàn bộ thẻ con bên trong ReuseChoices tự giãn chiều cao, không bao giờ đè chữ lên viền */}
       <style>{`
         .reuse-fix-wrap,
         .reuse-fix-wrap * {
-          box-sizing: border-box;
-        }
-        .reuse-fix-wrap > * {
+          box-sizing: border-box !important;
           height: auto !important;
-          min-height: fit-content !important;
+          max-height: none !important;
           overflow: visible !important;
-          line-height: 1.45 !important;
           white-space: normal !important;
+          line-height: 1.45 !important;
+          position: static !important;
+        }
+        .reuse-fix-wrap button,
+        .reuse-fix-wrap label,
+        .reuse-fix-wrap > div {
+          padding-top: 4px !important;
+          padding-bottom: 4px !important;
+          min-height: fit-content !important;
         }
       `}</style>
 
@@ -1332,10 +1338,11 @@ function VersionImageGrid({
             key={rowIdx}
             style={{
               display: 'flex',
-              flexWrap: 'wrap',
+              flexWrap: 'nowrap',
               gap: '10px',
               alignItems: 'stretch',
               width: '100%',
+              minWidth: 0,
             }}
           >
             {row.map(({ group: g, colorIndex }) => {
@@ -1355,18 +1362,18 @@ function VersionImageGrid({
                     borderRadius: '8px',
                     background: '#ffffff',
                     overflow: 'hidden',
-                    maxWidth: '100%',
-                    flex: '0 0 auto',
+                    minWidth: 0,
+                    flex: `${g.images.length} 1 0%`,
                     boxSizing: 'border-box',
                   }}
                 >
                   {/* Cột tên tháng bên trái */}
                   <div
                     style={{
-                      width: '132px',
+                      width: '112px',
                       flexShrink: 0,
                       background: palette.bg,
-                      padding: '10px 8px',
+                      padding: '8px 6px',
                       display: 'flex',
                       flexDirection: 'column',
                       justifyContent: 'center',
@@ -1397,10 +1404,11 @@ function VersionImageGrid({
                   <div
                     style={{
                       display: 'flex',
-                      flexWrap: 'wrap',
-                      gap: '10px',
-                      padding: '10px',
+                      flexWrap: 'nowrap',
+                      gap: '8px',
+                      padding: '8px',
                       alignItems: 'stretch',
+                      flex: 1,
                       minWidth: 0,
                       boxSizing: 'border-box',
                     }}
@@ -1410,9 +1418,9 @@ function VersionImageGrid({
                         className="image-card"
                         key={im.id}
                         style={{
-                          width: '215px',
+                          flex: '1 1 0%',
                           minWidth: 0,
-                          maxWidth: '100%',
+                          maxWidth: '260px',
                           padding: '10px',
                           gap: '8px',
                           background: '#f8fafc',
@@ -1434,11 +1442,10 @@ function VersionImageGrid({
                             width: '100%',
                           }}
                         >
-                          {/* Khung ảnh cố định, căn giữa tuyệt đối */}
                           <div
                             style={{
                               width: '100%',
-                              height: '140px',
+                              height: '136px',
                               display: 'flex',
                               alignItems: 'center',
                               justifyContent: 'center',
@@ -1468,7 +1475,6 @@ function VersionImageGrid({
                             />
                           </div>
 
-                          {/* Tên hình tối đa 2 dòng, cắt dấu ..., không tràn */}
                           <div
                             className={imageNameWarning(im) ? 'invalid-name' : ''}
                             title={imageNameWarning(im) || im.name}
@@ -1618,9 +1624,8 @@ function VersionImageGrid({
                             style={{
                               width: '100%',
                               minWidth: 0,
-                              paddingBottom: '4px',
+                              paddingBottom: '6px',
                               overflow: 'visible',
-                              lineHeight: 1.45,
                             }}
                           >
                             <ReuseChoices
