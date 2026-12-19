@@ -1290,12 +1290,22 @@ function VersionImageGrid({
         )}
       </div>
 
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', width: '100%' }}>
+      {/* Container flex-wrap để các tháng ít hình tự xếp chung 1 hàng lấp khoảng trống */}
+      <div
+        style={{
+          display: 'flex',
+          flexWrap: 'wrap',
+          gap: '10px',
+          alignItems: 'stretch',
+          width: '100%',
+        }}
+      >
         {groups.map((g, idx) => {
           const isUnassigned = g.id === 'UNASSIGNED';
           const palette = isUnassigned
             ? { bg: '#f8fafc', border: '#94a3b8', text: '#475569' }
             : monthColors[idx % monthColors.length];
+          const isSingle = g.images.length === 1;
 
           return (
             <div
@@ -1308,16 +1318,18 @@ function VersionImageGrid({
                 borderRadius: '8px',
                 background: '#ffffff',
                 overflow: 'hidden',
-                width: '100%',
+                maxWidth: '100%',
+                flex: isSingle ? '0 0 auto' : '1 1 100%',
+                boxSizing: 'border-box',
               }}
             >
               {/* Cột tên tháng bên trái */}
               <div
                 style={{
-                  width: '150px',
+                  width: '140px',
                   flexShrink: 0,
                   background: palette.bg,
-                  padding: '12px 10px',
+                  padding: '10px 8px',
                   display: 'flex',
                   flexDirection: 'column',
                   justifyContent: 'center',
@@ -1325,11 +1337,12 @@ function VersionImageGrid({
                   textAlign: 'center',
                   borderRight: '1px solid #e2e8f0',
                   gap: '4px',
+                  boxSizing: 'border-box',
                 }}
               >
                 <span
                   style={{
-                    fontSize: '13px',
+                    fontSize: '12px',
                     fontWeight: 700,
                     color: palette.text,
                     lineHeight: 1.35,
@@ -1338,7 +1351,7 @@ function VersionImageGrid({
                 >
                   {g.label}
                 </span>
-                <span style={{ fontSize: '12px', color: '#475569' }}>
+                <span style={{ fontSize: '11px', color: '#475569' }}>
                   {g.images.length} {language === 'VI' ? 'hình' : 'img'}
                 </span>
               </div>
@@ -1349,10 +1362,11 @@ function VersionImageGrid({
                   flex: 1,
                   display: 'flex',
                   flexWrap: 'wrap',
-                  gap: '12px',
-                  padding: '12px',
+                  gap: '10px',
+                  padding: '10px',
                   alignItems: 'stretch',
                   minWidth: 0,
+                  boxSizing: 'border-box',
                 }}
               >
                 {g.images.map((im: any) => (
@@ -1360,7 +1374,9 @@ function VersionImageGrid({
                     className="image-card"
                     key={im.id}
                     style={{
-                      width: '240px',
+                      width: '230px',
+                      minWidth: 0,
+                      maxWidth: '100%',
                       padding: '10px',
                       gap: '8px',
                       background: '#f8fafc',
@@ -1370,14 +1386,23 @@ function VersionImageGrid({
                       flexDirection: 'column',
                       justifyContent: 'space-between',
                       boxSizing: 'border-box',
+                      overflow: 'hidden',
                     }}
                   >
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                      {/* Khung ảnh rõ nét, không cắt/méo */}
+                    <div
+                      style={{
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: '6px',
+                        minWidth: 0,
+                        width: '100%',
+                      }}
+                    >
+                      {/* Khung ảnh cố định, căn giữa tuyệt đối */}
                       <div
                         style={{
                           width: '100%',
-                          height: '150px',
+                          height: '145px',
                           display: 'flex',
                           alignItems: 'center',
                           justifyContent: 'center',
@@ -1402,21 +1427,29 @@ function VersionImageGrid({
                             height: 'auto',
                             objectFit: 'contain',
                             display: 'block',
+                            margin: 'auto',
                           }}
                         />
                       </div>
 
+                      {/* Tên hình xuống tối đa 2 dòng, cắt dấu ..., không bao giờ tràn */}
                       <div
                         className={imageNameWarning(im) ? 'invalid-name' : ''}
                         title={imageNameWarning(im) || im.name}
                         style={{
                           fontSize: '12px',
                           fontWeight: 600,
-                          lineHeight: 1.3,
-                          whiteSpace: 'nowrap',
+                          lineHeight: 1.35,
+                          minHeight: '32px',
+                          display: '-webkit-box',
+                          WebkitLineClamp: 2,
+                          WebkitBoxOrient: 'vertical',
                           overflow: 'hidden',
                           textOverflow: 'ellipsis',
+                          overflowWrap: 'anywhere',
+                          wordBreak: 'break-word',
                           color: imageNameWarning(im) ? '#dc2626' : '#0f172a',
+                          width: '100%',
                         }}
                       >
                         {im.name}
@@ -1434,13 +1467,22 @@ function VersionImageGrid({
                           textOverflow: 'ellipsis',
                           alignSelf: 'flex-start',
                           maxWidth: '100%',
+                          boxSizing: 'border-box',
                         }}
                       >
                         {appliedImageLabels(im, ws.months || []) || '—'}
                       </span>
                     </div>
 
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                    <div
+                      style={{
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: '6px',
+                        minWidth: 0,
+                        width: '100%',
+                      }}
+                    >
                       <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
                         <button
                           type="button"
@@ -1455,7 +1497,7 @@ function VersionImageGrid({
                             type="button"
                             className="danger"
                             title={language === 'VI' ? 'Xóa hình' : 'Delete image'}
-                            style={{ padding: '5px 8px' }}
+                            style={{ padding: '5px 8px', flexShrink: 0 }}
                             disabled={locked}
                             onClick={() =>
                               ask(t('Delete'), () =>
