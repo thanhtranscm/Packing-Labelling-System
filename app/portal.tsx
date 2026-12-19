@@ -135,23 +135,26 @@ const REUSE_FIX_CSS = `
   position: static !important;
   text-align: left !important;
 }
-.reuse-fix-wrap > div,
+.reuse-fix-wrap > * {
+  width: 100% !important;
+}
 .reuse-fix-wrap button,
 .reuse-fix-wrap label {
-  padding-top: 4px !important;
-  padding-bottom: 4px !important;
-  padding-left: 0 !important;
-  padding-right: 0 !important;
-  margin-left: 0 !important;
-  justify-content: flex-start !important;
+  padding: 6px 10px !important;
+  display: flex !important;
+  flex-direction: column !important;
   align-items: flex-start !important;
+  justify-content: center !important;
+  gap: 2px !important;
   min-height: fit-content !important;
   width: 100% !important;
 }
 .reuse-fix-wrap button > span,
 .reuse-fix-wrap label > span {
-  margin-left: 0 !important;
-  padding-left: 0 !important;
+  display: block !important;
+  width: 100% !important;
+  margin: 0 !important;
+  padding: 0 !important;
 }
 .item-box {
   border: 2px solid #1e3a8a !important;
@@ -538,7 +541,7 @@ const controls=useMemo(()=>page==='Production Materials'?tempOrders:month?contro
 const columns=[['factoryPo',company+' PO'],['onPo',"ON'S PO#"],['sku','SKU'],['type','TYPE'],['country',t('Country')],['mos','MOS'],['status','STATUS'],['exgo','EXGO MONTH'],['total','QTY']];
 const visible=useMemo(()=>controls.filter((o:any)=>columns.every(([k])=>!filter[k]?.length||filter[k].includes(k==='status'?poStatus(o):k==='total'?String(o.total??0):String(o[k]||'—')))),[controls,filter,poStatuses,page]);
 const runTotal=useMemo(()=>page==='Production Materials'||!month?{count:0,total:0}:generatedQuantity(month,visible),[month,visible,page]);
-const filterOptions=useMemo(()=>Object.fromEntries(columns.map(([key])=>[key,[...new Set(controls.map((o:any)=>key==='status'?poStatus(o):key==='total'?String(o.total??0):String(o[key]||'—')))].sort((a:any,b:any)=>key==='total'?Number(a)-Number(b):key==='exgo'?compareExgoMonths(a,b,monthCalendar):a.localeCompare(b))])),[controls,poStatuses,page,monthCalendar]);
+const filterOptions=useMemo(()=>Object.fromEntries(columns.map(([key])=>[key,[...new Set(controls.map((o:any)=>key==='status'?poStatus(o):key==='total'?String(o.total??0):String(o[k]||'—')))].sort((a:any,b:any)=>key==='total'?Number(a)-Number(b):key==='exgo'?compareExgoMonths(a,b,monthCalendar):a.localeCompare(b))])),[controls,poStatuses,page,monthCalendar]);
 useEffect(()=>{setFilter((current:Record<string,string[]>)=>reconcilePoFilters(current,filterOptions));},[filterOptions]);
 useEffect(()=>{const valid=new Set(controls.filter((o:any)=>!o.previousOnly).map((o:any)=>o.id));setSelected(current=>{const next=current.filter(id=>valid.has(id));return next.length===current.length?current:next;});},[controls]);
 const missing=useMemo(()=>ws&&month?missingMaterialImages(month.versions,ws.items,month.id,month.latestVersion,month.latest||[]):[],[month,ws?.items]);
