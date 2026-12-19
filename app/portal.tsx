@@ -814,7 +814,7 @@ return <CountryToneProvider items={ws.items}><PanelContext.Provider value={panel
 {(page==='PO month notices'||visitedPages['PO month notices'])&&<div hidden={page!=='PO month notices'}><PoMonthNotices key={company} workspace={ws} language={language} company={company} admin={!!admin} onSave={savePoMonthNotices} onSaveEmptyBoxCode={saveEmptyBoxCode} onLogDownload={logDownload}/></div>}
 {admin&&(page==='Balance review'||visitedPages['Balance review'])&&<div hidden={page!=='Balance review'}><BalanceReview key={company+'|'+user.email} ws={ws} company={company} language={language} revision={revision} userEmail={user.email} onSaveRule={async(rule:any,columns:any)=>!!await patchWorkspace('balance-rule',{balanceReviewRule:rule,balanceReviewColumns:columns},'Updated balance review settings',(cur:any)=>({...cur,balanceReviewRule:rule,balanceReviewColumns:columns}))}/></div>}
 {page==='Production Materials'&&month&&<section className="panel"><div className="panel-body"><div className="row wrap production-actions"><div><label>{t('Settings month')}</label><Picker value={month?.id} onChange={switchMonth} options={monthOptions}/></div><label className="button"><Upload size={16}/>{t('Import PO file')}<input type="file" accept=".xlsx" disabled={locked} onChange={e=>{const file=e.target.files?.[0];e.target.value='';if(file)void importFile(file);}}/></label><button className="export-usage" disabled={!chosen.length||locked} onClick={act(()=>generate(true))}><Download size={16}/>{t('Export Production Material Usage')}</button></div></div>{tempOrders.length?<><div className="panel-body row"><button disabled={!selected.length} onClick={()=>ask(t('Delete selected'),()=>{setTempOrders(tempOrders.filter(o=>!selectedIds.has(o.id)));setSelected([]);})}>{t('Delete selected')}</button></div>{POtable()}</>:<div className="empty">{language==='VI'?'Nhập file PO Excel để xem và chọn PO.':'Import a PO Excel file to review and select POs.'}</div>}</section>}
-{page==='Master Data'&&month&&<><Block name="Monthly settings"><div className="row right wrap monthly-settings-toolbar"><Picker value={month?.id} onChange={switchMonth} options={monthOptions}/>{admin&&<><button type="button" disabled={locked} onClick={act(toggleDefaultSettingsMonth)} style={ws.defaultSettingsMonthId===month.id?{background:'#fef9c3',borderColor:'#eab308',color:'#854d0e',fontWeight:600}:undefined}><Star size={15} fill={ws.defaultSettingsMonthId===month.id?'#eab308':'none'}/>{ws.defaultSettingsMonthId===month.id?(language==='VI'?'Đang làm setting mặc định':'Default settings month'):(language==='VI'?'Đặt làm setting mặc định':'Set as default settings')}</button><select aria-label={language==='VI'?'Sao chép setting từ tháng':'Copy settings from month'} value={copySource===month.id?'':copySource} onChange={e=>setCopySource(e.target.value)}><option value="">{language==='VI'?'Sao chép từ tháng...':'Copy settings from...'}</option>{sortMonths<any>(ws.months||[]).filter((m:any)=>m.id!==month.id).map((m:any)=><option value={m.id} key={m.id}>{m.name}</option>)}</select><button type="button" disabled={!copySource||copySource===month.id||locked} onClick={copySettingsFromMonth}>{language==='VI'?'Sao chép setting':'Copy settings'}</button></>}{admin&&<button className="primary" disabled={!settingsDirty||locked} onClick={act(saveMonthlySettings)}><Save size={16}/>{t('Save all')}</button>}</div>{settingIssue&&<p className="error setting-issue" role="status">{settingIssue}</p>}<div className="excel-sheet-settings"><b>{language==='VI'?'Sheet xuất Excel':'Excel output sheets'}</b><div className="row wrap">{exportSheetNames.map(name=><label className="row" key={name}><Checkbox disabled={!admin} checked={(settings.exportSheets||exportSheetNames).includes(name)} onCheckedChange={checked=>setSettings({...settings,exportSheets:checked?[...new Set([...(settings.exportSheets||exportSheetNames),name])]:(settings.exportSheets||exportSheetNames).filter((sheet:string)=>sheet!==name)})}/>{name}</label>)}</div></div><Block name="Purchase buffer settings">{BufferEditor()}</Block><Block name="Carton / Box / Empty size groups">{settings.groups.map((g:any,i:number)=><div className="group-box" key={i}><div className="row spread"><h3>Group {i+1}</h3>{admin&&<button className="danger" onClick={()=>setSettings({...settings,groups:settings.groups.filter((_:any,j:number)=>j!==i)})}><Trash2 size={14}/>{t('Delete')}</button>}</div><div className="group-grid">{[['from','From size'],['to','To size'],['outer','Outer carton code'],['outerDimension','Outer carton dimension'],['empty','Empty box code'],['emptyDimension','Empty box dimension'],['inner','Inner box code'],['innerDimension','Inner box dimension']].map(([k,l])=><label key={k}>{language==='VI'?({from:'Từ size',to:'Đến size',outer:'Mã thùng ngoài',outerDimension:'Kích thước thùng ngoài',empty:'Mã hộp rỗng',emptyDimension:'Kích thước hộp rỗng',inner:'Mã hộp trong',innerDimension:'Kích thước hộp trong'} as Record<string,string>)[k]:l}{k==='from'||k==='to'?<Picker disabled={!admin} value={g[k]} options={profile.sizes.map((s:any)=>({value:s.uk,label:'UK '+s.uk}))} onChange={value=>setSettings({...settings,groups:settings.groups.map((a:any,j:number)=>j===i?{...a,[k]:value}:a)})}/>:<input disabled={!admin} value={g[k]} onChange={e=>setSettings({...settings,groups:settings.groups.map((a:any,j:number)=>j===i?{...a,[k]:e.target.value}:a)})}/> }</label>)}</div></div>)}{admin&&<button onClick={()=>setSettings({...settings,groups:[...settings.groups,{from:'',to:'',outer:'',outerDimension:'',empty:'',emptyDimension:'',inner:'',innerDimension:''}]})}><Plus size={16}/>{t('Add group')}</button>}</Block><Block name="Shoe size conversion table"><div className="row spread"><Picker value={profileId} onChange={setProfileId} options={sizeProfiles.map((p:any)=>({value:p.id,label:p.name}))}/>{admin&&<div className="row"><button onClick={()=>setDialog({type:'profile',name:''})}>{t('New table')}</button><button onClick={()=>ask(t('Restore standard 21 sizes'),()=>setSizeProfiles(sizeProfiles.map((p:any)=>p.id===profile.id?{...p,sizes:structuredClone(defaultSizes)}:p)))}>{t('Restore standard 21 sizes')}</button></div>}</div><div className="row mt">{admin&&<button disabled={profile.sizes.length>=50} onClick={()=>setSizeProfiles(sizeProfiles.map((p:any)=>p.id===profile.id?{...p,sizes:[{eu:'',us:'',uk:'',jp:'',br:'',cn:''},...p.sizes]}:p))}>{language==='VI'?'Thêm size nhỏ hơn':'Add smaller size'}</button>}</div><div className="po-scroll full-size-table"><Table><TableHeader><TableRow><TableHead>No.</TableHead>{['EU','US','UK','JP','BR','CN'].map(a=><TableHead key={a}>{a}</TableHead>)}<TableHead/></TableRow></TableHeader><TableBody>{profile.sizes.map((s:any,i:number)=><TableRow key={i}><TableCell>{i+1}</TableCell>{['eu','us','uk','jp','br','cn'].map(k=><TableCell key={k}><input disabled={!admin} value={s[k]} onChange={e=>setSizeProfiles(sizeProfiles.map((p:any)=>p.id===profile.id?{...p,sizes:p.sizes.map((a:any,j:number)=>j===i?{...a,[k]:e.target.value}:a)}:p))}/></TableCell>)}<TableCell>{admin&&<button className="danger" onClick={()=>ask('Remove size: '+Object.values(s).join(' / '),()=>removeSize(i))}><Trash2 size={14}/></button>}</TableCell></TableRow>)}</TableBody></Table></div>{admin&&<div className="row mt"><button disabled={profile.sizes.length>=50} onClick={()=>setSizeProfiles(sizeProfiles.map((p:any)=>p.id===profile.id?{...p,sizes:[...p.sizes,{eu:'',us:'',uk:'',jp:'',br:'',cn:''}]}:p))}>{t('Add size')}</button></div>}</Block><div className="paper-sections">{['wrapping','stuffing'].map(kind=><Block key={kind} name={kind==='wrapping'?'Wrapping Paper':'Stuffing Paper'}><div className="paper-settings">{settings[kind].map((g:any,i:number)=><div className="row" key={i}>{['from','to','code','qty'].map(k=><label key={k}>{({from:language==='VI'?'Từ size':'From',to:language==='VI'?'Đến size':'To',code:language==='VI'?'Mã':'Code',qty:language==='VI'?'Số lượng':'QTY'} as Record<string,string>)[k]}{k==='from'||k==='to'?<Picker disabled={!admin} value={g[k]} options={profile.sizes.map((s:any)=>({value:s.uk,label:'UK '+s.uk}))} onChange={value=>setSettings({...settings,[kind]:settings[kind].map((a:any,j:number)=>j===i?{...a,[k]:value}:a)})}/>:<input disabled={!admin} value={g[k]} onChange={e=>setSettings({...settings,[kind]:settings[kind].map((a:any,j:number)=>j===i?{...a,[k]:e.target.value}:a)})}/> }</label>)}</div>)}</div></Block>)}</div></Block>
+{page==='Master Data'&&month&&<><Block name="Monthly settings"><div className="row right wrap monthly-settings-toolbar"><Picker value={month?.id} onChange={switchMonth} options={monthOptions}/>{admin&&<><button type="button" disabled={locked} onClick={act(toggleDefaultSettingsMonth)} style={ws.defaultSettingsMonthId===month.id?{background:'#fef9c3',borderColor:'#eab308',color:'#854d0e',fontWeight:600}:undefined}><Star size={15} fill={ws.defaultSettingsMonthId===month.id?'#eab308':'none'}/>{ws.defaultSettingsMonthId===month.id?(language==='VI'?'Đang làm setting mặc định':'Default settings month'):(language==='VI'?'Đặt làm setting mặc định':'Set as default settings')}</button><select aria-label={language==='VI'?'Sao chép setting từ tháng':'Copy settings from month'} value={copySource===month.id?'':copySource} onChange={e=>setCopySource(e.target.value)}><option value="">{language==='VI'?'Sao chép từ tháng...':'Copy settings from...'}</option>{sortMonths<any>(ws.months||[]).filter((m:any)=>m.id!==month.id).map((m:any)=><option value={m.id} key={m.id}>{m.name}</option>)}</select><button type="button" disabled={!copySource||copySource===month.id||locked} onClick={copySettingsFromMonth}>{language==='VI'?'Sao chép setting':'Copy settings'}</button></>}{admin&&<button className="primary" disabled={!settingsDirty||locked} onClick={act(saveMonthlySettings)}><Save size={16}/>{t('Save all')}</button>}</div>{settingIssue&&<p className="error setting-issue" role="status">{settingIssue}</p>}<div className="excel-sheet-settings"><b>{language==='VI'?'Sheet xuất Excel':'Excel output sheets'}</b><div className="row wrap">{exportSheetNames.map(name=><label className="row" key={name}><Checkbox disabled={!admin} checked={(settings.exportSheets||exportSheetNames).includes(name)} onCheckedChange={checked=>setSettings({...settings,exportSheets:checked?[...new Set([...(settings.exportSheets||exportSheetNames),name])]:(settings.exportSheets||exportSheetNames).filter((sheet:string)=>sheet!==name)})}/>{name}</label>)}</div></div><Block name="Purchase buffer settings">{BufferEditor()}</Block><Block name="Carton / Box / Empty size groups">{settings.groups.map((g:any,i:number)=><div className="group-box" key={i}><div className="row spread"><h3>Group {i+1}</h3>{admin&&<button className="danger" onClick={()=>setSettings({...settings,groups:settings.groups.filter((_:any,j:number)=>j!==i)})}><Trash2 size={14}/>{t('Delete')}</button>}</div><div className="group-grid">{[['from','From size'],['to','To size'],['outer','Outer carton code'],['outerDimension','Outer carton dimension'],['empty','Empty box code'],['emptyDimension','Empty box dimension'],['inner','Inner box code'],['innerDimension','Inner box dimension']].map(([k,l])=><label key={k}>{language==='VI'?({from:'Từ size',to:'Đến size',outer:'Mã thùng ngoài',outerDimension:'Kích thước thùng ngoài',empty:'Mã hộp rỗng',emptyDimension:'Kích thước hộp rỗng',inner:'Mã hộp trong',innerDimension:'Kích thước hộp trong'} as Record<string,string>)[k]:l}{k==='from'||k==='to'?<Picker disabled={!admin} value={g[k]} options={profile.sizes.map((s:any)=>({value:s.uk,label:'UK '+s.uk}))} onChange={value=>setSettings({...settings,groups:settings.groups.map((a:any,j:number)=>j===i?{...a,[k]:value}:a)})}/>:<input disabled={!admin} value={g[k]} onChange={e=>setSettings({...settings,groups:settings.groups.map((a:any,j:number)=>j===i?{...a,[k]:e.target.value}:a)})}/> }</label>)}</div></div>)}{admin&&<button onClick={()=>setSettings({...settings,groups:[...settings.groups,{from:'',to:'',outer:'',outerDimension:'',empty:'',emptyDimension:'',inner:'',innerDimension:''}]})}><Plus size={16}/>{t('Add group')}</button>}</Block><Block name="Shoe size conversion table"><div className="row spread"><Picker value={profileId} onChange={setProfileId} options={sizeProfiles.map((p:any)=>({value:p.id,label:p.name}))}/>{admin&&<div className="row"><button onClick={()=>setDialog({type:'profile',name:''})}>{t('New table')}</button><button onClick={()=>ask(t('Restore standard 21 sizes'),()=>setSizeProfiles(sizeProfiles.map((p:any)=>p.id===profile.id?{...p,sizes:structuredClone(defaultSizes)}:p)))}>{t('Restore standard 21 sizes')}</button></div>}</div><div className="row mt">{admin&&<button disabled={profile.sizes.length>=50} onClick={()=>setSizeProfiles(sizeProfiles.map((p:any)=>p.id===profile.id?{...p,sizes:[{eu:'',us:'',uk:'',jp:'',br:'',cn:''},...p.sizes]}:p))}>{language==='VI'?'Thêm size nhỏ hơn':'Add smaller size'}</button>}</div><div className="po-scroll full-size-table"><Table><TableHeader><TableRow><TableHead>No.</TableHead>{['EU','US','UK','JP','BR','CN'].map(a=><TableHead key={a}>{a}</TableHead>)}<TableHead/></TableRow></TableHeader><TableBody>{profile.sizes.map((s:any,i:number)=><TableRow key={i}><TableCell>{i+1}</TableCell>{['eu','us','uk','jp','br','cn'].map(k=><TableCell key={k}><input disabled={!admin} value={s[k]} onChange={e=>setSizeProfiles(sizeProfiles.map((p:any)=>p.id===profile.id?{...p,sizes:p.sizes.map((a:any,j:number)=>j===i?{...a,[k]:e.target.value}:a)}:p))}/></TableCell>)}<TableCell>{admin&&<button className="danger" onClick={()=>ask('Remove size: '+Object.values(s).join(' / '),()=>removeSize(i))}><Trash2 size={14}/></button>}</TableCell></TableRow>)}</TableBody></Table></div>{admin&&<div className="row mt">{admin&&<button disabled={profile.sizes.length>=50} onClick={()=>setSizeProfiles(sizeProfiles.map((p:any)=>p.id===profile.id?{...p,sizes:[...p.sizes,{eu:'',us:'',uk:'',jp:'',br:'',cn:''}]}:p))}>{t('Add size')}</button>}</div>}</Block><div className="paper-sections">{['wrapping','stuffing'].map(kind=><Block key={kind} name={kind==='wrapping'?'Wrapping Paper':'Stuffing Paper'}><div className="paper-settings">{settings[kind].map((g:any,i:number)=><div className="row" key={i}>{['from','to','code','qty'].map(k=><label key={k}>{({from:language==='VI'?'Từ size':'From',to:language==='VI'?'Đến size':'To',code:language==='VI'?'Mã':'Code',qty:language==='VI'?'Số lượng':'QTY'} as Record<string,string>)[k]}{k==='from'||k==='to'?<Picker disabled={!admin} value={g[k]} options={profile.sizes.map((s:any)=>({value:s.uk,label:'UK '+s.uk}))} onChange={value=>setSettings({...settings,[kind]:settings[kind].map((a:any,j:number)=>j===i?{...a,[k]:value}:a)})}/>:<input disabled={!admin} value={g[k]} onChange={e=>setSettings({...settings,[kind]:settings[kind].map((a:any,j:number)=>j===i?{...a,[k]:e.target.value}:a)})}/> }</label>)}</div>)}</div></Block>)}</div></Block>
 <Block name="Country Master Data"><Block name="Master Data"><div className="row right wrap country-master-toolbar"><button disabled={locked} onClick={()=>setDialog({type:'quantity-basis'})}>{language==='VI'?'Cơ sở tính & Hình SKU':'Basis & SKU images'}</button><button onClick={async()=>{try{const {exportMaster}=await import('@/lib/master-export');await exportMaster(ws.items,company);void logDownload('Master_Data_'+company+'.xlsx');}catch(e:any){toast.error(e.message);}}}><Download size={16}/>{language==='VI'?'Xuất Master Data Excel':'Export Master Data Excel'}</button><Picker value={country} onChange={setCountry} options={countries.map((c,i)=>({value:c,label:c==='STANDARD'?c:`${i}. ${c}`,tone:countryTone(c)||'standard'}))}/>{admin&&<div className="row wrap"><button disabled={locked} onClick={()=>setDialog({type:'country',name:''})}><Plus size={16}/>{t('Add country')}</button><button className="danger" disabled={country==='STANDARD'||locked} onClick={()=>ask(t('Delete country'),()=>saveItems(items.filter(a=>a.destination!==country)))}>{t('Delete country')}</button><button className="primary" disabled={!itemsDirty||locked} onClick={act(()=>saveItems())}><Save size={16}/>{t('Save all')}</button></div>}</div>{items.filter(m=>m.destination===country&&(m.output_type!=='disabled'||m.item_code||m.versions.some((v:any)=>v.item_code))).sort((a,b)=>a.list_no-b.list_no).map(m=><div id={'item-'+m.destination+'-'+m.list_no} className={'item-box item-tone-'+itemMaterialTone(items,m)+' '+(highlight===m.destination+'|'+m.list_no?'highlight':'')} key={m.id}><div className="item-fields"><b>{m.list_no}</b><label>{t('Description')}<DescriptionField disabled={!admin} value={m.description} onChange={value=>setItem(m.id,'description',value)}/></label><label>{t('Item code')}<DescriptionField disabled={!admin} value={m.item_code} onChange={value=>setItem(m.id,'item_code',value.replace(/\r?\n/g,' '))}/></label><label>{isCartonLabel(m)?(language==='VI'?'SL / Thùng':'QTY / Carton'):t('Qty / Finish Good')}<input type="number" min="0" disabled={!admin} value={m.qty_per_finish} onChange={e=>setItem(m.id,'qty_per_finish',e.target.value)}/></label><label>{t('Unit')}<input disabled={!admin} value={m.unit} onChange={e=>setItem(m.id,'unit',e.target.value)}/></label><div className="sheet-options"><label>{t('Output')}</label>{['label','special','card'].map(sheet=><label className="row" key={sheet}><Checkbox disabled={!admin} checked={outputs(m).includes(sheet)} onCheckedChange={b=>setItem(m.id,'outputs',b?[...outputs(m),sheet]:outputs(m).filter(s=>s!==sheet))}/>{sheet==='special'?'Special':sheet==='label'?'Label':'Card'}</label>)}</div></div>{admin&&<div className="row right mt"><button onClick={()=>setDialog({type:'version',itemId:m.id,code:'',description:''})}>{t('Add version')}</button>{country!=='STANDARD'&&<button className="primary" onClick={act(()=>{const std=items.find(a=>a.destination==='STANDARD'&&a.list_no===m.list_no&&a.item_code&&outputs(a).length);if(!std)throw Error('Standard does not have this No.');if(m.versions.some((v:any)=>norm(v.item_code)===norm(std.item_code)))throw Error('Standard already exists');const vs=[...m.versions,{...structuredClone(std.versions[0]),id:uuid(),standardVersionId:std.versions[0].id,months:[],all:false}];setItem(m.id,'versions',vs);})}>{t('Add Standard')}</button>}<button className="danger" onClick={()=>ask(t('Delete'),()=>setItems(current=>current.filter(a=>a.id!==m.id)))}><Trash2 size={14}/></button></div>}{m.versions.filter((v:any)=>v.item_code).map((v:any,i:number)=>(
   <div
     className="version-box"
@@ -1159,6 +1159,11 @@ function VersionImageGrid({
   setImageDialog,
   setDialog,
 }: any) {
+  // Trạng thái đóng/mở riêng cho từng tháng
+  const [collapsedMonths, setCollapsedMonths] = useState<Record<string, boolean>>({});
+  const toggleMonth = (id: string) =>
+    setCollapsedMonths((prev) => ({ ...prev, [id]: !prev[id] }));
+
   const sortedImages = useMemo(
     () => sortImagesByAppliedMonth(v.images || [], ws.months || []),
     [v.images, ws.months]
@@ -1197,26 +1202,6 @@ function VersionImageGrid({
     });
   }, [sortedImages, ws.months, language]);
 
-  // Gom các tháng liên tiếp vào từng hàng, mỗi hàng tối đa 4 hình
-  const rows = useMemo(() => {
-    const packed: { group: { id: string; label: string; images: any[] }; colorIndex: number }[][] = [];
-    let currentRow: { group: { id: string; label: string; images: any[] }; colorIndex: number }[] = [];
-    let currentCount = 0;
-
-    groups.forEach((group, idx) => {
-      const count = group.images.length;
-      if (currentRow.length > 0 && currentCount + count > 4) {
-        packed.push(currentRow);
-        currentRow = [];
-        currentCount = 0;
-      }
-      currentRow.push({ group, colorIndex: idx });
-      currentCount += count;
-    });
-    if (currentRow.length > 0) packed.push(currentRow);
-    return packed;
-  }, [groups]);
-
   const isLinkedStandard =
     m.destination !== 'STANDARD' && !!standardImageVersion(items, v);
 
@@ -1228,9 +1213,12 @@ function VersionImageGrid({
     { bg: '#f5f3ff', border: '#8b5cf6', text: '#6d28d9' },
   ];
 
+  // Kích thước chuẩn thống nhất giống hàng End 31/01/27 (5 hình trên 1 hàng)
+  const CARD_WIDTH = '186px';
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', width: '100%' }}>
-      {/* Ép toàn bộ thẻ con bên trong ReuseChoices tự giãn chiều cao, không bao giờ đè chữ lên viền */}
+      {/* Ép ReuseChoices tự giãn chiều cao, không đè chữ lên viền, và căn thẳng mép trái */}
       <style>{`
         .reuse-fix-wrap,
         .reuse-fix-wrap * {
@@ -1241,13 +1229,25 @@ function VersionImageGrid({
           white-space: normal !important;
           line-height: 1.45 !important;
           position: static !important;
+          text-align: left !important;
         }
+        .reuse-fix-wrap > div,
         .reuse-fix-wrap button,
-        .reuse-fix-wrap label,
-        .reuse-fix-wrap > div {
+        .reuse-fix-wrap label {
           padding-top: 4px !important;
           padding-bottom: 4px !important;
+          padding-left: 0 !important;
+          padding-right: 0 !important;
+          margin-left: 0 !important;
+          justify-content: flex-start !important;
+          align-items: flex-start !important;
           min-height: fit-content !important;
+          width: 100% !important;
+        }
+        .reuse-fix-wrap button > span,
+        .reuse-fix-wrap label > span {
+          margin-left: 0 !important;
+          padding-left: 0 !important;
         }
       `}</style>
 
@@ -1331,320 +1331,352 @@ function VersionImageGrid({
         )}
       </div>
 
-      {/* Render theo từng hàng đã gom (tối đa 4 hình/hàng) */}
+      {/* Mỗi tháng là 1 nhóm có nút đóng/mở riêng; mọi thẻ ảnh đều giữ đúng cỡ chuẩn */}
       <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', width: '100%' }}>
-        {rows.map((row, rowIdx) => (
-          <div
-            key={rowIdx}
-            style={{
-              display: 'flex',
-              flexWrap: 'nowrap',
-              gap: '10px',
-              alignItems: 'stretch',
-              width: '100%',
-              minWidth: 0,
-            }}
-          >
-            {row.map(({ group: g, colorIndex }) => {
-              const isUnassigned = g.id === 'UNASSIGNED';
-              const palette = isUnassigned
-                ? { bg: '#f8fafc', border: '#94a3b8', text: '#475569' }
-                : monthColors[colorIndex % monthColors.length];
+        {groups.map((g, idx) => {
+          const isUnassigned = g.id === 'UNASSIGNED';
+          const palette = isUnassigned
+            ? { bg: '#f8fafc', border: '#94a3b8', text: '#475569' }
+            : monthColors[idx % monthColors.length];
+          const isCollapsed = !!collapsedMonths[g.id];
 
-              return (
+          return (
+            <div
+              key={g.id}
+              style={{
+                display: 'flex',
+                alignItems: 'stretch',
+                border: '1px solid #cbd5e1',
+                borderLeft: `4px solid ${palette.border}`,
+                borderRadius: '8px',
+                background: '#ffffff',
+                overflow: 'hidden',
+                width: '100%',
+                boxSizing: 'border-box',
+              }}
+            >
+              {/* Cột tên tháng bên trái + nút đóng/mở */}
+              <button
+                type="button"
+                onClick={() => toggleMonth(g.id)}
+                title={
+                  isCollapsed
+                    ? language === 'VI'
+                      ? 'Mở rộng tháng'
+                      : 'Expand month'
+                    : language === 'VI'
+                      ? 'Thu gọn tháng'
+                      : 'Collapse month'
+                }
+                style={{
+                  width: '124px',
+                  flexShrink: 0,
+                  background: palette.bg,
+                  padding: '8px 6px',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  justifyContent: 'center',
+                  alignItems: 'center',
+                  textAlign: 'center',
+                  border: 'none',
+                  borderRight: '1px solid #e2e8f0',
+                  borderRadius: 0,
+                  gap: '4px',
+                  cursor: 'pointer',
+                  boxSizing: 'border-box',
+                }}
+              >
+                <span
+                  style={{
+                    fontSize: '12px',
+                    fontWeight: 700,
+                    color: palette.text,
+                    lineHeight: 1.35,
+                    wordBreak: 'break-word',
+                  }}
+                >
+                  {g.label}
+                </span>
+                <span
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '3px',
+                    fontSize: '11px',
+                    color: '#475569',
+                  }}
+                >
+                  {g.images.length} {language === 'VI' ? 'hình' : 'img'}
+                  {isCollapsed ? (
+                    <ChevronDown size={13} color={palette.text} />
+                  ) : (
+                    <ChevronUp size={13} color={palette.text} />
+                  )}
+                </span>
+              </button>
+
+              {/* Danh sách thẻ hình cùng kích thước chuẩn đẹp */}
+              {isCollapsed ? (
                 <div
-                  key={g.id}
+                  onClick={() => toggleMonth(g.id)}
+                  style={{
+                    flex: 1,
+                    display: 'flex',
+                    alignItems: 'center',
+                    padding: '8px 12px',
+                    fontSize: '12px',
+                    color: '#64748b',
+                    cursor: 'pointer',
+                  }}
+                >
+                  {language === 'VI'
+                    ? `Đã thu gọn (${g.images.length} hình) — bấm để mở`
+                    : `Collapsed (${g.images.length} image(s)) — click to expand`}
+                </div>
+              ) : (
+                <div
                   style={{
                     display: 'flex',
+                    flexWrap: 'wrap',
+                    gap: '10px',
+                    padding: '10px',
                     alignItems: 'stretch',
-                    border: '1px solid #cbd5e1',
-                    borderLeft: `4px solid ${palette.border}`,
-                    borderRadius: '8px',
-                    background: '#ffffff',
-                    overflow: 'hidden',
+                    flex: 1,
                     minWidth: 0,
-                    flex: `${g.images.length} 1 0%`,
                     boxSizing: 'border-box',
                   }}
                 >
-                  {/* Cột tên tháng bên trái */}
-                  <div
-                    style={{
-                      width: '112px',
-                      flexShrink: 0,
-                      background: palette.bg,
-                      padding: '8px 6px',
-                      display: 'flex',
-                      flexDirection: 'column',
-                      justifyContent: 'center',
-                      alignItems: 'center',
-                      textAlign: 'center',
-                      borderRight: '1px solid #e2e8f0',
-                      gap: '4px',
-                      boxSizing: 'border-box',
-                    }}
-                  >
-                    <span
+                  {g.images.map((im: any) => (
+                    <div
+                      className="image-card"
+                      key={im.id}
                       style={{
-                        fontSize: '12px',
-                        fontWeight: 700,
-                        color: palette.text,
-                        lineHeight: 1.35,
-                        wordBreak: 'break-word',
+                        width: CARD_WIDTH,
+                        flex: `0 0 ${CARD_WIDTH}`,
+                        minWidth: 0,
+                        padding: '10px',
+                        gap: '8px',
+                        background: '#f8fafc',
+                        borderRadius: '8px',
+                        border: '1px solid #e2e8f0',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        justifyContent: 'space-between',
+                        boxSizing: 'border-box',
+                        overflow: 'hidden',
                       }}
                     >
-                      {g.label}
-                    </span>
-                    <span style={{ fontSize: '11px', color: '#475569' }}>
-                      {g.images.length} {language === 'VI' ? 'hình' : 'img'}
-                    </span>
-                  </div>
-
-                  {/* Danh sách thẻ hình */}
-                  <div
-                    style={{
-                      display: 'flex',
-                      flexWrap: 'nowrap',
-                      gap: '8px',
-                      padding: '8px',
-                      alignItems: 'stretch',
-                      flex: 1,
-                      minWidth: 0,
-                      boxSizing: 'border-box',
-                    }}
-                  >
-                    {g.images.map((im: any) => (
                       <div
-                        className="image-card"
-                        key={im.id}
                         style={{
-                          flex: '1 1 0%',
-                          minWidth: 0,
-                          maxWidth: '260px',
-                          padding: '10px',
-                          gap: '8px',
-                          background: '#f8fafc',
-                          borderRadius: '8px',
-                          border: '1px solid #e2e8f0',
                           display: 'flex',
                           flexDirection: 'column',
-                          justifyContent: 'space-between',
-                          boxSizing: 'border-box',
-                          overflow: 'hidden',
+                          gap: '6px',
+                          minWidth: 0,
+                          width: '100%',
                         }}
                       >
                         <div
                           style={{
-                            display: 'flex',
-                            flexDirection: 'column',
-                            gap: '6px',
-                            minWidth: 0,
                             width: '100%',
+                            height: '136px',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            overflow: 'hidden',
+                            background: '#ffffff',
+                            borderRadius: '6px',
+                            border: '1px solid #e2e8f0',
+                            padding: '6px',
+                            boxSizing: 'border-box',
                           }}
                         >
-                          <div
+                          <MaterialImage
+                            loading="lazy"
+                            language={language}
+                            onClick={() => setImageDialog({ type: 'image', image: im })}
+                            src={fileUrl(im.id)}
+                            alt={im.name}
                             style={{
-                              width: '100%',
-                              height: '136px',
-                              display: 'flex',
-                              alignItems: 'center',
-                              justifyContent: 'center',
-                              overflow: 'hidden',
-                              background: '#ffffff',
-                              borderRadius: '6px',
-                              border: '1px solid #e2e8f0',
-                              padding: '6px',
-                              boxSizing: 'border-box',
-                            }}
-                          >
-                            <MaterialImage
-                              loading="lazy"
-                              language={language}
-                              onClick={() => setImageDialog({ type: 'image', image: im })}
-                              src={fileUrl(im.id)}
-                              alt={im.name}
-                              style={{
-                                maxWidth: '100%',
-                                maxHeight: '100%',
-                                width: 'auto',
-                                height: 'auto',
-                                objectFit: 'contain',
-                                display: 'block',
-                                margin: 'auto',
-                              }}
-                            />
-                          </div>
-
-                          <div
-                            className={imageNameWarning(im) ? 'invalid-name' : ''}
-                            title={imageNameWarning(im) || im.name}
-                            style={{
-                              fontSize: '12px',
-                              fontWeight: 600,
-                              lineHeight: 1.35,
-                              minHeight: '32px',
-                              display: '-webkit-box',
-                              WebkitLineClamp: 2,
-                              WebkitBoxOrient: 'vertical',
-                              overflow: 'hidden',
-                              textOverflow: 'ellipsis',
-                              overflowWrap: 'anywhere',
-                              wordBreak: 'break-word',
-                              color: imageNameWarning(im) ? '#dc2626' : '#0f172a',
-                              width: '100%',
-                            }}
-                          >
-                            {im.name}
-                          </div>
-
-                          <span
-                            className="badge"
-                            title={appliedImageLabels(im, ws.months || []) || ''}
-                            style={{
-                              fontSize: '11px',
-                              padding: '3px 8px',
-                              lineHeight: 1.3,
-                              whiteSpace: 'nowrap',
-                              overflow: 'hidden',
-                              textOverflow: 'ellipsis',
-                              alignSelf: 'flex-start',
                               maxWidth: '100%',
-                              boxSizing: 'border-box',
+                              maxHeight: '100%',
+                              width: 'auto',
+                              height: 'auto',
+                              objectFit: 'contain',
+                              display: 'block',
+                              margin: 'auto',
                             }}
-                          >
-                            {appliedImageLabels(im, ws.months || []) || '—'}
-                          </span>
+                          />
                         </div>
 
                         <div
+                          className={imageNameWarning(im) ? 'invalid-name' : ''}
+                          title={imageNameWarning(im) || im.name}
                           style={{
-                            display: 'flex',
-                            flexDirection: 'column',
-                            gap: '6px',
-                            minWidth: 0,
+                            fontSize: '12px',
+                            fontWeight: 600,
+                            lineHeight: 1.35,
+                            minHeight: '32px',
+                            display: '-webkit-box',
+                            WebkitLineClamp: 2,
+                            WebkitBoxOrient: 'vertical',
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                            overflowWrap: 'anywhere',
+                            wordBreak: 'break-word',
+                            color: imageNameWarning(im) ? '#dc2626' : '#0f172a',
                             width: '100%',
                           }}
                         >
-                          <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
+                          {im.name}
+                        </div>
+
+                        <span
+                          className="badge"
+                          title={appliedImageLabels(im, ws.months || []) || ''}
+                          style={{
+                            fontSize: '11px',
+                            padding: '3px 8px',
+                            lineHeight: 1.3,
+                            whiteSpace: 'nowrap',
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                            alignSelf: 'flex-start',
+                            maxWidth: '100%',
+                            boxSizing: 'border-box',
+                          }}
+                        >
+                          {appliedImageLabels(im, ws.months || []) || '—'}
+                        </span>
+                      </div>
+
+                      <div
+                        style={{
+                          display: 'flex',
+                          flexDirection: 'column',
+                          gap: '6px',
+                          minWidth: 0,
+                          width: '100%',
+                        }}
+                      >
+                        <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
+                          <button
+                            type="button"
+                            style={{ flex: 1, fontSize: '12px', padding: '5px 8px' }}
+                            disabled={!admin || locked || isLinkedStandard}
+                            onClick={() => chooseCoverage(m, v, im)}
+                          >
+                            {t('Image months')}
+                          </button>
+                          {admin && !isLinkedStandard && (
                             <button
                               type="button"
-                              style={{ flex: 1, fontSize: '12px', padding: '5px 8px' }}
-                              disabled={!admin || locked || isLinkedStandard}
-                              onClick={() => chooseCoverage(m, v, im)}
-                            >
-                              {t('Image months')}
-                            </button>
-                            {admin && !isLinkedStandard && (
-                              <button
-                                type="button"
-                                className="danger"
-                                title={language === 'VI' ? 'Xóa hình' : 'Delete image'}
-                                style={{ padding: '5px 8px', flexShrink: 0 }}
-                                disabled={locked}
-                                onClick={() =>
-                                  ask(t('Delete'), () =>
-                                    saveItemApplication(
-                                      items.map((a: any) =>
-                                        a.id === m.id
-                                          ? {
-                                              ...a,
-                                              versions: a.versions.map((b: any) =>
-                                                b.id === v.id
-                                                  ? {
-                                                      ...b,
-                                                      images: b.images.filter(
-                                                        (x: any) => x.id !== im.id
-                                                      ),
-                                                    }
-                                                  : b
-                                              ),
-                                            }
-                                          : a
-                                      )
+                              className="danger"
+                              title={language === 'VI' ? 'Xóa hình' : 'Delete image'}
+                              style={{ padding: '5px 8px', flexShrink: 0 }}
+                              disabled={locked}
+                              onClick={() =>
+                                ask(t('Delete'), () =>
+                                  saveItemApplication(
+                                    items.map((a: any) =>
+                                      a.id === m.id
+                                        ? {
+                                            ...a,
+                                            versions: a.versions.map((b: any) =>
+                                              b.id === v.id
+                                                ? {
+                                                    ...b,
+                                                    images: b.images.filter(
+                                                      (x: any) => x.id !== im.id
+                                                    ),
+                                                  }
+                                                : b
+                                            ),
+                                          }
+                                        : a
                                     )
                                   )
+                                )
+                              }
+                            >
+                              <Trash2 size={14} />
+                            </button>
+                          )}
+                        </div>
+
+                        {admin &&
+                          !im.months.length &&
+                          month &&
+                          (!v.images.some((a: any) => a.months.includes(monthId)) ||
+                            isPerSkuImage(
+                              items,
+                              m.destination,
+                              m.list_no,
+                              v.item_code
+                            )) &&
+                          !isLinkedStandard && (
+                            <button
+                              type="button"
+                              className="primary"
+                              style={{ fontSize: '12px', padding: '5px 8px' }}
+                              disabled={locked}
+                              onClick={() => {
+                                if (
+                                  isPerSkuImage(
+                                    items,
+                                    m.destination,
+                                    m.list_no,
+                                    v.item_code
+                                  )
+                                ) {
+                                  chooseCoverage(m, v, im, monthId);
+                                  return;
                                 }
-                              >
-                                <Trash2 size={14} />
-                              </button>
-                            )}
-                          </div>
-
-                          {admin &&
-                            !im.months.length &&
-                            month &&
-                            (!v.images.some((a: any) => a.months.includes(monthId)) ||
-                              isPerSkuImage(
-                                items,
-                                m.destination,
-                                m.list_no,
-                                v.item_code
-                              )) &&
-                            !isLinkedStandard && (
-                              <button
-                                type="button"
-                                className="primary"
-                                style={{ fontSize: '12px', padding: '5px 8px' }}
-                                disabled={locked}
-                                onClick={() => {
+                                act(async () => {
                                   if (
-                                    isPerSkuImage(
-                                      items,
-                                      m.destination,
-                                      m.list_no,
-                                      v.item_code
-                                    )
-                                  ) {
-                                    chooseCoverage(m, v, im, monthId);
-                                    return;
-                                  }
-                                  act(async () => {
-                                    if (
-                                      m.versions.length > 1 &&
-                                      !v.months.includes(monthId)
-                                    )
-                                      throw Error('Select version months first');
-                                    await saveImageCoverage(
-                                      m.id,
-                                      v.id,
-                                      im.id,
-                                      [monthId],
-                                      []
-                                    );
-                                  })();
-                                }}
-                              >
-                                {language === 'VI' ? 'Áp dụng ' : 'Apply '}
-                                {shortMonth(month)}
-                              </button>
-                            )}
+                                    m.versions.length > 1 &&
+                                    !v.months.includes(monthId)
+                                  )
+                                    throw Error('Select version months first');
+                                  await saveImageCoverage(
+                                    m.id,
+                                    v.id,
+                                    im.id,
+                                    [monthId],
+                                    []
+                                  );
+                                })();
+                              }}
+                            >
+                              {language === 'VI' ? 'Áp dụng ' : 'Apply '}
+                              {shortMonth(month)}
+                            </button>
+                          )}
 
-                          <div
-                            className="reuse-fix-wrap"
-                            style={{
-                              width: '100%',
-                              minWidth: 0,
-                              paddingBottom: '6px',
-                              overflow: 'visible',
-                            }}
-                          >
-                            <ReuseChoices
-                              image={im}
-                              rules={ws.reuse}
-                              disabled={!admin || locked}
-                              t={t}
-                              onChange={(updated: any) => saveReuse(m.id, v.id, updated)}
-                            />
-                          </div>
+                        <div
+                          className="reuse-fix-wrap"
+                          style={{
+                            width: '100%',
+                            minWidth: 0,
+                            paddingBottom: '4px',
+                            overflow: 'visible',
+                          }}
+                        >
+                          <ReuseChoices
+                            image={im}
+                            rules={ws.reuse}
+                            disabled={!admin || locked}
+                            t={t}
+                            onChange={(updated: any) => saveReuse(m.id, v.id, updated)}
+                          />
                         </div>
                       </div>
-                    ))}
-                  </div>
+                    </div>
+                  ))}
                 </div>
-              );
-            })}
-          </div>
-        ))}
+              )}
+            </div>
+          );
+        })}
       </div>
     </div>
   );
