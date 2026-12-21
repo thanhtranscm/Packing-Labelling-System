@@ -4,6 +4,7 @@ import {useEffect,useRef,useState} from 'react';
 import {Dialog,DialogContent,DialogTitle,DialogDescription} from '@/components/ui/dialog';
 import {Checkbox} from '@/components/ui/checkbox';
 import {importFields,importLayout,importOrders,inspectOrderFile,type FormatDiff,type OrderImportMapping,type OrderImportTemplate} from '@/lib/order-import';
+
 const letter=(n:number)=>{let result='';for(;n;n=Math.floor((n-1)/26))result=String.fromCharCode(65+(n-1)%26)+result;return result;};
 
 export default function ImportMapping({file,company,profile,language,admin,initialError,initialMapping,templates=[],onClose,onConfirm,review=false}:any){
@@ -16,8 +17,40 @@ export default function ImportMapping({file,company,profile,language,admin,initi
  useEffect(()=>{if(!sheet)return;let cancelled=false;generation.current++;setLoading(true);setOrders(null);setMapping(null);setFormatDiff(null);setError('');importLayout(file,company,sheet,header,profile,templates).then(next=>{if(!cancelled){setLayout(next);setFormatDiff(next.formatDiff||null);setMapping(initialMapping?.sheet===sheet&&initialMapping.header===header?{...next.mapping,dataStart:initialMapping.dataStart,fields:{...initialMapping.fields},sizes:next.mapping.sizes.map((s:any)=>({...s,column:initialMapping.sizes.find((z:any)=>z.uk===s.uk)?.column||s.column}))}:next.mapping);}}).catch(e=>{if(!cancelled)setError(e.message);}).finally(()=>{if(!cancelled)setLoading(false);});return()=>{cancelled=true;};},[file,company,sheet,header,profile,JSON.stringify(templates)]);
 
  function change(next:OrderImportMapping){generation.current++;setOrders(null);setError('');setMapping(next);}
- async function preview(){if(!mapping||operation.current)return;operation.current=true;const current=generation.current;setChecking(true);setOrders(null);setError('');try{const result=await importOrders(file,company,[profile],mapping,review);if(mounted.current&¤t===generation.current)setOrders(result);}catch(e:any){if(mounted.current&¤t===generation.current)setError(e.message);}finally{operation.current=false;if(mounted.current)setChecking(false);}}
- async function confirm(){if(!orders||!mapping||operation.current)return;operation.current=true;setSaving(true);setError('');try{const template:OrderImportTemplate|undefined=remember&&admin?{id:crypto.randomUUID(),company,name:file.name,signature:layout.signature,mapping:structuredClone(mapping),created:new Date().toISOString()}:undefined;await onConfirm(orders,template);}catch(e:any){if(mounted.current)setError(e.message);}finally{operation.current=false;if(mounted.current)setSaving(false);}}
+
+ async function preview(){
+  if(!mapping||operation.current)return;
+  operation.current=true;
+  const current=generation.current;
+  setChecking(true);
+  setOrders(null);
+  setError('');
+  try{
+   const result=await importOrders(file,company,[profile],mapping,review);
+   if(mounted.current && current===generation.current)setOrders(result);
+  }catch(e:any){
+   if(mounted.current && current===generation.current)setError(e.message);
+  }finally{
+   operation.current=false;
+   if(mounted.current)setChecking(false);
+  }
+ }
+
+ async function confirm(){
+  if(!orders||!mapping||operation.current)return;
+  operation.current=true;
+  setSaving(true);
+  setError('');
+  try{
+   const template:OrderImportTemplate|undefined=remember&&admin?{id:crypto.randomUUID(),company,name:file.name,signature:layout.signature,mapping:structuredClone(mapping),created:new Date().toISOString()}:undefined;
+   await onConfirm(orders,template);
+  }catch(e:any){
+   if(mounted.current)setError(e.message);
+  }finally{
+   operation.current=false;
+   if(mounted.current)setSaving(false);
+  }
+ }
 
  const required=new Set(['factoryPo','onPo','sku','country','mos','total']);
  const select=(value:number,onChange:(n:number)=>void,label:string)=><select aria-label={label} disabled={loading||checking||saving} value={value||0} onChange={e=>onChange(+e.target.value)}><option value={0}>{tr('Select column','Chọn cột')}</option>{layout?.columns.map((c:any)=><option value={c.column} key={c.column}>{letter(c.column)} · {c.label||tr('(no header)','(không có tiêu đề)')}{c.examples.filter(Boolean).length?' · '+c.examples.filter(Boolean).at(-1).slice(0,45):''}</option>)}</select>;
