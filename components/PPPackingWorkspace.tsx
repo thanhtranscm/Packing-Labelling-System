@@ -809,6 +809,44 @@ export default function PPPackingWorkspace({
     return { byPair, byWsv };
   }, [masterRows]);
 
+  const parentMasterColorMap = useMemo(() => {
+    const byPair = new Map<string, string>();
+    const byWsv = new Map<string, string>();
+    for (const row of masterRows || []) {
+      if (!row || typeof row !== 'object') continue;
+      const w = cleanWsvPo(
+        extractFieldByKeys(row, [/^wsvpo$/, /^wsvpono$/, /wsvpo/])
+      );
+      const f = cleanOnPo(
+        extractFieldByKeys(row, [
+          /^onpo$/,
+          /^onpono$/,
+          /^customerpo$/,
+          /^buyerpo$/,
+          /onpo/,
+          /customerpo/,
+        ])
+      );
+      const color = extractFieldByKeys(row, [
+        /^colorway$/,
+        /^color$/,
+        /^colour$/,
+        /^colordescription$/,
+        /colorway/,
+        /color/,
+      ]);
+      if (!color) continue;
+      const pairKey = normPoKey(w, f);
+      if (pairKey !== '__' && !byPair.has(pairKey)) {
+        byPair.set(pairKey, color);
+      }
+      if (w && !byWsv.has(w)) {
+        byWsv.set(w, color);
+      }
+    }
+    return { byPair, byWsv };
+  }, [masterRows]);
+
   const resolveCountryForPo = (
     wsvPo: string,
     factoryPo: string,
@@ -820,6 +858,21 @@ export default function PPPackingWorkspace({
     return (
       parentMasterCountryMap.byPair.get(key) ||
       parentMasterCountryMap.byWsv.get(cleanWsvPo(wsvPo)) ||
+      ''
+    );
+  };
+
+  const resolveColorForPo = (
+    wsvPo: string,
+    factoryPo: string,
+    storedColor?: string
+  ): string => {
+    const direct = String(storedColor || '').trim();
+    if (direct && direct !== '—' && direct !== '-') return direct;
+    const key = normPoKey(wsvPo, factoryPo);
+    return (
+      parentMasterColorMap.byPair.get(key) ||
+      parentMasterColorMap.byWsv.get(cleanWsvPo(wsvPo)) ||
       ''
     );
   };
@@ -838,11 +891,12 @@ export default function PPPackingWorkspace({
         wsvPo: w,
         factoryPo: f,
         country: resolveCountryForPo(w, f, m.country),
+        colorWay: resolveColorForPo(w, f, m.colorWay),
         key,
       });
     }
     return list;
-  }, [ppWorkspace.masterRecords, parentMasterCountryMap]);
+  }, [ppWorkspace.masterRecords, parentMasterCountryMap, parentMasterColorMap]);
 
   const activeMasterList = useMemo(() => {
     const map = new Map<
@@ -859,11 +913,12 @@ export default function PPPackingWorkspace({
         wsvPo: w,
         factoryPo: f,
         country: resolveCountryForPo(w, f, m.country),
+        colorWay: resolveColorForPo(w, f, m.colorWay),
         key,
       });
     }
     return Array.from(map.values());
-  }, [ppWorkspace.activeMasterRecords, parentMasterCountryMap]);
+  }, [ppWorkspace.activeMasterRecords, parentMasterCountryMap, parentMasterColorMap]);
 
   const ppDataByPoKey = useMemo(() => {
     const map = new Map<string, PPDatabaseRow>();
@@ -943,7 +998,7 @@ export default function PPPackingWorkspace({
         factoryPo: m.factoryPo,
         buyerItem: m.buyerItem || pp?.buyerItem || '',
         country: m.country || '',
-        colorWay: m.colorWay || pp?.colorWay || '',
+        colorWay: resolveColorForPo(m.wsvPo, m.factoryPo, m.colorWay || pp?.colorWay || ''),
         totalCtns: masterCtns > 0 ? masterCtns : Number(pp?.totalCtns || 0),
         totalPairs: masterPairs > 0 ? masterPairs : Number(pp?.totalPairs || 0),
         emptyCount: Number(pp?.emptyCount || 0),
@@ -957,7 +1012,7 @@ export default function PPPackingWorkspace({
         hasPp: Boolean(pp),
       };
     });
-  }, [activeMasterList, ppDataByPoKey, vi]);
+  }, [activeMasterList, ppDataByPoKey, parentMasterColorMap, vi]);
 
   // =========================================================================
   // PRODUCT LINE 2 (SECONDARY - PP ONLY, NO MASTER PLAN)
@@ -1014,13 +1069,15 @@ export default function PPPackingWorkspace({
       const checkStatus: '' | 'CHECK' = reasons.length > 0 ? 'CHECK' : '';
       const checkReason = reasons.join(' · ');
 
+      const effFactoryPo = f || extractOnPoFromFileName(d.sourceFile, w);
+
       map.set(key, {
         key,
         wsvPo: w,
-        factoryPo: f || extractOnPoFromFileName(d.sourceFile, w),
+        factoryPo: effFactoryPo,
         buyerItem: d.masterBuyerItem || d.buyerItem || '',
         country: '',
-        colorWay: d.masterColorWay || d.colorWay || '',
+        colorWay: resolveColorForPo(w, effFactoryPo, d.masterColorWay || d.colorWay || ''),
         totalCtns: masterCtns > 0 ? masterCtns : ppCtns,
         totalPairs: masterPairs > 0 ? masterPairs : ppPairs,
         emptyCount: Number(d.emptyCount || 0),
@@ -1035,7 +1092,7 @@ export default function PPPackingWorkspace({
       });
     }
     return Array.from(map.values());
-  }, [ppWorkspace.standaloneDatabaseRows, standaloneCartonsMap, vi]);
+  }, [ppWorkspace.standaloneDatabaseRows, standaloneCartonsMap, parentMasterColorMap, vi]);
 
   const standaloneByPoKey = useMemo(() => {
     const map = new Map<string, MainPORow>();
@@ -2037,6 +2094,7 @@ export default function PPPackingWorkspace({
             wsvPo: w,
             factoryPo: f,
             country: resolveCountryForPo(w, f, m.country),
+            colorWay: resolveColorForPo(w, f, m.colorWay),
           });
         } else {
           remainingStaging.push(m);
@@ -2998,7 +3056,10 @@ export default function PPPackingWorkspace({
                   <TableCell className="h-11 box-border truncate py-0 align-middle">
                     {d.country || '—'}
                   </TableCell>
-                  <TableCell className="h-11 box-border truncate py-0 align-middle">
+                  <TableCell
+                    className="h-11 box-border truncate py-0 align-middle"
+                    title={d.colorWay || ''}
+                  >
                     {d.colorWay || '—'}
                   </TableCell>
                   <TableCell className="h-11 box-border overflow-hidden py-0 align-middle">
@@ -3304,7 +3365,10 @@ export default function PPPackingWorkspace({
                   <TableCell className="h-11 box-border truncate py-0 align-middle">
                     {m.country || '—'}
                   </TableCell>
-                  <TableCell className="h-11 box-border truncate py-0 align-middle">
+                  <TableCell
+                    className="h-11 box-border truncate py-0 align-middle"
+                    title={m.colorWay || ''}
+                  >
                     {m.colorWay || '—'}
                   </TableCell>
                   <TableCell className="h-11 box-border overflow-hidden py-0 align-middle">
@@ -3898,7 +3962,10 @@ export default function PPPackingWorkspace({
                   <TableCell className="h-11 box-border truncate py-0 align-middle">
                     {d.buyerItem || '—'}
                   </TableCell>
-                  <TableCell className="h-11 box-border truncate py-0 align-middle">
+                  <TableCell
+                    className="h-11 box-border truncate py-0 align-middle"
+                    title={d.colorWay || ''}
+                  >
                     {d.colorWay || '—'}
                   </TableCell>
                   <TableCell className="h-11 box-border overflow-hidden py-0 align-middle">
