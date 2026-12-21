@@ -2884,12 +2884,12 @@ export default function PPPackingWorkspace({
       <div className="po-scroll full-po-list overflow-x-auto">
         <Table className="w-full table-fixed border-collapse">
           <colgroup>
-            {[3, 11, 11, 12, 11, 13, 7, 8, 7, 17].map((width, i) => (
+            {[3, 11, 11, 11, 11, 16, 7, 8, 7, 15].map((width, i) => (
               <col key={i} style={{ width: width + '%' }} />
             ))}
           </colgroup>
           <TableHeader>
-            <TableRow className="h-11 box-border">
+            <TableRow className="min-h-11 box-border">
               <TableHead className="h-11 box-border overflow-hidden py-0 align-middle">
                 <div className="po-column-heading po-select-heading">✓</div>
                 <div className="po-filter-space" aria-hidden="true" />
@@ -2934,10 +2934,10 @@ export default function PPPackingWorkspace({
           </TableHeader>
           <TableBody>
             {!filteredRows.length && (
-              <TableRow className="h-11 box-border">
+              <TableRow className="min-h-11 box-border">
                 <TableCell
                   colSpan={columns.length + 1}
-                  className="po-empty-result h-11 max-h-11 box-border py-0 align-middle"
+                  className="po-empty-result min-h-11 box-border py-2 align-middle"
                 >
                   {vi
                     ? 'Chưa có PO nào được chuyển sang Packing List.'
@@ -2956,7 +2956,7 @@ export default function PPPackingWorkspace({
               return (
                 <TableRow
                   key={d.key}
-                  className="selectable-po-row h-11 box-border"
+                  className="selectable-po-row min-h-11 box-border"
                   data-selected={isChecked}
                   onClick={(e) => {
                     if (
@@ -2974,7 +2974,7 @@ export default function PPPackingWorkspace({
                     }
                   }}
                 >
-                  <TableCell className="h-11 max-h-11 box-border whitespace-nowrap overflow-hidden py-0 align-middle">
+                  <TableCell className="box-border py-2 align-middle">
                     <div className="flex items-center justify-center">
                       <Checkbox
                         aria-label={'Select ' + d.wsvPo}
@@ -2989,38 +2989,28 @@ export default function PPPackingWorkspace({
                       />
                     </div>
                   </TableCell>
-                  <TableCell className="h-11 max-h-11 box-border whitespace-nowrap overflow-hidden py-0 align-middle">
-                    <div className="truncate" title={d.wsvPo || ''}>
-                      <span className="po-number">{d.wsvPo || '—'}</span>
-                    </div>
+                  <TableCell className="box-border py-2 align-middle whitespace-normal break-words leading-[1.35]">
+                    <span className="po-number">{d.wsvPo || '—'}</span>
                   </TableCell>
-                  <TableCell className="h-11 max-h-11 box-border whitespace-nowrap overflow-hidden py-0 align-middle">
-                    <div className="truncate" title={d.factoryPo || ''}>
-                      {d.factoryPo || '—'}
-                    </div>
+                  <TableCell className="box-border py-2 align-middle whitespace-normal break-words leading-[1.35]">
+                    {d.factoryPo || '—'}
                   </TableCell>
-                  <TableCell className="h-11 max-h-11 box-border whitespace-nowrap overflow-hidden py-0 align-middle">
-                    <div className="truncate" title={d.buyerItem || ''}>
-                      {d.buyerItem || '—'}
-                    </div>
+                  <TableCell className="box-border py-2 align-middle whitespace-normal break-words leading-[1.35]">
+                    {d.buyerItem || '—'}
                   </TableCell>
-                  <TableCell className="h-11 max-h-11 box-border whitespace-nowrap overflow-hidden py-0 align-middle">
-                    <div className="truncate" title={d.country || ''}>
-                      {d.country || '—'}
-                    </div>
+                  <TableCell className="box-border py-2 align-middle whitespace-normal break-words leading-[1.35]">
+                    {d.country || '—'}
                   </TableCell>
-                  <TableCell className="h-11 max-h-11 box-border whitespace-nowrap overflow-hidden py-0 align-middle">
-                    <div className="truncate" title={d.colorWay || ''}>
-                      {d.colorWay || '—'}
-                    </div>
+                  <TableCell className="box-border py-2 align-middle whitespace-normal break-words leading-[1.35]">
+                    {d.colorWay || '—'}
                   </TableCell>
-                  <TableCell className="h-11 max-h-11 box-border whitespace-nowrap overflow-hidden py-0 align-middle">
+                  <TableCell className="box-border whitespace-nowrap py-2 align-middle">
                     <CenteredLeftAlignedNumber value={d.totalCtns} minCh={4} />
                   </TableCell>
-                  <TableCell className="h-11 max-h-11 box-border whitespace-nowrap overflow-hidden py-0 align-middle">
+                  <TableCell className="box-border whitespace-nowrap py-2 align-middle">
                     <CenteredLeftAlignedNumber value={d.totalPairs} minCh={5} />
                   </TableCell>
-                  <TableCell className="h-11 max-h-11 box-border whitespace-nowrap overflow-hidden py-0 align-middle">
+                  <TableCell className="box-border whitespace-nowrap py-2 align-middle">
                     {d.checkStatus === 'CHECK' && (
                       <span
                         title={d.checkReason || undefined}
@@ -3030,33 +3020,31 @@ export default function PPPackingWorkspace({
                       </span>
                     )}
                   </TableCell>
-                  <TableCell className="h-11 max-h-11 box-border whitespace-nowrap overflow-hidden py-0 align-middle tabular-nums">
-                    <div className="truncate" title={d.packingPlanNo || ''}>
-                      {d.packingPlanNo || '—'}
-                    </div>
+                  <TableCell className="box-border py-2 align-middle whitespace-normal break-words leading-[1.35] tabular-nums">
+                    {d.packingPlanNo || '—'}
                   </TableCell>
                 </TableRow>
               );
             })}
           </TableBody>
           <tfoot className="sticky bottom-0 z-10 border-t-2 border-slate-300 bg-slate-100/95 font-bold text-[#14263D] backdrop-blur-[1px]">
-            <TableRow className="h-11 box-border hover:bg-slate-100/95">
+            <TableRow className="min-h-11 box-border hover:bg-slate-100/95">
               <TableCell
                 colSpan={6}
-                className="h-11 max-h-11 box-border px-4 py-0 text-right align-middle text-xs tracking-wider uppercase tabular-nums"
+                className="box-border px-4 py-2 text-right align-middle text-xs tracking-wider uppercase tabular-nums"
               >
                 {vi
                   ? `TỔNG (${filteredRows.length.toLocaleString()} PO)`
                   : `TOTAL (${filteredRows.length.toLocaleString()} POs)`}
               </TableCell>
-              <TableCell className="h-11 max-h-11 box-border whitespace-nowrap overflow-hidden py-0 align-middle">
+              <TableCell className="box-border whitespace-nowrap py-2 align-middle">
                 <CenteredLeftAlignedNumber
                   value={filteredMainTotals.totalCtns}
                   minCh={4}
                   showZero
                 />
               </TableCell>
-              <TableCell className="h-11 max-h-11 box-border whitespace-nowrap overflow-hidden py-0 align-middle">
+              <TableCell className="box-border whitespace-nowrap py-2 align-middle">
                 <CenteredLeftAlignedNumber
                   value={filteredMainTotals.totalPairs}
                   minCh={5}
@@ -3065,7 +3053,7 @@ export default function PPPackingWorkspace({
               </TableCell>
               <TableCell
                 colSpan={2}
-                className="h-11 max-h-11 box-border py-0 align-middle"
+                className="box-border py-2 align-middle"
               />
             </TableRow>
           </tfoot>
@@ -3206,12 +3194,12 @@ export default function PPPackingWorkspace({
       <div className="po-scroll full-po-list overflow-x-auto">
         <Table className="w-full table-fixed border-collapse">
           <colgroup>
-            {[3, 12, 12, 13, 12, 14, 8, 8, 18].map((width, i) => (
+            {[3, 12, 12, 12, 12, 16, 8, 8, 17].map((width, i) => (
               <col key={i} style={{ width: width + '%' }} />
             ))}
           </colgroup>
           <TableHeader>
-            <TableRow className="h-11 box-border">
+            <TableRow className="min-h-11 box-border">
               <TableHead className="h-11 box-border overflow-hidden py-0 align-middle">
                 <div className="po-column-heading po-select-heading">✓</div>
                 <div className="po-filter-space" aria-hidden="true" />
@@ -3259,10 +3247,10 @@ export default function PPPackingWorkspace({
           </TableHeader>
           <TableBody>
             {!filteredMasterRows.length && (
-              <TableRow className="h-11 box-border">
+              <TableRow className="min-h-11 box-border">
                 <TableCell
                   colSpan={masterColumns.length + 1}
-                  className="po-empty-result h-11 max-h-11 box-border py-0 align-middle"
+                  className="po-empty-result min-h-11 box-border py-2 align-middle"
                 >
                   {vi
                     ? 'Chưa có PO nào trong Master File.'
@@ -3275,7 +3263,7 @@ export default function PPPackingWorkspace({
               return (
                 <TableRow
                   key={m.key}
-                  className="selectable-po-row h-11 box-border"
+                  className="selectable-po-row min-h-11 box-border"
                   data-selected={isChecked}
                   onClick={(e) => {
                     if (
@@ -3292,7 +3280,7 @@ export default function PPPackingWorkspace({
                     );
                   }}
                 >
-                  <TableCell className="h-11 max-h-11 box-border whitespace-nowrap overflow-hidden py-0 align-middle">
+                  <TableCell className="box-border py-2 align-middle">
                     <div className="flex items-center justify-center">
                       <Checkbox
                         aria-label={'Select ' + m.wsvPo}
@@ -3307,71 +3295,59 @@ export default function PPPackingWorkspace({
                       />
                     </div>
                   </TableCell>
-                  <TableCell className="h-11 max-h-11 box-border whitespace-nowrap overflow-hidden py-0 align-middle">
-                    <div className="truncate" title={m.wsvPo || ''}>
-                      <span className="po-number">{m.wsvPo || '—'}</span>
-                    </div>
+                  <TableCell className="box-border py-2 align-middle whitespace-normal break-words leading-[1.35]">
+                    <span className="po-number">{m.wsvPo || '—'}</span>
                   </TableCell>
-                  <TableCell className="h-11 max-h-11 box-border whitespace-nowrap overflow-hidden py-0 align-middle">
-                    <div className="truncate" title={m.factoryPo || ''}>
-                      {m.factoryPo || '—'}
-                    </div>
+                  <TableCell className="box-border py-2 align-middle whitespace-normal break-words leading-[1.35]">
+                    {m.factoryPo || '—'}
                   </TableCell>
-                  <TableCell className="h-11 max-h-11 box-border whitespace-nowrap overflow-hidden py-0 align-middle">
-                    <div className="truncate" title={m.buyerItem || ''}>
-                      {m.buyerItem || '—'}
-                    </div>
+                  <TableCell className="box-border py-2 align-middle whitespace-normal break-words leading-[1.35]">
+                    {m.buyerItem || '—'}
                   </TableCell>
-                  <TableCell className="h-11 max-h-11 box-border whitespace-nowrap overflow-hidden py-0 align-middle">
-                    <div className="truncate" title={m.country || ''}>
-                      {m.country || '—'}
-                    </div>
+                  <TableCell className="box-border py-2 align-middle whitespace-normal break-words leading-[1.35]">
+                    {m.country || '—'}
                   </TableCell>
-                  <TableCell className="h-11 max-h-11 box-border whitespace-nowrap overflow-hidden py-0 align-middle">
-                    <div className="truncate" title={m.colorWay || ''}>
-                      {m.colorWay || '—'}
-                    </div>
+                  <TableCell className="box-border py-2 align-middle whitespace-normal break-words leading-[1.35]">
+                    {m.colorWay || '—'}
                   </TableCell>
-                  <TableCell className="h-11 max-h-11 box-border whitespace-nowrap overflow-hidden py-0 align-middle">
+                  <TableCell className="box-border whitespace-nowrap py-2 align-middle">
                     <CenteredLeftAlignedNumber value={m.totalCtns} minCh={4} />
                   </TableCell>
-                  <TableCell className="h-11 max-h-11 box-border whitespace-nowrap overflow-hidden py-0 align-middle">
+                  <TableCell className="box-border whitespace-nowrap py-2 align-middle">
                     <CenteredLeftAlignedNumber value={m.totalPairs} minCh={5} />
                   </TableCell>
-                  <TableCell className="h-11 max-h-11 box-border whitespace-nowrap overflow-hidden py-0 align-middle tabular-nums">
-                    <div className="truncate" title={m.packingPlanNo || ''}>
-                      {m.packingPlanNo || '—'}
-                    </div>
+                  <TableCell className="box-border py-2 align-middle whitespace-normal break-words leading-[1.35] tabular-nums">
+                    {m.packingPlanNo || '—'}
                   </TableCell>
                 </TableRow>
               );
             })}
           </TableBody>
           <tfoot className="sticky bottom-0 z-10 border-t-2 border-slate-300 bg-slate-100/95 font-bold text-[#14263D] backdrop-blur-[1px]">
-            <TableRow className="h-11 box-border hover:bg-slate-100/95">
+            <TableRow className="min-h-11 box-border hover:bg-slate-100/95">
               <TableCell
                 colSpan={6}
-                className="h-11 max-h-11 box-border px-4 py-0 text-right align-middle text-xs tracking-wider uppercase tabular-nums"
+                className="box-border px-4 py-2 text-right align-middle text-xs tracking-wider uppercase tabular-nums"
               >
                 {vi
                   ? `TỔNG (${filteredMasterRows.length.toLocaleString()} PO)`
                   : `TOTAL (${filteredMasterRows.length.toLocaleString()} POs)`}
               </TableCell>
-              <TableCell className="h-11 max-h-11 box-border whitespace-nowrap overflow-hidden py-0 align-middle">
+              <TableCell className="box-border whitespace-nowrap py-2 align-middle">
                 <CenteredLeftAlignedNumber
                   value={filteredMasterTotals.totalCtns}
                   minCh={4}
                   showZero
                 />
               </TableCell>
-              <TableCell className="h-11 max-h-11 box-border whitespace-nowrap overflow-hidden py-0 align-middle">
+              <TableCell className="box-border whitespace-nowrap py-2 align-middle">
                 <CenteredLeftAlignedNumber
                   value={filteredMasterTotals.totalPairs}
                   minCh={5}
                   showZero
                 />
               </TableCell>
-              <TableCell className="h-11 max-h-11 box-border py-0 align-middle" />
+              <TableCell className="box-border py-2 align-middle" />
             </TableRow>
           </tfoot>
         </Table>
@@ -3493,7 +3469,7 @@ export default function PPPackingWorkspace({
             ))}
           </colgroup>
           <TableHeader>
-            <TableRow className="h-11 box-border">
+            <TableRow className="min-h-11 box-border">
               <TableHead className="h-11 box-border overflow-hidden py-0 align-middle">
                 <div className="po-column-heading po-select-heading">✓</div>
                 <div className="po-filter-space" aria-hidden="true" />
@@ -3541,10 +3517,10 @@ export default function PPPackingWorkspace({
           </TableHeader>
           <TableBody>
             {!filteredPpRows.length && (
-              <TableRow className="h-11 box-border">
+              <TableRow className="min-h-11 box-border">
                 <TableCell
                   colSpan={ppColumns.length + 1}
-                  className="po-empty-result h-11 max-h-11 box-border py-0 align-middle"
+                  className="po-empty-result min-h-11 box-border py-2 align-middle"
                 >
                   {vi
                     ? 'Chưa có dữ liệu PP nào được nhập.'
@@ -3558,7 +3534,7 @@ export default function PPPackingWorkspace({
               return (
                 <TableRow
                   key={d.id}
-                  className="selectable-po-row h-11 box-border"
+                  className="selectable-po-row min-h-11 box-border"
                   data-selected={isChecked}
                   onClick={(e) => {
                     if (
@@ -3575,7 +3551,7 @@ export default function PPPackingWorkspace({
                     );
                   }}
                 >
-                  <TableCell className="h-11 max-h-11 box-border whitespace-nowrap overflow-hidden py-0 align-middle">
+                  <TableCell className="box-border py-2 align-middle">
                     <div className="flex items-center justify-center">
                       <Checkbox
                         aria-label={'Select ' + d.sourceFile}
@@ -3590,28 +3566,22 @@ export default function PPPackingWorkspace({
                       />
                     </div>
                   </TableCell>
-                  <TableCell className="h-11 max-h-11 box-border whitespace-nowrap overflow-hidden py-0 align-middle">
-                    <div className="truncate" title={d.sourceFile || ''}>
-                      <span className="po-number">{d.sourceFile}</span>
-                    </div>
+                  <TableCell className="box-border py-2 align-middle whitespace-normal break-words leading-[1.35]">
+                    <span className="po-number">{d.sourceFile}</span>
                   </TableCell>
-                  <TableCell className="h-11 max-h-11 box-border whitespace-nowrap overflow-hidden py-0 align-middle">
-                    <div className="truncate" title={d.wsvPo || ''}>
-                      {d.wsvPo}
-                    </div>
+                  <TableCell className="box-border py-2 align-middle whitespace-normal break-words leading-[1.35]">
+                    {d.wsvPo}
                   </TableCell>
-                  <TableCell className="h-11 max-h-11 box-border whitespace-nowrap overflow-hidden py-0 align-middle">
-                    <div className="truncate" title={d.factoryPo || ''}>
-                      {d.factoryPo}
-                    </div>
+                  <TableCell className="box-border py-2 align-middle whitespace-normal break-words leading-[1.35]">
+                    {d.factoryPo}
                   </TableCell>
-                  <TableCell className="h-11 max-h-11 box-border whitespace-nowrap overflow-hidden py-0 align-middle">
+                  <TableCell className="box-border whitespace-nowrap py-2 align-middle">
                     <CenteredLeftAlignedNumber value={d.totalCtns} minCh={4} />
                   </TableCell>
-                  <TableCell className="h-11 max-h-11 box-border whitespace-nowrap overflow-hidden py-0 align-middle">
+                  <TableCell className="box-border whitespace-nowrap py-2 align-middle">
                     <CenteredLeftAlignedNumber value={d.totalPairs} minCh={5} />
                   </TableCell>
-                  <TableCell className="h-11 max-h-11 box-border whitespace-nowrap overflow-hidden py-0 align-middle">
+                  <TableCell className="box-border whitespace-nowrap py-2 align-middle">
                     <span
                       className={`badge inline-flex items-center leading-none ${
                         d.linkedPoCount > 0 ? 'status-Active' : ''
@@ -3625,30 +3595,30 @@ export default function PPPackingWorkspace({
             })}
           </TableBody>
           <tfoot className="sticky bottom-0 z-10 border-t-2 border-slate-300 bg-slate-100/95 font-bold text-[#14263D] backdrop-blur-[1px]">
-            <TableRow className="h-11 box-border hover:bg-slate-100/95">
+            <TableRow className="min-h-11 box-border hover:bg-slate-100/95">
               <TableCell
                 colSpan={4}
-                className="h-11 max-h-11 box-border px-4 py-0 text-right align-middle text-xs tracking-wider uppercase tabular-nums"
+                className="box-border px-4 py-2 text-right align-middle text-xs tracking-wider uppercase tabular-nums"
               >
                 {vi
                   ? `TỔNG (${filteredPpRows.length.toLocaleString()} FILE)`
                   : `TOTAL (${filteredPpRows.length.toLocaleString()} FILES)`}
               </TableCell>
-              <TableCell className="h-11 max-h-11 box-border whitespace-nowrap overflow-hidden py-0 align-middle">
+              <TableCell className="box-border whitespace-nowrap py-2 align-middle">
                 <CenteredLeftAlignedNumber
                   value={filteredPpTotals.totalCtns}
                   minCh={4}
                   showZero
                 />
               </TableCell>
-              <TableCell className="h-11 max-h-11 box-border whitespace-nowrap overflow-hidden py-0 align-middle">
+              <TableCell className="box-border whitespace-nowrap py-2 align-middle">
                 <CenteredLeftAlignedNumber
                   value={filteredPpTotals.totalPairs}
                   minCh={5}
                   showZero
                 />
               </TableCell>
-              <TableCell className="h-11 max-h-11 box-border py-0 align-middle" />
+              <TableCell className="box-border py-2 align-middle" />
             </TableRow>
           </tfoot>
         </Table>
@@ -3817,7 +3787,7 @@ export default function PPPackingWorkspace({
             ))}
           </colgroup>
           <TableHeader>
-            <TableRow className="h-11 box-border">
+            <TableRow className="min-h-11 box-border">
               <TableHead className="h-11 box-border overflow-hidden py-0 align-middle">
                 <div className="po-column-heading po-select-heading">✓</div>
                 <div className="po-filter-space" aria-hidden="true" />
@@ -3865,10 +3835,10 @@ export default function PPPackingWorkspace({
           </TableHeader>
           <TableBody>
             {!filteredStandaloneRows.length && (
-              <TableRow className="h-11 box-border">
+              <TableRow className="min-h-11 box-border">
                 <TableCell
                   colSpan={standaloneColumns.length + 1}
-                  className="po-empty-result h-11 max-h-11 box-border py-0 align-middle"
+                  className="po-empty-result min-h-11 box-border py-2 align-middle"
                 >
                   {vi
                     ? `Chưa có dữ liệu PP nào trong mục ${secondaryButtonLabel}.`
@@ -3885,7 +3855,7 @@ export default function PPPackingWorkspace({
               return (
                 <TableRow
                   key={d.key}
-                  className="selectable-po-row h-11 box-border"
+                  className="selectable-po-row min-h-11 box-border"
                   data-selected={isChecked}
                   onClick={(e) => {
                     if (
@@ -3903,7 +3873,7 @@ export default function PPPackingWorkspace({
                     }
                   }}
                 >
-                  <TableCell className="h-11 max-h-11 box-border whitespace-nowrap overflow-hidden py-0 align-middle">
+                  <TableCell className="box-border py-2 align-middle">
                     <div className="flex items-center justify-center">
                       <Checkbox
                         aria-label={'Select ' + d.wsvPo}
@@ -3918,33 +3888,25 @@ export default function PPPackingWorkspace({
                       />
                     </div>
                   </TableCell>
-                  <TableCell className="h-11 max-h-11 box-border whitespace-nowrap overflow-hidden py-0 align-middle">
-                    <div className="truncate" title={d.wsvPo || ''}>
-                      <span className="po-number">{d.wsvPo || '—'}</span>
-                    </div>
+                  <TableCell className="box-border py-2 align-middle whitespace-normal break-words leading-[1.35]">
+                    <span className="po-number">{d.wsvPo || '—'}</span>
                   </TableCell>
-                  <TableCell className="h-11 max-h-11 box-border whitespace-nowrap overflow-hidden py-0 align-middle">
-                    <div className="truncate" title={d.factoryPo || ''}>
-                      {d.factoryPo || '—'}
-                    </div>
+                  <TableCell className="box-border py-2 align-middle whitespace-normal break-words leading-[1.35]">
+                    {d.factoryPo || '—'}
                   </TableCell>
-                  <TableCell className="h-11 max-h-11 box-border whitespace-nowrap overflow-hidden py-0 align-middle">
-                    <div className="truncate" title={d.buyerItem || ''}>
-                      {d.buyerItem || '—'}
-                    </div>
+                  <TableCell className="box-border py-2 align-middle whitespace-normal break-words leading-[1.35]">
+                    {d.buyerItem || '—'}
                   </TableCell>
-                  <TableCell className="h-11 max-h-11 box-border whitespace-nowrap overflow-hidden py-0 align-middle">
-                    <div className="truncate" title={d.colorWay || ''}>
-                      {d.colorWay || '—'}
-                    </div>
+                  <TableCell className="box-border py-2 align-middle whitespace-normal break-words leading-[1.35]">
+                    {d.colorWay || '—'}
                   </TableCell>
-                  <TableCell className="h-11 max-h-11 box-border whitespace-nowrap overflow-hidden py-0 align-middle">
+                  <TableCell className="box-border whitespace-nowrap py-2 align-middle">
                     <CenteredLeftAlignedNumber value={d.totalCtns} minCh={4} />
                   </TableCell>
-                  <TableCell className="h-11 max-h-11 box-border whitespace-nowrap overflow-hidden py-0 align-middle">
+                  <TableCell className="box-border whitespace-nowrap py-2 align-middle">
                     <CenteredLeftAlignedNumber value={d.totalPairs} minCh={5} />
                   </TableCell>
-                  <TableCell className="h-11 max-h-11 box-border whitespace-nowrap overflow-hidden py-0 align-middle">
+                  <TableCell className="box-border whitespace-nowrap py-2 align-middle">
                     {d.checkStatus === 'CHECK' && (
                       <span
                         title={d.checkReason || undefined}
@@ -3954,33 +3916,31 @@ export default function PPPackingWorkspace({
                       </span>
                     )}
                   </TableCell>
-                  <TableCell className="h-11 max-h-11 box-border whitespace-nowrap overflow-hidden py-0 align-middle text-slate-600">
-                    <div className="truncate" title={d.ppSourceFile || ''}>
-                      {d.ppSourceFile || '—'}
-                    </div>
+                  <TableCell className="box-border py-2 align-middle whitespace-normal break-words leading-[1.35] text-slate-600">
+                    {d.ppSourceFile || '—'}
                   </TableCell>
                 </TableRow>
               );
             })}
           </TableBody>
           <tfoot className="sticky bottom-0 z-10 border-t-2 border-slate-300 bg-slate-100/95 font-bold text-[#14263D] backdrop-blur-[1px]">
-            <TableRow className="h-11 box-border hover:bg-slate-100/95">
+            <TableRow className="min-h-11 box-border hover:bg-slate-100/95">
               <TableCell
                 colSpan={5}
-                className="h-11 max-h-11 box-border px-4 py-0 text-right align-middle text-xs tracking-wider uppercase tabular-nums"
+                className="box-border px-4 py-2 text-right align-middle text-xs tracking-wider uppercase tabular-nums"
               >
                 {vi
                   ? `TỔNG (${filteredStandaloneRows.length.toLocaleString()} PO)`
                   : `TOTAL (${filteredStandaloneRows.length.toLocaleString()} POs)`}
               </TableCell>
-              <TableCell className="h-11 max-h-11 box-border whitespace-nowrap overflow-hidden py-0 align-middle">
+              <TableCell className="box-border whitespace-nowrap py-2 align-middle">
                 <CenteredLeftAlignedNumber
                   value={filteredStandaloneTotals.totalCtns}
                   minCh={4}
                   showZero
                 />
               </TableCell>
-              <TableCell className="h-11 max-h-11 box-border whitespace-nowrap overflow-hidden py-0 align-middle">
+              <TableCell className="box-border whitespace-nowrap py-2 align-middle">
                 <CenteredLeftAlignedNumber
                   value={filteredStandaloneTotals.totalPairs}
                   minCh={5}
@@ -3989,7 +3949,7 @@ export default function PPPackingWorkspace({
               </TableCell>
               <TableCell
                 colSpan={2}
-                className="h-11 max-h-11 box-border py-0 align-middle"
+                className="box-border py-2 align-middle"
               />
             </TableRow>
           </tfoot>
