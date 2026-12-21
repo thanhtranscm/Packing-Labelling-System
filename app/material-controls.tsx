@@ -29,22 +29,58 @@ export function ReuseChoices({image,rules,onChange,disabled,t}:any){
             title={summaryText||t(status)}
             style={{
               width:'100%',
-              fontSize:'10px',
-              padding:'2px 5px',
-              lineHeight:1.2,
+              padding:'6px 10px',
               display:'flex',
-              alignItems:'center',
-              justifyContent:'space-between',
-              gap:'4px',
-              borderRadius:'4px',
+              flexDirection:'column',
+              alignItems:'flex-start',
+              justifyContent:'center',
+              gap:'3px',
+              textAlign:'left',
+              borderRadius:'6px',
+              boxSizing:'border-box',
+              height:'auto',
+              minHeight:'fit-content',
+              lineHeight:1.35,
             }}
           >
-            <span style={{overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>
-              {t(status)}
+            <span
+              style={{
+                display:'flex',
+                alignItems:'center',
+                gap:'4px',
+                fontSize:'11px',
+                fontWeight:600,
+                width:'100%',
+                textAlign:'left',
+                margin:0,
+                padding:0,
+              }}
+            >
+              <span>{t(status)}</span>
+              {selectedRules.length>0&&(
+                <span style={{fontSize:'10px',fontWeight:700,opacity:0.85,flexShrink:0}}>
+                  ({selectedRules.length})
+                </span>
+              )}
             </span>
+
             {selectedRules.length>0&&(
-              <span style={{fontSize:'9px',fontWeight:700,opacity:0.85,flexShrink:0}}>
-                ({selectedRules.length})
+              <span
+                style={{
+                  display:'block',
+                  width:'100%',
+                  fontSize:'10px',
+                  fontWeight:400,
+                  lineHeight:1.3,
+                  color:'#991b1b',
+                  whiteSpace:'normal',
+                  wordBreak:'break-word',
+                  textAlign:'left',
+                  margin:0,
+                  padding:0,
+                }}
+              >
+                {summaryText}
               </span>
             )}
           </button>
@@ -88,24 +124,6 @@ export function ReuseChoices({image,rules,onChange,disabled,t}:any){
           })}
         </PopoverContent>
       </Popover>
-
-      {selectedRules.length>0&&(
-        <div
-          title={summaryText}
-          style={{
-            fontSize:'9px',
-            lineHeight:1.2,
-            marginTop:'2px',
-            color:'#991b1b',
-            whiteSpace:'nowrap',
-            overflow:'hidden',
-            textOverflow:'ellipsis',
-            padding:'0 2px',
-          }}
-        >
-          {summaryText}
-        </div>
-      )}
     </div>
   );
 }

@@ -124,38 +124,6 @@ function initialCompany(){try{const c=getStored('pls-company');return ['WSV','CT
 function initialUi(){const fallback={language:'EN',open:{settings:true,buffer:true,groups:true,sizes:false,country:true,countryDetails:true,imageApplication:false,reuse:false,'Wrapping Paper':true,'Stuffing Paper':true}};try{const raw=getStored('pls-ui');if(raw){const p=JSON.parse(raw);return {language:p.language||'EN',open:p.open||fallback.open};}}catch{}return fallback;}
 
 const REUSE_FIX_CSS = `
-.reuse-fix-wrap,
-.reuse-fix-wrap * {
-  box-sizing: border-box !important;
-  height: auto !important;
-  max-height: none !important;
-  overflow: visible !important;
-  white-space: normal !important;
-  line-height: 1.45 !important;
-  position: static !important;
-  text-align: left !important;
-}
-.reuse-fix-wrap > * {
-  width: 100% !important;
-}
-.reuse-fix-wrap button,
-.reuse-fix-wrap label {
-  padding: 6px 10px !important;
-  display: flex !important;
-  flex-direction: column !important;
-  align-items: flex-start !important;
-  justify-content: center !important;
-  gap: 2px !important;
-  min-height: fit-content !important;
-  width: 100% !important;
-}
-.reuse-fix-wrap button > span,
-.reuse-fix-wrap label > span {
-  display: block !important;
-  width: 100% !important;
-  margin: 0 !important;
-  padding: 0 !important;
-}
 .item-box {
   border: 2px solid #1e3a8a !important;
   border-radius: 10px !important;
