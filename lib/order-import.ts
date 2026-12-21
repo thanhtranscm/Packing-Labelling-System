@@ -2,6 +2,7 @@ import ExcelJS from 'exceljs';
 import {isSummaryOrder} from './order-rows';
 import {norm} from './model';
 import {validateSizeProfile} from './size-settings';
+
 function value(cell:any):any{
   if(cell==null)return '';
   if(typeof cell==='object'&&!(cell instanceof Date)){
@@ -13,6 +14,7 @@ function value(cell:any):any{
 }
 const text=(cell:any)=>{const v=value(cell);return v instanceof Date?v.toISOString().slice(0,10):String(v??'').trim();};
 function quantity(cell:any,row:number,column:number){const v=value(cell),q=v===''?0:Number(v);if(!Number.isSafeInteger(q)||q<0)throw Error(`Row ${row}, column ${column}: quantity must be a non-negative whole number.`);return q;}
+
 // Normalize presentation changes without guessing between different business fields.
 const headerKey=(name:string)=>String(name).normalize('NFKC').toUpperCase().replace(/[^A-Z0-9]/g,'');
 const headerAliases:Record<string,string[]>={
@@ -32,14 +34,61 @@ const headerAliases:Record<string,string[]>={
 };
 const aliases=new Map(Object.entries(headerAliases).flatMap(([key,names])=>names.map(name=>[headerKey(name),key] as [string,string])));
 const canonicalHeader=(name:string)=>aliases.get(headerKey(name))||headerKey(name);
+
 export type OrderImportMapping={sheet:string;header:number;dataStart:number;fields:Record<string,number>;sizes:{column:number;uk:number;us:string;w:string}[]};
 export type OrderImportTemplate={id:string;company:string;name:string;signature:string;mapping:OrderImportMapping;created:string};
+export type FormatDiff={
+  templateName:string;
+  added:{column:number;label:string}[];
+  removed:{column:number;label:string}[];
+  moved:{label:string;from:number;to:number}[];
+};
+
 export const importFields=[['factoryPo','Factory PO'],['onPo','ON / Customer PO'],['sku','Buyer Item / SKU'],['country','Country'],['mos','MOS'],['total','Total'],['exgo','EXGO month'],['warehouse','Warehouse'],['brand','Brand'],['season','Season'],['createDate','Create date'],['price','Price'],['type','Order type'],['category','PO category'],['color','Color way'],['model','Model'],['gender','Gender'],['originalPo','Original PO'],['deliveryForm','Delivery form']] as const;
 const fieldHeaders:Record<string,string>={onPo:'ON PO',sku:'Buyer Item',country:'COUNTRY',mos:'MOS',total:'TOTAL',exgo:'EXGO MONTH',warehouse:'WAREHOUSE',brand:'BRAND',season:'SEASON',createDate:'CREATE DATE',price:'PRICE',type:'ORDER TYPE',category:'PO Category',color:'COLOR WAY',model:'MODEL',gender:'Gender',originalPo:'Original PO',deliveryForm:'Delivery form'};
+
 const books=new WeakMap<File,Promise<ExcelJS.Workbook>>();
 async function loadBook(file:File){let pending=books.get(file);if(!pending){pending=(async()=>{const book=new ExcelJS.Workbook();await book.xlsx.load(await file.arrayBuffer());return book;})();books.set(file,pending);pending.catch(()=>books.delete(file));}return pending;}
 const headerText=(v:any)=>v&&typeof v==='object'&&('formula' in v||'sharedFormula' in v)?'':text(v);
 function signatureFor(sheet:any,header:number){const columns:string[]=[];for(let c=1;c<=sheet.columnCount;c++)columns.push(headerKey(headerText(sheet.getRow(header).getCell(c).value)));return JSON.stringify(columns);}
+
+export function compareHeaderWithTemplate(
+  columns:{column:number;label:string}[],
+  template:OrderImportTemplate
+):FormatDiff|null{
+  let oldCols:string[]=[];
+  try{oldCols=JSON.parse(template.signature);}catch{return null;}
+  const newCols=columns.map(c=>({column:c.column,label:c.label.trim(),key:headerKey(c.label)}));
+  const oldEntries=oldCols.map((k,i)=>({column:i+1,key:k,label:k})).filter(e=>e.key);
+  const newEntries=newCols.filter(e=>e.key);
+
+  const oldMap=new Map<string,number[]>();
+  for(const e of oldEntries)oldMap.set(e.key,[...(oldMap.get(e.key)||[]),e.column]);
+  const newMap=new Map<string,number[]>();
+  for(const e of newEntries)newMap.set(e.key,[...(newMap.get(e.key)||[]),e.column]);
+
+  const added:{column:number;label:string}[]=[];
+  const removed:{column:number;label:string}[]=[];
+  const moved:{label:string;from:number;to:number}[]=[];
+
+  for(const e of newEntries){
+    const prev=oldMap.get(e.key);
+    if(!prev||!prev.length){
+      added.push({column:e.column,label:e.label||e.key});
+    }else if(!prev.includes(e.column)&&prev.length===1&&(newMap.get(e.key)?.length===1)){
+      moved.push({label:e.label||e.key,from:prev[0],to:e.column});
+    }
+  }
+  for(const e of oldEntries){
+    const curr=newMap.get(e.key);
+    if(!curr||!curr.length){
+      removed.push({column:e.column,label:e.label});
+    }
+  }
+  if(!added.length&&!removed.length&&!moved.length)return null;
+  return {templateName:template.name,added,removed,moved};
+}
+
 function hasUkSubRow(sheet:any,header:number,onCol:number,skuCol:number,factoryCol:number){
   if(header+2>sheet.rowCount)return false;
   const r1=sheet.getRow(header+1);
@@ -53,20 +102,25 @@ function hasUkSubRow(sheet:any,header:number,onCol:number,skuCol:number,factoryC
   });
   return count>0&&seenUk.size===count;
 }
+
 export async function inspectOrderFile(file:File,company:string){
  const book=await loadBook(file);
  return book.worksheets.map(sheet=>{let header=1,score=-1;for(let r=1;r<=Math.min(100,sheet.rowCount);r++){let current=0;sheet.getRow(r).eachCell(cell=>{const raw=headerText(cell.value),key=canonicalHeader(raw);if(['ONPO','SKU','COUNTRY','MOS','TOTAL',company+'PO'].includes(key))current+=3;if(/^M\d+(?:\.\d+)?$/.test(norm(raw)))current++;});if(current>score){score=current;header=r;}}return {name:sheet.name,rowCount:sheet.rowCount,columnCount:sheet.columnCount,header,score};});
 }
-export async function importLayout(file:File,company:string,sheetName:string,header:number,profile:any){
+
+export async function importLayout(file:File,company:string,sheetName:string,header:number,profile:any,templates:OrderImportTemplate[]=[]){
  const book=await loadBook(file),sheet=book.getWorksheet(sheetName);if(!sheet||!Number.isSafeInteger(header)||header<1||header>sheet.rowCount)throw Error('Select a valid sheet and header row.');
  const columns=Array.from({length:sheet.columnCount},(_,index)=>{const column=index+1;return {column,label:headerText(sheet.getRow(header).getCell(column).value),examples:Array.from({length:Math.min(6,sheet.rowCount-header)},(_,i)=>{try{return text(sheet.getRow(header+1+i).getCell(column).value);}catch{return '[Excel formula error]';}})};});
  const fields:Record<string,number>={};for(const [key] of importFields){const expected=canonicalHeader(key==='factoryPo'?company+' PO':fieldHeaders[key]);let found=columns.filter(c=>canonicalHeader(c.label)===expected);if(key==='gender'&&!found.length)found=columns.filter(c=>['US','G'].includes(canonicalHeader(c.label)));fields[key]=found.length===1?found[0].column:0;}
  const hasSizes=columns.some(c=>/^M\d+(?:\.\d+)?$/.test(norm(c.label)));
  const multiRowSizes=hasSizes&&hasUkSubRow(sheet,header,fields.onPo,fields.sku,fields.factoryPo);
  const sizes=profile.sizes.map((s:any)=>{const us=norm(s.us).split('/').map((v:string)=>v.trim());const mUs=us.find((v:string)=>v.startsWith('M'))||'';const matches=columns.filter(c=>norm(c.label)===mUs&&(!multiRowSizes||c.examples[1]===String(s.uk)));return {column:matches.length===1?matches[0].column:0,uk:+s.uk,us:mUs,w:us.find((v:string)=>v.startsWith('W'))||''};});
- const mapping:OrderImportMapping={sheet:sheetName,header,dataStart:header+(multiRowSizes?4:1),fields,sizes};
- return {columns,mapping,signature:signatureFor(sheet,header)};
+ const mapping:OrderImportMapping={sheet:sheetName,header,dataStart:header+(multiRowSizes?3:1),fields,sizes};
+ const latestTemplate=templates.filter(t=>t.company===company).sort((a,b)=>(b.created||'').localeCompare(a.created||''))[0];
+ const formatDiff=latestTemplate?compareHeaderWithTemplate(columns,latestTemplate):null;
+ return {columns,mapping,signature:signatureFor(sheet,header),formatDiff};
 }
+
 export async function savedImportMapping(file:File,company:string,templates:OrderImportTemplate[]=[]){
  if(!templates.some(t=>t.company===company))return undefined;
  const book=await loadBook(file),matches:{mapping:OrderImportMapping;template:OrderImportTemplate}[]=[];
@@ -75,6 +129,7 @@ export async function savedImportMapping(file:File,company:string,templates:Orde
  if(matches.length>1)throw Error('More than one saved import layout matches this file. Select the intended sheet and columns.');
  return matches[0];
 }
+
 function validateMapping(mapping:OrderImportMapping,sheet:any,company:string){
  if(!Number.isSafeInteger(mapping.header)||mapping.header<1||mapping.header>sheet.rowCount||!Number.isSafeInteger(mapping.dataStart)||mapping.dataStart<=mapping.header||mapping.dataStart>sheet.rowCount)throw Error('Invalid header or first PO row.');
  for(const key of ['factoryPo','onPo','sku','country','mos','total'])if(!mapping.fields[key])throw Error('Select the column for '+key+'.');
@@ -83,8 +138,6 @@ function validateMapping(mapping:OrderImportMapping,sheet:any,company:string){
  if(new Set([...fields,...sizeColumns]).size!==fields.length+sizeColumns.length)throw Error('One source column cannot be assigned to multiple fields or sizes.');
  if(new Set(mapping.sizes.map(s=>s.uk)).size!==mapping.sizes.length)throw Error('Duplicate UK size mapping.');
  for(let r=mapping.header;r<mapping.dataStart;r++){const row=sheet.getRow(r),factory=norm(text(row.getCell(mapping.fields.factoryPo).value)),on=norm(text(row.getCell(mapping.fields.onPo).value)),sku=norm(text(row.getCell(mapping.fields.sku).value));if((/^WSV[A-Z0-9]+$/.test(factory.replace(/\s+/g,''))||/^(PO[A-Z0-9]{5,}|\d{6,20})$/.test(on))&&/[0-9]/.test(sku))throw Error(`Row ${r} already contains PO data. Choose an earlier header / first PO row to avoid losing orders.`);}
- // Recognized headers are stronger evidence of a swapped mapping than assumptions
- // about the values in any one row. Unknown/custom headers remain manually mappable.
  const knownFields=new Map<string,string>();
  for(const [key] of importFields){const label=key==='factoryPo'?company+' PO':fieldHeaders[key];if(label)knownFields.set(canonicalHeader(label),key);}
  for(const [key,column] of Object.entries(mapping.fields)){if(!column)continue;const header=canonicalHeader(headerText(sheet.getRow(mapping.header).getCell(column).value));const actual=knownFields.get(header);if(actual&&actual!==key)throw Error(`Column ${column}: header belongs to ${actual}, not ${key}. Check the selected column.`);}
@@ -92,6 +145,7 @@ function validateMapping(mapping:OrderImportMapping,sheet:any,company:string){
  for(const size of mapping.sizes){const label=norm(headerText(sheet.getRow(mapping.header).getCell(size.column).value));if(/^M\d+(?:\.\d+)?$/.test(label)){if(multiRowSizes){const uk=text(sheet.getRow(mapping.header+2).getCell(size.column).value),w=norm(headerText(sheet.getRow(mapping.header+1).getCell(size.column).value));if(label!==size.us||!uk||+uk!==size.uk||w!==size.w)throw Error(`Column ${size.column}: source US / UK size disagrees with selected UK ${size.uk}.`);}else if(label!==size.us)throw Error(`Column ${size.column}: source US size disagrees with selected ${size.us}.`);}else if(/^UK\s*\d+(?:\.\d+)?$/.test(label)&&+label.replace(/^UK\s*/,'')!==size.uk)throw Error(`Column ${size.column}: source UK size disagrees with selected UK ${size.uk}.`);}
  sheet.getRow(mapping.header).eachCell((cell:any)=>{if(canonicalHeader(headerText(cell.value))===(company==='WSV'?'CTCPO':'WSVPO'))throw Error('This file belongs to the other workspace. Select the correct workspace.');});
 }
+
 export async function importOrders(file:File,company:string,profiles:any[],mapping?:OrderImportMapping,reviewCapture=false){
   if(!['WSV','CTC'].includes(company))throw Error('Invalid workspace.');
   profiles.forEach(validateSizeProfile);
@@ -177,7 +231,6 @@ export async function importOrders(file:File,company:string,profiles:any[],mappi
     if(!onPo&&!code)continue;if(!onPo||!code)throw Error(`Row ${rowNumber}: missing ON PO or SKU.`);
     const factoryPo=text(row.getCell(factory).value);if(company==='WSV'&&!factoryPo)throw Error(`Missing WSV PO on row ${rowNumber}.`);
     const sourceQty=sourceSizes.map(s=>quantity(row.getCell(s.column).value,rowNumber,s.column));
-    // Spare columns between the size block and TOTAL cannot silently hide pairs.
     const known=new Set(sourceSizes.map(s=>s.column));
     if(!mapping)for(let c=sourceSizes[0].column;c<total;c++)if(!known.has(c)&&quantity(row.getCell(c).value,rowNumber,c)!==0)throw Error(`Row ${rowNumber}, column ${c}: quantity has no recognized size header.`);
     const rawTotal=text(row.getCell(total).value);if(!rawTotal)throw Error(`Row ${rowNumber}: missing TOTAL.`);
@@ -202,7 +255,13 @@ export async function balanceReviewColumns(file:File,orders:any[]){
  const book=await loadBook(file);const first=orders[0]?.source;const sheet=book.getWorksheet(first?.sheet);const header=Number(first?.headerRow||first?.mapping?.header);
  if(!sheet||!Number.isSafeInteger(header)||header<1)throw Error('Unable to identify the source header for balance review.');
  const columns:Array<{name:string;column:number}>=[];const seen=new Set<string>();
- sheet.getRow(header).eachCell((cell:any,column:number)=>{const name=headerText(cell.value).trim();const normalized=headerKey(name);if(!normalized)return;if(seen.has(normalized)){columns.push({name,column});return;}seen.add(normalized);columns.push({name,column});});
+ sheet.getRow(header).eachCell((cell:any,column:number)=>{
+   const name=headerText(cell.value).trim();
+   const normalized=headerKey(name);
+   if(!normalized||seen.has(normalized))return;
+   seen.add(normalized);
+   columns.push({name,column});
+ });
  const rows=orders.map(o=>{const row=sheet.getRow(o.source.row);const cells:Record<string,string>={},errors:string[]=[];for(const c of columns){try{cells[String(c.column)]=text(row.getCell(c.column).value);}catch{cells[String(c.column)]='';errors.push(String(c.column));}}return {...o,reviewCells:cells,reviewCellErrors:errors};});
  return {columns,rows};
 }
