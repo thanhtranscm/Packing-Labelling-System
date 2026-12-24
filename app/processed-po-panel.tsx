@@ -271,7 +271,7 @@ export default function ProcessedPoPanel({
     [selected, ppLookup]
   );
 
-  // Chỉ bật nút Show & Export khi toàn bộ PO đang chọn đều có dữ liệu PP (y chang PP & Packing List)
+  // Chỉ bật nút Show & Export khi toàn bộ PO đang chọn đều có dữ liệu PP
   const allSelectedHavePp =
     selected.length > 0 && selectedWithPp.length === selected.length;
 
