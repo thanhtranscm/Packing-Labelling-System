@@ -82,7 +82,7 @@ export default function ProcessedPoPanel({
   onExportProduction,
   ppWorkspace = EMPTY_PP_WORKSPACE,
 }: any) {
-  const [selection, setSelected] = useState<string[]>([]);
+  const [selection, setSelection] = useState<string[]>([]);
   const [query, setQuery] = useState('');
   const [shownIds, setShown] = useState<string[]>([]);
   const [isExporting, setIsExporting] = useState(false);
@@ -455,39 +455,11 @@ export default function ProcessedPoPanel({
       <div className="panel-body">
         <div className="row spread wrap">
           <h3>{vi ? 'Chọn PO đã xử lý' : 'Select processed POs'}</h3>
-          <div className="row wrap">
+          <div className="row wrap" style={{ gap: '8px' }}>
             <button
               type="button"
-              className="primary shrink-0 whitespace-nowrap"
-              disabled={!allSelectedHavePp}
-              onClick={() => handleOpenShowModal()}
-            >
-              <Eye size={16} />
-              <span>
-                Show{selected.length > 0 ? ` (${selected.length})` : ''}
-              </span>
-            </button>
-            <button
-              type="button"
-              className="export-usage shrink-0 whitespace-nowrap"
-              disabled={isExporting || !allSelectedHavePp}
-              onClick={() => handleExportPackingList()}
-            >
-              <Download size={16} />
-              <span>
-                {vi ? 'Xuất Packing List' : 'Export Packing List'}
-                {selected.length > 0 ? ` (${selected.length})` : ''}
-              </span>
-            </button>
-            <button
-              className="danger"
-              disabled={!shown.length}
-              onClick={() => setShown([])}
-            >
-              <Trash2 size={16} />
-              {vi ? 'Xóa chi tiết' : 'Clear detail'}
-            </button>
-            <button
+              className="shrink-0 whitespace-nowrap tabular-nums"
+              style={{ minWidth: '140px', justifyContent: 'center' }}
               disabled={!visible.length}
               onClick={() =>
                 setSelected((current) => [
@@ -498,6 +470,9 @@ export default function ProcessedPoPanel({
               {vi ? 'Chọn tất cả đang hiện' : 'Select all shown'}
             </button>
             <button
+              type="button"
+              className="shrink-0 whitespace-nowrap tabular-nums"
+              style={{ minWidth: '155px', justifyContent: 'center' }}
               disabled={!selected.length}
               onClick={() =>
                 setSelected((current) =>
@@ -508,11 +483,48 @@ export default function ProcessedPoPanel({
               {vi ? 'Bỏ chọn tất cả đang hiện' : 'Unselect all shown'}
             </button>
             <button
-              className="primary"
+              type="button"
+              className="primary shrink-0 whitespace-nowrap tabular-nums"
+              style={{ minWidth: '108px', justifyContent: 'center' }}
+              disabled={!allSelectedHavePp}
+              onClick={() => handleOpenShowModal()}
+            >
+              <Eye size={16} />
+              <span>
+                Show{selected.length > 0 ? ` (${selected.length})` : ''}
+              </span>
+            </button>
+            <button
+              type="button"
+              className="export-usage shrink-0 whitespace-nowrap tabular-nums"
+              style={{ minWidth: '195px', justifyContent: 'center' }}
+              disabled={isExporting || !allSelectedHavePp}
+              onClick={() => handleExportPackingList()}
+            >
+              <Download size={16} />
+              <span>
+                {vi ? 'Xuất Packing List' : 'Export Packing List'}
+                {selected.length > 0 ? ` (${selected.length})` : ''}
+              </span>
+            </button>
+            <button
+              type="button"
+              className="primary shrink-0 whitespace-nowrap tabular-nums"
+              style={{ minWidth: '148px', justifyContent: 'center' }}
               disabled={!selected.length}
               onClick={() => setShown([...selected])}
             >
               {vi ? 'Xem thông tin PO' : 'PO Information'} ({selected.length})
+            </button>
+            <button
+              type="button"
+              className="danger shrink-0 whitespace-nowrap tabular-nums"
+              style={{ minWidth: '120px', justifyContent: 'center' }}
+              disabled={!shown.length}
+              onClick={() => setShown([])}
+            >
+              <Trash2 size={16} />
+              <span>{vi ? 'Xóa chi tiết' : 'Clear detail'}</span>
             </button>
           </div>
         </div>
