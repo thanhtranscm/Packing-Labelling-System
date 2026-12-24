@@ -82,7 +82,7 @@ export default function ProcessedPoPanel({
   onExportProduction,
   ppWorkspace = EMPTY_PP_WORKSPACE,
 }: any) {
-  const [selection, setSelection] = useState<string[]>([]);
+  const [selection, setSelected] = useState<string[]>([]);
   const [query, setQuery] = useState('');
   const [shownIds, setShown] = useState<string[]>([]);
   const [isExporting, setIsExporting] = useState(false);
