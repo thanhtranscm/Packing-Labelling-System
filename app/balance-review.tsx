@@ -70,7 +70,7 @@ export default function BalanceReview({
  onLogDownload
 }:any){
  const vi=language==='VI', tr=(en:string,vn:string)=>vi?vn:en;
- const [activeTab,setActiveTab]=useState<'review'|'notices'>('review');
+ const [activeTab,setActiveTab]=useState<'review'|'notices'>('notices');
  const [result,setResult]=useState<any>(null),[name,setName]=useState(''),[error,setError]=useState(''),[loading,setLoading]=useState(false),[groupLimits,setGroupLimits]=useState<Record<string,number>>({}),[monthLimits,setMonthLimits]=useState<Record<string,number>>({}),[mapping,setMapping]=useState<any>(null),[savedRevision,setSavedRevision]=useState<number|null>(null),[storageWarning,setStorageWarning]=useState(false);
  const [customColumns,setCustomColumns]=useState<string[]>([]),[newColumn,setNewColumn]=useState('');
  const [rules,setRules]=useState<{column:string;value:string}[]>([]),[rawRows,setRawRows]=useState<any[]>([]),[fileColumns,setFileColumns]=useState<{name:string;column:number}[]>([]),[ruleSaving,setRuleSaving]=useState(false);
@@ -124,11 +124,11 @@ export default function BalanceReview({
 
  return <>
   <div style={tabBarStyle}>
+   <button type="button" style={tabBtnStyle(activeTab==='notices')} onClick={()=>setActiveTab('notices')}>
+    {tr('PO month notices','Thông báo tháng PO')} {totalNotices>0&&<span style={{marginLeft:'4px',fontSize:'11.5px',color:'#0369a1'}}>({totalNotices})</span>}
+   </button>
    <button type="button" style={tabBtnStyle(activeTab==='review')} onClick={()=>setActiveTab('review')}>
     {tr('Balance review','Đối chiếu Balance')}
-   </button>
-   <button type="button" style={tabBtnStyle(activeTab==='notices')} onClick={()=>setActiveTab('notices')}>
-    {tr('PO month notices','Ghi chú PO & EXGO')} {totalNotices>0&&<span style={{marginLeft:'4px',fontSize:'11.5px',color:'#0369a1'}}>({totalNotices})</span>}
    </button>
   </div>
 
