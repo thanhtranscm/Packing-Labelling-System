@@ -3,6 +3,7 @@ import {CountryLabel} from './country-tone';
 import {useEffect,useMemo,useState} from 'react';
 import {Star,Upload} from 'lucide-react';
 import ImportMapping from './import-mapping';
+import PoMonthNotices from './po-month-notices';
 import {importOrders,savedImportMapping,balanceReviewColumns} from '@/lib/order-import';
 import {splitBalanceOrders} from '@/lib/balance-separation';
 import {sortMonths} from '@/lib/month-order';
@@ -31,8 +32,45 @@ const statBadgeStyle={
  lineHeight:'1'
 };
 
-export default function BalanceReview({ws,company,language,revision,userEmail,admin=false,onSaveRule,onSaveTemplate}:any){
+const tabBarStyle={
+ display:'inline-flex',
+ gap:'4px',
+ padding:'4px',
+ backgroundColor:'#f1f5f9',
+ borderRadius:'8px',
+ border:'1px solid #e2e8f0',
+ marginBottom:'12px'
+};
+
+const tabBtnStyle=(active:boolean)=>({
+ height:'34px',
+ padding:'0 14px',
+ border:'none',
+ borderRadius:'6px',
+ fontSize:'13px',
+ fontWeight:600,
+ cursor:'pointer',
+ backgroundColor:active?'#ffffff':'transparent',
+ color:active?'#0f172a':'#64748b',
+ boxShadow:active?'0 1px 2px rgba(15,23,42,0.08)':'none',
+ transition:'all 0.15s ease'
+});
+
+export default function BalanceReview({
+ ws,
+ company,
+ language,
+ revision,
+ userEmail,
+ admin=false,
+ onSaveRule,
+ onSaveTemplate,
+ onSaveNotice,
+ onSaveEmptyBoxCode,
+ onLogDownload
+}:any){
  const vi=language==='VI', tr=(en:string,vn:string)=>vi?vn:en;
+ const [activeTab,setActiveTab]=useState<'review'|'notices'>('review');
  const [result,setResult]=useState<any>(null),[name,setName]=useState(''),[error,setError]=useState(''),[loading,setLoading]=useState(false),[groupLimits,setGroupLimits]=useState<Record<string,number>>({}),[monthLimits,setMonthLimits]=useState<Record<string,number>>({}),[mapping,setMapping]=useState<any>(null),[savedRevision,setSavedRevision]=useState<number|null>(null),[storageWarning,setStorageWarning]=useState(false);
  const [customColumns,setCustomColumns]=useState<string[]>([]),[newColumn,setNewColumn]=useState('');
  const [rules,setRules]=useState<{column:string;value:string}[]>([]),[rawRows,setRawRows]=useState<any[]>([]),[fileColumns,setFileColumns]=useState<{name:string;column:number}[]>([]),[ruleSaving,setRuleSaving]=useState(false);
@@ -45,6 +83,8 @@ export default function BalanceReview({ws,company,language,revision,userEmail,ad
   }
   return ids;
  },[ws.poMonthNotices]);
+
+ const totalNotices=(ws.poMonthNotices||[]).filter((n:any)=>String(n?.newMonth??'').trim()||String(n?.exgoDate??'').trim()).length;
 
  useEffect(()=>{const saved=ws.balanceReviewRule;const list=Array.isArray(saved)?saved:saved?[saved]:[];const grouped:{column:string;value:string}[]=[];for(const r of list){const existing=grouped.find(item=>item.column===r.column);if(existing)existing.value+='\n'+r.value;else grouped.push({column:r.column,value:r.value});}setRules(grouped);},[company,JSON.stringify(ws.balanceReviewRule)]);
  useEffect(()=>{setCustomColumns(ws.balanceReviewColumns?.custom||[]);},[company,JSON.stringify(ws.balanceReviewColumns)]);
@@ -62,7 +102,7 @@ export default function BalanceReview({ws,company,language,revision,userEmail,ad
   setResult(next);setName(fileName);setSavedRevision(revision);setStorageWarning(false);try{sessionStorage.setItem(sessionKey,JSON.stringify({result:next,name:fileName,revision,rawRows:parsed,columns}));}catch{setStorageWarning(true);}setGroupLimits({});setMonthLimits({});setMapping(null);
  }
  async function finish(file:File,parsed:any[]){const {columns,rows}=await balanceReviewColumns(file,parsed);classify(file.name,rows,columns,ws.balanceReviewRule);setRawRows(rows);setFileColumns(columns);}
- async function saveRule(){const rule=rules.flatMap(r=>{const values=r.value.split(/\r?\n/).map(v=>v.trim()).filter(Boolean);return (values.length?values:['']).map(value=>({column:r.column.trim(),value}));});if(rule.some(r=>!r.column||!r.value)){setError(tr('Choose a column and enter a value for every rule.','Chọn cột và nhập nội dung cho từng điều kiện.'));return;}try{if(rawRows.length)splitBalanceOrders(rawRows,fileColumns,rule);setRuleSaving(true);if(await onSaveRule(rule,{hidden:ws.balanceReviewColumns?.hidden||[],custom:customColumns})){setError(!rawRows.length&&name?tr('Setting saved. Choose the balance file again to update the results.','Đã lưu cài đặt. Chọn lại file Balance để cập nhật kết quả.'):'');if(rawRows.length)classify(name,rawRows,fileColumns,rule);}}catch(e:any){setError(e.message);}finally{setRuleSaving(false);}}
+ async function saveRule(){if(!admin||!onSaveRule)return;const rule=rules.flatMap(r=>{const values=r.value.split(/\r?\n/).map(v=>v.trim()).filter(Boolean);return (values.length?values:['']).map(value=>({column:r.column.trim(),value}));});if(rule.some(r=>!r.column||!r.value)){setError(tr('Choose a column and enter a value for every rule.','Chọn cột và nhập nội dung cho từng điều kiện.'));return;}try{if(rawRows.length)splitBalanceOrders(rawRows,fileColumns,rule);setRuleSaving(true);if(await onSaveRule(rule,{hidden:ws.balanceReviewColumns?.hidden||[],custom:customColumns})){setError(!rawRows.length&&name?tr('Setting saved. Choose the balance file again to update the results.','Đã lưu cài đặt. Chọn lại file Balance để cập nhật kết quả.'):'');if(rawRows.length)classify(name,rawRows,fileColumns,rule);}}catch(e:any){setError(e.message);}finally{setRuleSaving(false);}}
 
  async function read(file:File){setError('');setLoading(true);try{
   const profiles=[...(ws.profiles||[]),...(ws.months||[]).flatMap((m:any)=>m.profiles||[])].filter((p:any)=>p?.sizes?.length).sort((a:any,b:any)=>b.sizes.length-a.sizes.length);
@@ -82,43 +122,67 @@ export default function BalanceReview({ws,company,language,revision,userEmail,ad
  const availableColumns=[...new Set([...(fileColumns.length?fileColumns.map(c=>c.name):defaultColumns),...customColumns,...rules.map(r=>r.column)].filter(Boolean))];
  const reasonLabel=(reason:string)=>({ambiguous_year:tr('Year is ambiguous; check the source file','Chưa rõ năm; kiểm tra file gốc'),missing_exgo:tr('EXGO is blank','Thiếu EXGO'),unrecognized_exgo:tr('EXGO format not recognized','Chưa nhận diện được EXGO'),no_month:tr('No matching month on website','Chưa có tháng tương ứng trên web'),multiple_months:tr('Multiple matching months','Có nhiều tháng phù hợp'),special_exgo:tr('Special EXGO needs review','EXGO đặc biệt cần kiểm tra'),period_mismatch:tr('No matching month period','Chưa khớp kỳ tháng')} as Record<string,string>)[reason]||tr('Please verify month','Cần kiểm tra tháng');
 
- return <><section className="panel balance-review"><div className="panel-body">
-  <details className="balance-rule-settings">
-   <summary>{tr('Separate PO settings','Điều kiện tách PO riêng')} <span className="balance-rule-count">{rules.length} {tr('rules','điều kiện')}</span></summary>
-   <div className="balance-rule-content">
-    {rules.map((rule,i)=>{
-     const options=availableColumns.includes(rule.column)||!rule.column?availableColumns:[rule.column,...availableColumns];
-     return <div className="row wrap balance-rule-row" key={i}>
-      <label>{tr('Column name','Tên cột')}
-       <select value={rule.column} onChange={e=>setRules(current=>current.map((r,j)=>j===i?{...r,column:e.target.value}:r))}>
-        <option value="">{tr('Choose column','Chọn cột')}</option>
-        {options.map((column,j)=><option key={j} value={column}>{column}</option>)}
-       </select>
-      </label>
-      <label>{tr('Exact values (one per line)','Giá trị cần khớp (mỗi dòng một giá trị)')}
-       <textarea rows={2} value={rule.value} onChange={e=>setRules(current=>current.map((r,j)=>j===i?{...r,value:e.target.value}:r))} placeholder={tr('Enter one value per line','Nhập mỗi giá trị trên một dòng')}/>
-      </label>
-      <button type="button" onClick={()=>setRules(current=>current.filter((_,j)=>j!==i))}>{tr('Remove','Xóa')}</button>
-     </div>;
-    })}
-    <div className="row wrap" style={{gap:'8px',alignItems:'center'}}>
-     <input style={{maxWidth:'240px'}} aria-label={tr('Custom column name','Tên cột tùy chỉnh')} value={newColumn} onChange={e=>setNewColumn(e.target.value)} placeholder={tr('Add custom column name…','Thêm tên cột mới nếu thiếu…')}/>
-     <button type="button" disabled={!newColumn.trim()} onClick={()=>{const value=newColumn.trim();if(value){setCustomColumns(current=>[...new Set([...current,value])]);setNewColumn('');}}}>{tr('Add column','Thêm cột')}</button>
-    </div>
-    <div className="row wrap balance-rule-actions">
-     <button type="button" onClick={()=>setRules(current=>[...current,{column:'',value:''}])}>{tr('Add condition','Thêm điều kiện')}</button>
-     <button type="button" className="primary" disabled={ruleSaving} onClick={()=>void saveRule()}>{ruleSaving?tr('Saving…','Đang lưu…'):tr('Save settings','Lưu cài đặt')}</button>
-    </div>
-   </div>
-  </details>
+ return <>
+  <div style={tabBarStyle}>
+   <button type="button" style={tabBtnStyle(activeTab==='review')} onClick={()=>setActiveTab('review')}>
+    {tr('Balance review','Đối chiếu Balance')}
+   </button>
+   <button type="button" style={tabBtnStyle(activeTab==='notices')} onClick={()=>setActiveTab('notices')}>
+    {tr('PO month notices','Ghi chú PO & EXGO')} {totalNotices>0&&<span style={{marginLeft:'4px',fontSize:'11.5px',color:'#0369a1'}}>({totalNotices})</span>}
+   </button>
+  </div>
 
-  <div className="row wrap balance-toolbar"><label className="button primary"><Upload size={16}/>{loading?tr('Checking…','Đang kiểm tra…'):tr('Choose Total Balance','Chọn file Total Balance')}<input disabled={loading} type="file" accept=".xlsx" onChange={e=>{const f=e.target.files?.[0];e.target.value='';if(f)void read(f);}}/></label>{result&&<button onClick={()=>{setResult(null);setName('');setError('');setSavedRevision(null);setStorageWarning(false);try{sessionStorage.removeItem(sessionKey);}catch{}}}>{tr('Clear result','Xóa kết quả')}</button>}{name&&<span className="balance-filename"><span>{tr('Selected file','File đã chọn')}</span><b>{name}</b></span>}</div>
+  {activeTab==='notices' ? (
+   <PoMonthNotices
+    workspace={ws}
+    language={language}
+    company={company}
+    admin={admin}
+    onSave={onSaveNotice}
+    onSaveEmptyBoxCode={onSaveEmptyBoxCode}
+    onLogDownload={onLogDownload}
+   />
+  ) : (
+   <section className="panel balance-review"><div className="panel-body">
+    {admin&&<details className="balance-rule-settings">
+     <summary>{tr('Separate PO settings','Điều kiện tách PO riêng')} <span className="balance-rule-count">{rules.length} {tr('rules','điều kiện')}</span></summary>
+     <div className="balance-rule-content">
+      {rules.map((rule,i)=>{
+       const options=availableColumns.includes(rule.column)||!rule.column?availableColumns:[rule.column,...availableColumns];
+       return <div className="row wrap balance-rule-row" key={i}>
+        <label>{tr('Column name','Tên cột')}
+         <select value={rule.column} onChange={e=>setRules(current=>current.map((r,j)=>j===i?{...r,column:e.target.value}:r))}>
+          <option value="">{tr('Choose column','Chọn cột')}</option>
+          {options.map((column,j)=><option key={j} value={column}>{column}</option>)}
+         </select>
+        </label>
+        <label>{tr('Exact values (one per line)','Giá trị cần khớp (mỗi dòng một giá trị)')}
+         <textarea rows={2} value={rule.value} onChange={e=>setRules(current=>current.map((r,j)=>j===i?{...r,value:e.target.value}:r))} placeholder={tr('Enter one value per line','Nhập mỗi giá trị trên một dòng')}/>
+        </label>
+        <button type="button" onClick={()=>setRules(current=>current.filter((_,j)=>j!==i))}>{tr('Remove','Xóa')}</button>
+       </div>;
+      })}
+      <div className="row wrap" style={{gap:'8px',alignItems:'center'}}>
+       <input style={{maxWidth:'240px'}} aria-label={tr('Custom column name','Tên cột tùy chỉnh')} value={newColumn} onChange={e=>setNewColumn(e.target.value)} placeholder={tr('Add custom column name…','Thêm tên cột mới nếu thiếu…')}/>
+       <button type="button" disabled={!newColumn.trim()} onClick={()=>{const value=newColumn.trim();if(value){setCustomColumns(current=>[...new Set([...current,value])]);setNewColumn('');}}}>{tr('Add column','Thêm cột')}</button>
+      </div>
+      <div className="row wrap balance-rule-actions">
+       <button type="button" onClick={()=>setRules(current=>[...current,{column:'',value:''}])}>{tr('Add condition','Thêm điều kiện')}</button>
+       <button type="button" className="primary" disabled={ruleSaving} onClick={()=>void saveRule()}>{ruleSaving?tr('Saving…','Đang lưu…'):tr('Save settings','Lưu cài đặt')}</button>
+      </div>
+     </div>
+    </details>}
 
-  {loading&&<p role="status">{tr('Reading and validating file…','Đang đọc và kiểm tra file…')}</p>}{error&&<p className="error" role="alert">{tr('Cannot compare this file: ','Không thể đối chiếu file này: ')}{error}</p>}
-  {result&&<>{result.needsCalendarCheck&&<p className="balance-stale" role="status">{tr('Some EXGO values have no year. Check the EXGO year setting before relying on the month results.','Một số EXGO không ghi năm. Hãy kiểm tra thiết lập năm EXGO trước khi sử dụng kết quả theo tháng.')}</p>}{savedRevision!==null&&savedRevision!==revision&&<p className="balance-stale" role="status">{tr('Website data has changed since this review. Upload the balance again to refresh the comparison.','Dữ liệu website đã thay đổi sau lần đối chiếu này. Chọn lại file balance để cập nhật kết quả.')}</p>}{storageWarning&&<p className="balance-stale">{tr('This result remains while navigating, but may be lost if you refresh the page.','Kết quả được giữ khi chuyển trang, nhưng có thể mất khi tải lại trang.')}</p>}<div className="balance-overview"><div><span>{tr('POs in file','PO trong file')}</span><strong>{result.fileCount}</strong></div><div><span>{tr('No matching month','Chưa khớp tháng')}</span><strong>{result.unassigned.length}</strong></div><div><span>{tr('Needs verification','Cần kiểm tra thêm')}</span><strong>{result.ambiguous.length}</strong></div></div><div className="balance-section-heading"><h3>{tr('Monthly results','Kết quả theo tháng')}</h3></div>
-  {result.reports.map(({month,rows}:any)=>{const count=(s:string)=>rows.filter((r:any)=>r.status===s).length;const checkCount=count('ambiguous')+count('unverified');const hasNotice=notedMonthIds.has(String(month.id));return <details className="group-box balance-month" key={month.id}><summary className="balance-month-summary" onClick={keepMonthPosition} style={{background:monthBackground(rows),display:'flex',alignItems:'center',gap:'12px'}}><span className="balance-month-name" style={{display:'inline-flex',alignItems:'center',gap:'14px',flex:'1 1 auto',minWidth:0,width:'auto',maxWidth:'none'}}><span className="balance-month-trigger" style={{display:'inline-flex',alignItems:'center',gap:'6px',whiteSpace:'nowrap',width:'auto',maxWidth:'none'}}>{hasNotice&&<Star size={14} fill="#f59e0b" color="#f59e0b" style={{flexShrink:0}} aria-label={tr('Has PO month notice','Có thông báo PO')}/>}<b className="balance-month-label" style={{whiteSpace:'nowrap',width:'auto',maxWidth:'none'}}>{String(month.name||'').replace(/\s+20\d{2}$/,'')}</b><b className="balance-month-year" style={{whiteSpace:'nowrap'}}>{String(month.name||'').match(/(20\d{2})$/)?.[1]||month.year||''}</b></span><small style={{whiteSpace:'nowrap',flexShrink:0}}>{rows.length} PO</small></span><span className="balance-month-metrics" style={{display:'flex',flexWrap:'nowrap',alignItems:'center',justifyContent:'flex-end',gap:'8px',marginLeft:'auto',flexShrink:0}}>{checkCount>0&&<span className="balance-stat balance-stat-check" style={statBadgeStyle}>{tr('Check','Cần kiểm tra')}: <b>{checkCount}</b></span>}<span className="balance-stat balance-stat-same" style={statBadgeStyle}>{tr('Match','Khớp')}: <b>{count('same')}</b></span><span className="balance-stat balance-stat-new" style={statBadgeStyle}>{tr('New','Mới')}: <b>{count('new')}</b></span><span className="balance-stat balance-stat-change" style={statBadgeStyle}>{tr('Changed','Thay đổi')}: <b>{count('changed')}</b></span><span className="balance-stat balance-stat-missing" style={statBadgeStyle}>{tr('Not found','Không tìm thấy')}: <b>{count('missing')}</b></span></span></summary>{!rows.length?<p>{tr('No current or published POs.','Không có PO hiện tại hoặc PO đã xuất.')}</p> :<div className="balance-table-wrap"><table className="balance-data-table"><thead><tr><th>{company} PO</th><th>ON PO</th><th>{tr('Country','Quốc gia')}</th><th>SKU</th><th>QTY</th><th>{tr('Status','Trạng thái')}</th><th>{tr('Changes: website → balance','Thay đổi: web → balance')}</th></tr></thead><tbody>{rows.slice(0,monthLimits[month.id]||100).map((r:any,i:number)=><tr key={i} className={'balance-row balance-'+r.status}><td><b>{po(r.old)}</b>{r.origin==='published'&&<small>{tr('Published','Đã xuất')}</small>}{r.origin==='balance-notice'&&<small>{tr('Via Notice · ','Theo Notice · ')}{r.old.exgo}</small>}</td><td>{r.old.onPo||'—'}</td><td><CountryLabel value={r.old.country}/></td><td>{r.old.sku||'—'}</td><td className="balance-qty">{r.old.total??'—'}</td><td><span className={'balance-row-status balance-status-'+r.status}>{statusLabel(r.status)}</span></td><td>{r.changes.length?<div className="balance-changes">{r.changes.map((c:any,j:number)=><span key={j}><b>{c.label}:</b> {c.before||'—'} <span aria-hidden="true">→</span> {c.unverified?tr('blank / missing','trống / thiếu cột'):(c.after||'—')}</span>)}</div>:'—'}</td></tr>)}</tbody><tfoot>{balanceStatusTotals(rows).map(total=><tr key={total.status} className="balance-total-row"><td colSpan={4}>{tr('TOTAL','TỔNG')} · {statusLabel(total.status)} ({total.count} PO)</td><td className="balance-qty">{formatQty(total.total)}</td><td colSpan={2}/></tr>)}</tfoot></table>{rows.length>(monthLimits[month.id]||100)&&<button className="balance-more" onClick={()=>setMonthLimits(current=>({...current,[month.id]:(current[month.id]||100)+100}))}>{tr('Show more','Xem thêm')}</button>}</div>}</details>})}
-  {(result.separate||[]).length>0&&<details className="group-box balance-unassigned"><summary onClick={keepMonthPosition}><span><b>{tr('Separate POs','PO riêng')}</b> · {result.separate.length}</span></summary><div className="balance-table-wrap balance-unassigned-table"><table className="balance-data-table"><thead><tr><th>{company} PO</th><th>ON PO</th><th>{tr('Country','Quốc gia')}</th><th>SKU</th><th>MOS</th><th>EXGO</th><th>QTY</th></tr></thead><tbody>{result.separate.map((o:any,i:number)=><tr key={i}><td><b>{po(o)}</b></td><td>{o.onPo||'—'}</td><td><CountryLabel value={o.country}/></td><td>{o.sku||'—'}</td><td>{o.mos||'—'}</td><td>{o.exgo||'—'}</td><td className="balance-qty">{o.total??'—'}</td></tr>)}</tbody><tfoot><tr className="balance-total-row"><td colSpan={6}>{tr('TOTAL','TỔNG')} · {result.separate.length} PO</td><td className="balance-qty">{formatQty(result.separate.reduce((n:number,o:any)=>n+(Number(o.total)||0),0))}</td></tr></tfoot></table></div></details>}
-  <details className="group-box balance-unassigned"><summary onClick={keepMonthPosition}><span><b>{tr('POs without a matching month','PO chưa xác định được tháng')}</b> · {result.unassigned.length}</span></summary>{balanceExgoGroups(result.unassigned,ws.exgoCalendar||{}).map(group=><section className="balance-exgo-group" key={group.key||'__no_exgo'}><div className="balance-exgo-heading"><b>{group.label||tr('No EXGO','Không có EXGO')}</b><span>{group.rows.length} PO</span></div><div className="balance-table-wrap balance-unassigned-table"><table className="balance-data-table"><thead><tr><th>{company} PO</th><th>ON PO</th><th>{tr('Country','Quốc gia')}</th><th>SKU</th><th>MOS</th><th>EXGO</th><th>QTY</th><th>{tr('Reason','Lý do')}</th></tr></thead><tbody>{group.rows.slice(0,groupLimits[group.key]||100).map((o:any,i:number)=><tr key={i}><td><b>{po(o)}</b></td><td>{o.onPo||'—'}</td><td><CountryLabel value={o.country}/></td><td>{o.sku||'—'}</td><td>{o.mos||'—'}</td><td>{o.exgo||'—'}</td><td className="balance-qty">{o.total??'—'}</td><td>{reasonLabel(o.reviewReason)}</td></tr>)}</tbody><tfoot><tr className="balance-total-row"><td colSpan={6}>{tr('TOTAL','TỔNG')} · {group.label||tr('No EXGO','Không có EXGO')} ({group.rows.length} PO)</td><td className="balance-qty">{formatQty(group.total)}</td><td/></tr></tfoot></table>{group.rows.length>(groupLimits[group.key]||100)&&<button className="balance-more" onClick={()=>setGroupLimits(current=>({...current,[group.key]:(current[group.key]||100)+100}))}>{tr('Show more','Xem thêm')}</button>}</div></section>)}</details>
-  {result.ambiguous.length>0&&<details className="group-box"><summary>{tr('Multiple possible matches — verify','Có nhiều dòng có thể trùng — cần kiểm tra')} · {result.ambiguous.length}</summary>{result.ambiguous.slice(0,100).map((o:any,i:number)=><div key={i}>{po(o)} · {o.onPo} · {o.mos} · {o.country}</div>)}</details>}</>}
- </div></section>{mapping&&<ImportMapping review file={mapping.file} company={company} profile={mapping.profile} language={language} admin={!!admin&&!!onSaveTemplate} templates={ws.importTemplates||[]} initialError={mapping.error} initialMapping={mapping.mapping} onClose={()=>setMapping(null)} onConfirm={async(orders:any[],template?:any)=>{if(template&&onSaveTemplate)await onSaveTemplate(template);await finish(mapping.file,orders);}}/>}</>;
+    <div className="row wrap balance-toolbar"><label className="button primary"><Upload size={16}/>{loading?tr('Checking…','Đang kiểm tra…'):tr('Choose Total Balance','Chọn file Total Balance')}<input disabled={loading} type="file" accept=".xlsx" onChange={e=>{const f=e.target.files?.[0];e.target.value='';if(f)void read(f);}}/></label>{result&&<button onClick={()=>{setResult(null);setName('');setError('');setSavedRevision(null);setStorageWarning(false);try{sessionStorage.removeItem(sessionKey);}catch{}}}>{tr('Clear result','Xóa kết quả')}</button>}{name&&<span className="balance-filename"><span>{tr('Selected file','File đã chọn')}</span><b>{name}</b></span>}</div>
+
+    {loading&&<p role="status">{tr('Reading and validating file…','Đang đọc và kiểm tra file…')}</p>}{error&&<p className="error" role="alert">{tr('Cannot compare this file: ','Không thể đối chiếu file này: ')}{error}</p>}
+    {result&&<>{result.needsCalendarCheck&&<p className="balance-stale" role="status">{tr('Some EXGO values have no year. Check the EXGO year setting before relying on the month results.','Một số EXGO không ghi năm. Hãy kiểm tra thiết lập năm EXGO trước khi sử dụng kết quả theo tháng.')}</p>}{savedRevision!==null&&savedRevision!==revision&&<p className="balance-stale" role="status">{tr('Website data has changed since this review. Upload the balance again to refresh the comparison.','Dữ liệu website đã thay đổi sau lần đối chiếu này. Chọn lại file balance để cập nhật kết quả.')}</p>}{storageWarning&&<p className="balance-stale">{tr('This result remains while navigating, but may be lost if you refresh the page.','Kết quả được giữ khi chuyển trang, nhưng có thể mất khi tải lại trang.')}</p>}<div className="balance-overview"><div><span>{tr('POs in file','PO trong file')}</span><strong>{result.fileCount}</strong></div><div><span>{tr('No matching month','Chưa khớp tháng')}</span><strong>{result.unassigned.length}</strong></div><div><span>{tr('Needs verification','Cần kiểm tra thêm')}</span><strong>{result.ambiguous.length}</strong></div></div><div className="balance-section-heading"><h3>{tr('Monthly results','Kết quả theo tháng')}</h3></div>
+    {result.reports.map(({month,rows}:any)=>{const count=(s:string)=>rows.filter((r:any)=>r.status===s).length;const checkCount=count('ambiguous')+count('unverified');const hasNotice=notedMonthIds.has(String(month.id));return <details className="group-box balance-month" key={month.id}><summary className="balance-month-summary" onClick={keepMonthPosition} style={{background:monthBackground(rows),display:'flex',alignItems:'center',gap:'12px'}}><span className="balance-month-name" style={{display:'inline-flex',alignItems:'center',gap:'14px',flex:'1 1 auto',minWidth:0,width:'auto',maxWidth:'none'}}><span className="balance-month-trigger" style={{display:'inline-flex',alignItems:'center',gap:'6px',whiteSpace:'nowrap',width:'auto',maxWidth:'none'}}>{hasNotice&&<Star size={14} fill="#f59e0b" color="#f59e0b" style={{flexShrink:0}} aria-label={tr('Has PO month notice','Có thông báo PO')}/>}<b className="balance-month-label" style={{whiteSpace:'nowrap',width:'auto',maxWidth:'none'}}>{String(month.name||'').replace(/\s+20\d{2}$/,'')}</b><b className="balance-month-year" style={{whiteSpace:'nowrap'}}>{String(month.name||'').match(/(20\d{2})$/)?.[1]||month.year||''}</b></span><small style={{whiteSpace:'nowrap',flexShrink:0}}>{rows.length} PO</small></span><span className="balance-month-metrics" style={{display:'flex',flexWrap:'nowrap',alignItems:'center',justifyContent:'flex-end',gap:'8px',marginLeft:'auto',flexShrink:0}}>{checkCount>0&&<span className="balance-stat balance-stat-check" style={statBadgeStyle}>{tr('Check','Cần kiểm tra')}: <b>{checkCount}</b></span>}<span className="balance-stat balance-stat-same" style={statBadgeStyle}>{tr('Match','Khớp')}: <b>{count('same')}</b></span><span className="balance-stat balance-stat-new" style={statBadgeStyle}>{tr('New','Mới')}: <b>{count('new')}</b></span><span className="balance-stat balance-stat-change" style={statBadgeStyle}>{tr('Changed','Thay đổi')}: <b>{count('changed')}</b></span><span className="balance-stat balance-stat-missing" style={statBadgeStyle}>{tr('Not found','Không tìm thấy')}: <b>{count('missing')}</b></span></span></summary>{!rows.length?<p>{tr('No current or published POs.','Không có PO hiện tại hoặc PO đã xuất.')}</p> :<div className="balance-table-wrap"><table className="balance-data-table"><thead><tr><th>{company} PO</th><th>ON PO</th><th>{tr('Country','Quốc gia')}</th><th>SKU</th><th>QTY</th><th>{tr('Status','Trạng thái')}</th><th>{tr('Changes: website → balance','Thay đổi: web → balance')}</th></tr></thead><tbody>{rows.slice(0,monthLimits[month.id]||100).map((r:any,i:number)=><tr key={i} className={'balance-row balance-'+r.status}><td><b>{po(r.old)}</b>{r.origin==='published'&&<small>{tr('Published','Đã xuất')}</small>}{r.origin==='balance-notice'&&<small>{tr('Via Notice · ','Theo Notice · ')}{r.old.exgo}</small>}</td><td>{r.old.onPo||'—'}</td><td><CountryLabel value={r.old.country}/></td><td>{r.old.sku||'—'}</td><td className="balance-qty">{r.old.total??'—'}</td><td><span className={'balance-row-status balance-status-'+r.status}>{statusLabel(r.status)}</span></td><td>{r.changes.length?<div className="balance-changes">{r.changes.map((c:any,j:number)=><span key={j}><b>{c.label}:</b> {c.before||'—'} <span aria-hidden="true">→</span> {c.unverified?tr('blank / missing','trống / thiếu cột'):(c.after||'—')}</span>)}</div>:'—'}</td></tr>)}</tbody><tfoot>{balanceStatusTotals(rows).map(total=><tr key={total.status} className="balance-total-row"><td colSpan={4}>{tr('TOTAL','TỔNG')} · {statusLabel(total.status)} ({total.count} PO)</td><td className="balance-qty">{formatQty(total.total)}</td><td colSpan={2}/></tr>)}</tfoot></table>{rows.length>(monthLimits[month.id]||100)&&<button className="balance-more" onClick={()=>setMonthLimits(current=>({...current,[month.id]:(current[month.id]||100)+100}))}>{tr('Show more','Xem thêm')}</button>}</div>}</details>})}
+    {(result.separate||[]).length>0&&<details className="group-box balance-unassigned"><summary onClick={keepMonthPosition}><span><b>{tr('Separate POs','PO riêng')}</b> · {result.separate.length}</span></summary><div className="balance-table-wrap balance-unassigned-table"><table className="balance-data-table"><thead><tr><th>{company} PO</th><th>ON PO</th><th>{tr('Country','Quốc gia')}</th><th>SKU</th><th>MOS</th><th>EXGO</th><th>QTY</th></tr></thead><tbody>{result.separate.map((o:any,i:number)=><tr key={i}><td><b>{po(o)}</b></td><td>{o.onPo||'—'}</td><td><CountryLabel value={o.country}/></td><td>{o.sku||'—'}</td><td>{o.mos||'—'}</td><td>{o.exgo||'—'}</td><td className="balance-qty">{o.total??'—'}</td></tr>)}</tbody><tfoot><tr className="balance-total-row"><td colSpan={6}>{tr('TOTAL','TỔNG')} · {result.separate.length} PO</td><td className="balance-qty">{formatQty(result.separate.reduce((n:number,o:any)=>n+(Number(o.total)||0),0))}</td></tr></tfoot></table></div></details>}
+    <details className="group-box balance-unassigned"><summary onClick={keepMonthPosition}><span><b>{tr('POs without a matching month','PO chưa xác định được tháng')}</b> · {result.unassigned.length}</span></summary>{balanceExgoGroups(result.unassigned,ws.exgoCalendar||{}).map(group=><section className="balance-exgo-group" key={group.key||'__no_exgo'}><div className="balance-exgo-heading"><b>{group.label||tr('No EXGO','Không có EXGO')}</b><span>{group.rows.length} PO</span></div><div className="balance-table-wrap balance-unassigned-table"><table className="balance-data-table"><thead><tr><th>{company} PO</th><th>ON PO</th><th>{tr('Country','Quốc gia')}</th><th>SKU</th><th>MOS</th><th>EXGO</th><th>QTY</th><th>{tr('Reason','Lý do')}</th></tr></thead><tbody>{group.rows.slice(0,groupLimits[group.key]||100).map((o:any,i:number)=><tr key={i}><td><b>{po(o)}</b></td><td>{o.onPo||'—'}</td><td><CountryLabel value={o.country}/></td><td>{o.sku||'—'}</td><td>{o.mos||'—'}</td><td>{o.exgo||'—'}</td><td className="balance-qty">{o.total??'—'}</td><td>{reasonLabel(o.reviewReason)}</td></tr>)}</tbody><tfoot><tr className="balance-total-row"><td colSpan={6}>{tr('TOTAL','TỔNG')} · {group.label||tr('No EXGO','Không có EXGO')} ({group.rows.length} PO)</td><td className="balance-qty">{formatQty(group.total)}</td><td/></tr></tfoot></table>{group.rows.length>(groupLimits[group.key]||100)&&<button className="balance-more" onClick={()=>setGroupLimits(current=>({...current,[group.key]:(current[group.key]||100)+100}))}>{tr('Show more','Xem thêm')}</button>}</div></section>)}</details>
+    {result.ambiguous.length>0&&<details className="group-box"><summary>{tr('Multiple possible matches — verify','Có nhiều dòng có thể trùng — cần kiểm tra')} · {result.ambiguous.length}</summary>{result.ambiguous.slice(0,100).map((o:any,i:number)=><div key={i}>{po(o)} · {o.onPo} · {o.mos} · {o.country}</div>)}</details>}</>}
+   </div></section>
+  )}
+  {mapping&&<ImportMapping review file={mapping.file} company={company} profile={mapping.profile} language={language} admin={!!admin&&!!onSaveTemplate} templates={ws.importTemplates||[]} initialError={mapping.error} initialMapping={mapping.mapping} onClose={()=>setMapping(null)} onConfirm={async(orders:any[],template?:any)=>{if(template&&onSaveTemplate)await onSaveTemplate(template);await finish(mapping.file,orders);}}/>}
+ </>;
 }
