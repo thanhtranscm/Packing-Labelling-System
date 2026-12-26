@@ -77,7 +77,19 @@ export default function BalanceReview({
  onLogDownload
 }:any){
  const vi=language==='VI', tr=(en:string,vn:string)=>vi?vn:en;
+ const tabKey='pls-po-balance-tab:'+String(userEmail||'').toLowerCase()+':'+company;
  const [activeTab,setActiveTab]=useState<'review'|'notices'>('notices');
+ useEffect(()=>{
+  try{
+   const saved=localStorage.getItem(tabKey);
+   if(saved==='review'||saved==='notices')setActiveTab(saved);
+  }catch{}
+ },[tabKey]);
+ const selectTab=(tab:'review'|'notices')=>{
+  setActiveTab(tab);
+  try{localStorage.setItem(tabKey,tab);}catch{}
+ };
+
  const [result,setResult]=useState<any>(null),[name,setName]=useState(''),[error,setError]=useState(''),[loading,setLoading]=useState(false),[groupLimits,setGroupLimits]=useState<Record<string,number>>({}),[monthLimits,setMonthLimits]=useState<Record<string,number>>({}),[mapping,setMapping]=useState<any>(null),[savedRevision,setSavedRevision]=useState<number|null>(null),[storageWarning,setStorageWarning]=useState(false);
  const [customColumns,setCustomColumns]=useState<string[]>([]),[newColumn,setNewColumn]=useState('');
  const [rules,setRules]=useState<{column:string;value:string}[]>([]),[rawRows,setRawRows]=useState<any[]>([]),[fileColumns,setFileColumns]=useState<{name:string;column:number}[]>([]),[ruleSaving,setRuleSaving]=useState(false);
@@ -131,10 +143,10 @@ export default function BalanceReview({
 
  return <>
   <div style={tabBarStyle}>
-   <button type="button" style={tabBtnStyle(activeTab==='notices')} onClick={()=>setActiveTab('notices')}>
+   <button type="button" style={tabBtnStyle(activeTab==='notices')} onClick={()=>selectTab('notices')}>
     {tr('PO month notices','Thông báo tháng PO')}
    </button>
-   <button type="button" style={tabBtnStyle(activeTab==='review')} onClick={()=>setActiveTab('review')}>
+   <button type="button" style={tabBtnStyle(activeTab==='review')} onClick={()=>selectTab('review')}>
     {tr('Balance review','Đối chiếu Balance')}
    </button>
   </div>
