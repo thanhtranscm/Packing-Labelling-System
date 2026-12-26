@@ -154,6 +154,70 @@ function buildNoticeOverrideMap(notices:any[]){
  return map;
 }
 
+function buildNoticeExgoMonthMap(notices:any[],calendar:any={}){
+ const byPeriod=new Map<string,Set<string>>();
+ const byIso=new Map<string,Set<string>>();
+ const add=(map:Map<string,Set<string>>,k:string,monthId:string)=>{
+  if(!k||!monthId)return;
+  const s=map.get(k)||new Set<string>();
+  s.add(String(monthId));
+  map.set(k,s);
+ };
+ for(const n of notices||[]){
+  if(!n?.sourceMonthId)continue;
+  const mId=String(n.sourceMonthId);
+  const candidates:string[]=[];
+  if(n.exgoDate)candidates.push(String(n.exgoDate));
+  if(n.columnOverrides&&typeof n.columnOverrides==='object'){
+   for(const [col,val] of Object.entries(n.columnOverrides)){
+    if(key(col)==='EXGO'&&String(val??'').trim())candidates.push(String(val).trim());
+   }
+  }
+  const rawMonth=String(n.newMonth||'').trim();
+  if(rawMonth){
+   const cleanMonth=rawMonth.replace(/\[([^\]:]+):\s*([^\]]+)\]/g,(_,col,val)=>{
+    if(key(col)==='EXGO'&&String(val??'').trim())candidates.push(String(val).trim());
+    return '';
+   }).replace(/\s*·\s*/g,' ').trim();
+   if(cleanMonth)candidates.push(cleanMonth);
+  }
+  for(const raw of candidates){
+   const parsed=parseBalanceExgo(raw,0,calendar);
+   if(parsed.iso)add(byIso,parsed.iso,mId);
+   if(parsed.month>0){
+    if(parsed.year>0){
+     add(byPeriod,`${parsed.year}|${parsed.month}|${key(parsed.prefix)}`,mId);
+    }
+    if(parsed.prefix){
+     add(byPeriod,`*|${parsed.month}|${key(parsed.prefix)}`,mId);
+    }
+   }
+  }
+ }
+ return {byPeriod,byIso};
+}
+
+function findNoticedMonthId(order:any,noticeExgoMap:{byPeriod:Map<string,Set<string>>;byIso:Map<string,Set<string>>},period:any,calendar:any):string|null{
+ const parsed=parseBalanceExgo(order.exgo,period?.year||0,calendar);
+ const pickUnique=(set?:Set<string>)=>set&&set.size===1?[...set][0]:null;
+ if(parsed.iso){
+  const exactIso=pickUnique(noticeExgoMap.byIso.get(parsed.iso));
+  if(exactIso)return exactIso;
+ }
+ if(parsed.month>0){
+  const pref=key(parsed.prefix);
+  if(parsed.year>0){
+   const exact=pickUnique(noticeExgoMap.byPeriod.get(`${parsed.year}|${parsed.month}|${pref}`));
+   if(exact)return exact;
+  }
+  if(pref){
+   const byPrefix=pickUnique(noticeExgoMap.byPeriod.get(`*|${parsed.month}|${pref}`));
+   if(byPrefix)return byPrefix;
+  }
+ }
+ return null;
+}
+
 function matchesNoticeOverride(overrides:Record<string,string>|undefined,field:string,label:string,fresh:any,afterDisplay:string):boolean{
  if(!overrides)return false;
  const noticed=overrides[key(field)]??overrides[key(label)];
@@ -204,7 +268,7 @@ export function reviewBalance(months:any[],orders:any[],company:string,calendar:
    return {old:o,fresh,origin,status:changes.some(c=>!c.unverified)?'changed':changes.length?'unverified':'same',changes};
   });return {month,rows};
  });
- return assignNewOrders({reports,unassigned:orders.filter((_,i)=>!used.has(i)&&!uncertain.has(i)),ambiguous:orders.filter((_,i)=>!used.has(i)&&uncertain.has(i))},months,calendar);
+ return assignNewOrders({reports,unassigned:orders.filter((_,i)=>!used.has(i)&&!uncertain.has(i)),ambiguous:orders.filter((_,i)=>!used.has(i)&&uncertain.has(i))},months,calendar,notices);
 }
 
 function monthMatchesIso(monthObj:any,day:number,sourcePrefix:string):boolean{
@@ -231,7 +295,8 @@ function monthMatchesPrefix(monthObj:any,sourcePrefix:string):boolean{
  return false;
 }
 
-function assignNewOrders(result:any,months:any[],calendar:any){
+function assignNewOrders(result:any,months:any[],calendar:any,notices:any[]=[]){
+ const noticeExgoMap=buildNoticeExgoMonthMap(notices,calendar);
  const reports=(result.reports||[]).map((r:any)=>({...r,rows:[...(r.rows||[])]})),unassigned:any[]=[];
  const valid=/^(?:([A-Z0-9][A-Z0-9 .\/'-]{0,39}?)\s+)?(JAN(?:UARY)?|FEB(?:RUARY)?|MAR(?:CH)?|APR(?:IL)?|MAY|JUN(?:E)?|JUL(?:Y)?|AUG(?:UST)?|SEP(?:T(?:EMBER)?)?|OCT(?:OBER)?|NOV(?:EMBER)?|DEC(?:EMBER)?)(?:\s+20\d{2})?$/i;
  const source=[...(result.unassigned||[]),...(result.ambiguous||[]),...reports.flatMap((r:any)=>r.rows.map((row:any)=>row.fresh).filter(Boolean))];
@@ -273,9 +338,17 @@ function assignNewOrders(result:any,months:any[],calendar:any){
      matches=sameMonth.filter(m=>{const prefix=String(m.prefix||'').trim().toUpperCase();return target==='MID'?prefix==='MID':['END','LATE'].includes(prefix);});
     }
    }
-   const report=matches.length===1?reports.find((r:any)=>r.month.id===matches[0].id):undefined;
+   let report=matches.length===1?reports.find((r:any)=>r.month.id===matches[0].id):undefined;
+   let origin='balance';
+   if(!report){
+    const noticedMonthId=findNoticedMonthId(order,noticeExgoMap,{year,month},calendar);
+    if(noticedMonthId){
+     report=reports.find((r:any)=>String(r.month.id)===noticedMonthId);
+     if(report)origin='balance-notice';
+    }
+   }
    if(!report){unassigned.push({...order,reviewReason:!sameMonth.length?'no_month':matches.length>1?'multiple_months':'period_mismatch'});continue;}
-   report.rows.push({old:order,fresh:order,origin:'balance',status:'new',changes:[]});
+   report.rows.push({old:order,fresh:order,origin,status:'new',changes:[]});
    continue;
   }
   const text=parsed.raw;
@@ -300,9 +373,17 @@ function assignNewOrders(result:any,months:any[],calendar:any){
    }
   }
   if(!matches.length&&['END','LATE'].includes(sourcePrefix)&&!midPeriods.has(p.year+'|'+p.month)&&sameMonth.length===1&&!String(sameMonth[0].prefix||'').trim()&&!getMonthExgoSlots(sameMonth[0]).some(s=>!!s.prefix))matches=sameMonth;
-  const report=matches.length===1?reports.find((r:any)=>r.month.id===matches[0].id):undefined;
+  let report=matches.length===1?reports.find((r:any)=>r.month.id===matches[0].id):undefined;
+  let origin='balance';
+  if(!report){
+   const noticedMonthId=findNoticedMonthId(order,noticeExgoMap,p,calendar);
+   if(noticedMonthId){
+    report=reports.find((r:any)=>String(r.month.id)===noticedMonthId);
+    if(report)origin='balance-notice';
+   }
+  }
   if(!report){unassigned.push({...order,...(inferred.has(order)?{reviewExgoYear:inferred.get(order)}:{}),reviewReason:!sameMonth.length?'no_month':matches.length>1?'multiple_months':sourcePrefix&&!['MID','END','LATE'].includes(sourcePrefix)?'special_exgo':'period_mismatch'});continue;}
-  report.rows.push({old:order,fresh:order,origin:'balance',status:'new',changes:[]});
+  report.rows.push({old:order,fresh:order,origin,status:'new',changes:[]});
  }
  return {...result,reports,unassigned};
 }
@@ -321,5 +402,5 @@ export function reclassifySavedBalance(result:any,months:any[]=[],calendar:any={
   });
   return {...row,changes,status:changes.some((c:any)=>!c.unverified)?'changed':changes.length?'unverified':'same'};
  })}))};
- return months.length?assignNewOrders(normalized,months,calendar):normalized;
+ return months.length?assignNewOrders(normalized,months,calendar,notices):normalized;
 }
