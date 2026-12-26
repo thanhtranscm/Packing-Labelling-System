@@ -41,21 +41,26 @@ const tabBarStyle={
  borderRadius:'10px',
  border:'1px solid #cbd5e1',
  boxShadow:'0 1px 2px rgba(15,23,42,0.04)',
- marginBottom:'10px'
+ marginBottom:'12px'
 };
 
 const tabBtnStyle=(active:boolean)=>({
- height:'38px',
- padding:'0 18px',
+ height:'42px',
+ minWidth:'164px',
+ padding:'0 22px',
+ display:'inline-flex',
+ alignItems:'center',
+ justifyContent:'center',
  border:'none',
  borderRadius:'8px',
- fontSize:'13px',
+ fontSize:'13.5px',
  fontWeight:600,
  cursor:'pointer',
  backgroundColor:active?'#12315f':'transparent',
  color:active?'#ffffff':'#1e293b',
  boxShadow:active?'0 1px 2px rgba(15,23,42,0.12)':'none',
- transition:'all 0.15s ease'
+ transition:'all 0.15s ease',
+ whiteSpace:'nowrap' as const
 });
 
 export default function BalanceReview({
@@ -127,7 +132,7 @@ export default function BalanceReview({
  return <>
   <div style={tabBarStyle}>
    <button type="button" style={tabBtnStyle(activeTab==='notices')} onClick={()=>setActiveTab('notices')}>
-    {tr('PO month notices','Thông báo tháng PO')} {totalNotices>0&&<span style={{marginLeft:'4px',fontSize:'11.5px',color:activeTab==='notices'?'#93c5fd':'#0369a1'}}>({totalNotices})</span>}
+    {tr('PO month notices','Thông báo tháng PO')}
    </button>
    <button type="button" style={tabBtnStyle(activeTab==='review')} onClick={()=>setActiveTab('review')}>
     {tr('Balance review','Đối chiếu Balance')}
