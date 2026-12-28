@@ -3,10 +3,27 @@ import MaterialImage from './material-image';
 import ImageNote from './image-note';
 import {imageNameIssue,shortMonth,appliedImageLabels} from '@/lib/image-application';
 import {sortMonths,sortImagesByAppliedMonth} from '@/lib/month-order';
-import {useState,useRef} from 'react';
+import {useState,useEffect,useRef} from 'react';
 import {Checkbox} from '@/components/ui/checkbox';
 import {Popover,PopoverTrigger,PopoverContent} from '@/components/ui/popover';
 import {reuseState,standardImageVersion,materialImageNote} from '@/lib/material-state';
+
+const FILTER_STORAGE_KEY='pls-image-app-filter';
+
+function loadSavedImageFilter(){
+  try{
+    const raw=sessionStorage.getItem(FILTER_STORAGE_KEY);
+    if(!raw)return null;
+    const parsed=JSON.parse(raw);
+    return {
+      allMonths:typeof parsed.allMonths==='boolean'?parsed.allMonths:true,
+      chosenMonths:Array.isArray(parsed.chosenMonths)?parsed.chosenMonths:[],
+      expandedGroups:Array.isArray(parsed.expandedGroups)?parsed.expandedGroups:[],
+    };
+  }catch{
+    return null;
+  }
+}
 
 export function ReuseChoices({image,rules,onChange,disabled,t}:any){
   const chosen=image.conditions||[];
@@ -129,9 +146,24 @@ export function ReuseChoices({image,rules,onChange,disabled,t}:any){
 }
 
 export function ImageApplication({items,months,rules,admin,onChange,onNavigate,onOpen,onError,onReuse,onNote,onGroupNote,t,language}:any){
-  const [chosenMonths,setChosenMonths]=useState<string[]>([]),[allMonths,setAllMonths]=useState(true),[expandedGroups,setExpandedGroups]=useState<Set<string>>(()=>new Set());
+  const [chosenMonths,setChosenMonths]=useState<string[]>(()=>loadSavedImageFilter()?.chosenMonths||[]);
+  const [allMonths,setAllMonths]=useState<boolean>(()=>loadSavedImageFilter()?.allMonths??true);
+  const [expandedGroups,setExpandedGroups]=useState<Set<string>>(()=>new Set(loadSavedImageFilter()?.expandedGroups||[]));
   const resultsRef=useRef<HTMLDivElement>(null);
-  function holdResultsHeight(){const el=resultsRef.current;if(el)el.style.minHeight=Math.ceil(el.getBoundingClientRect().height)+'px';}
+
+  useEffect(()=>{
+    try{
+      sessionStorage.setItem(
+        FILTER_STORAGE_KEY,
+        JSON.stringify({
+          allMonths,
+          chosenMonths,
+          expandedGroups:[...expandedGroups],
+        })
+      );
+    }catch{}
+  },[allMonths,chosenMonths,expandedGroups]);
+
   const visibleImage=(im:any)=>allMonths||im.months.some((id:string)=>months.some((m:any)=>m.id===id)&&chosenMonths.includes(id));
   const key=(m:any,v:any,im:any)=>m.id+'|'+v.id+'|'+im.id;
   const groups=items
@@ -142,12 +174,28 @@ export function ImageApplication({items,months,rules,admin,onChange,onNavigate,o
     <div className="image-application">
       <div className="row wrap image-month-filter">
         <label className="row">
-          <Checkbox checked={allMonths} onCheckedChange={b=>{holdResultsHeight();setAllMonths(b===true);setChosenMonths([]);}}/>
+          <Checkbox
+            checked={allMonths}
+            onCheckedChange={b=>{
+              setAllMonths(b===true);
+              setChosenMonths([]);
+            }}
+          />
           {language==='VI'?'Toàn bộ tháng':'All months'}
         </label>
         {sortMonths<any>(months).map((m:any)=>(
           <label className="row" key={m.id}>
-            <Checkbox checked={!allMonths&&chosenMonths.includes(m.id)} onCheckedChange={b=>{holdResultsHeight();setAllMonths(false);setChosenMonths(current=>b?[...current,m.id]:current.filter(id=>id!==m.id));}}/>
+            <Checkbox
+              checked={!allMonths&&chosenMonths.includes(m.id)}
+              onCheckedChange={b=>{
+                setAllMonths(false);
+                setChosenMonths(current=>{
+                  const next=b?[...new Set([...current,m.id])]:current.filter(id=>id!==m.id);
+                  if(!next.length)setAllMonths(true);
+                  return next;
+                });
+              }}
+            />
             {shortMonth(m)}
           </label>
         ))}
@@ -193,8 +241,9 @@ export function ImageApplication({items,months,rules,admin,onChange,onNavigate,o
                 className="image-grid"
                 style={{
                   display:'grid',
-                  gridTemplateColumns:'repeat(auto-fill, minmax(156px, 1fr))',
-                  gap:'6px',
+                  gridTemplateColumns:'repeat(auto-fill, minmax(175px, 1fr))',
+                  gap:'8px',
+                  alignItems:'stretch',
                 }}
               >
                 {sortImagesByAppliedMonth(
@@ -205,16 +254,47 @@ export function ImageApplication({items,months,rules,admin,onChange,onNavigate,o
                   <div
                     className="image-card"
                     key={key(m,v,im)}
-                    style={{padding:'5px',gap:'3px',display:'flex',flexDirection:'column',justifyContent:'space-between'}}
+                    style={{
+                      padding:'7px',
+                      gap:'5px',
+                      display:'flex',
+                      flexDirection:'column',
+                      justifyContent:'space-between',
+                      boxSizing:'border-box',
+                      minWidth:0,
+                    }}
                   >
-                    <div style={{display:'flex',flexDirection:'column',gap:'3px'}}>
-                      <b style={{fontSize:'10px'}}>{v.item_code}</b>
-                      <div style={{height:'86px',display:'flex',alignItems:'center',justifyContent:'center',overflow:'hidden',background:'#fff',borderRadius:'4px'}}>
+                    <div style={{display:'flex',flexDirection:'column',gap:'4px',minWidth:0}}>
+                      <b style={{fontSize:'11px',color:'#0f172a'}}>{v.item_code}</b>
+                      <div
+                        style={{
+                          width:'100%',
+                          height:'120px',
+                          display:'flex',
+                          alignItems:'center',
+                          justifyContent:'center',
+                          overflow:'hidden',
+                          background:'#fff',
+                          border:'1px solid #e2e8f0',
+                          borderRadius:'6px',
+                          padding:'4px',
+                          boxSizing:'border-box',
+                        }}
+                      >
                         <MaterialImage
                           language={language}
                           onClick={()=>onOpen({...im,groupNote:materialImageNote(items,m,v)})}
                           src={'/api/files?id='+encodeURIComponent(im.id)}
                           alt={im.name}
+                          style={{
+                            maxWidth:'100%',
+                            maxHeight:'100%',
+                            width:'auto',
+                            height:'auto',
+                            objectFit:'contain',
+                            display:'block',
+                            margin:'auto',
+                          }}
                         />
                       </div>
                       <small
@@ -222,7 +302,7 @@ export function ImageApplication({items,months,rules,admin,onChange,onNavigate,o
                         title={im.name}
                         style={{
                           fontSize:'10px',
-                          lineHeight:1.2,
+                          lineHeight:1.25,
                           whiteSpace:'nowrap',
                           overflow:'hidden',
                           textOverflow:'ellipsis',
@@ -234,10 +314,21 @@ export function ImageApplication({items,months,rules,admin,onChange,onNavigate,o
                       <ImageNote image={im} admin={admin} vi={language==='VI'} onSave={(note:string)=>onNote(m.id,v.id,im.id,note)}/>
                     </div>
 
-                    <div style={{display:'flex',flexDirection:'column',gap:'3px',marginTop:'2px'}}>
+                    <div style={{display:'flex',flexDirection:'column',gap:'4px',marginTop:'2px'}}>
                       <div className="row wrap" style={{gap:'3px'}}>
                         {im.months.length>0&&(
-                          <span className="badge applied-month" style={{fontSize:'9px',padding:'1px 5px'}}>
+                          <span
+                            className="badge applied-month"
+                            style={{
+                              fontSize:'11px',
+                              fontWeight:700,
+                              padding:'3px 7px',
+                              background:'#1d4ed8',
+                              color:'#ffffff',
+                              borderRadius:'5px',
+                              lineHeight:1.25,
+                            }}
+                          >
                             {appliedImageLabels(im,months)}
                           </span>
                         )}

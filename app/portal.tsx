@@ -1270,11 +1270,11 @@ function VersionImageGrid({
     m.destination !== 'STANDARD' && !!standardImageVersion(items, v);
 
   const monthColors = [
-    { bg: '#eff6ff', border: '#3b82f6', text: '#1d4ed8' },
-    { bg: '#f0fdf4', border: '#22c55e', text: '#15803d' },
-    { bg: '#fefce8', border: '#eab308', text: '#a16207' },
-    { bg: '#fdf2f8', border: '#ec4899', text: '#be185d' },
-    { bg: '#f5f3ff', border: '#8b5cf6', text: '#6d28d9' },
+    { bg: '#2563eb', border: '#1d4ed8', text: '#ffffff', sub: '#dbeafe' },
+    { bg: '#16a34a', border: '#15803d', text: '#ffffff', sub: '#dcfce7' },
+    { bg: '#d97706', border: '#b45309', text: '#ffffff', sub: '#fef3c7' },
+    { bg: '#db2777', border: '#be185d', text: '#ffffff', sub: '#fce7f3' },
+    { bg: '#7c3aed', border: '#6d28d9', text: '#ffffff', sub: '#ede9fe' },
   ];
 
   const MAX_COLS = 5;
@@ -1377,7 +1377,7 @@ function VersionImageGrid({
             {rowGroups.map((g) => {
               const isUnassigned = g.id === 'UNASSIGNED';
               const palette = isUnassigned
-                ? { bg: '#f8fafc', border: '#94a3b8', text: '#475569' }
+                ? { bg: '#475569', border: '#334155', text: '#ffffff', sub: '#e2e8f0' }
                 : monthColors[g.colorIdx % monthColors.length];
               const isCollapsed = !!collapsedMonths[g.id];
               const spanCols = Math.min(g.images.length, MAX_COLS);
@@ -1389,8 +1389,7 @@ function VersionImageGrid({
                     gridColumn: `span ${spanCols}`,
                     display: 'flex',
                     flexDirection: 'column',
-                    border: '1px solid #cbd5e1',
-                    borderTop: `3px solid ${palette.border}`,
+                    border: `1.5px solid ${palette.border}`,
                     borderRadius: '8px',
                     background: '#ffffff',
                     overflow: 'hidden',
@@ -1413,13 +1412,13 @@ function VersionImageGrid({
                     style={{
                       width: '100%',
                       background: palette.bg,
-                      padding: '6px 10px',
+                      padding: '9px 12px',
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'space-between',
                       gap: '8px',
                       border: 'none',
-                      borderBottom: isCollapsed ? 'none' : '1px solid #e2e8f0',
+                      borderBottom: isCollapsed ? 'none' : `2px solid ${palette.border}`,
                       borderRadius: 0,
                       cursor: 'pointer',
                       boxSizing: 'border-box',
@@ -1433,15 +1432,16 @@ function VersionImageGrid({
                         flexDirection: 'column',
                         minWidth: 0,
                         flex: 1,
-                        gap: '1px',
+                        gap: '2px',
                       }}
                     >
                       <span
                         style={{
-                          fontSize: '12px',
-                          fontWeight: 700,
+                          fontSize: '14px',
+                          fontWeight: 800,
                           color: palette.text,
                           lineHeight: 1.3,
+                          letterSpacing: '0.01em',
                           whiteSpace: 'nowrap',
                           overflow: 'hidden',
                           textOverflow: 'ellipsis',
@@ -1449,7 +1449,7 @@ function VersionImageGrid({
                       >
                         {g.label}
                       </span>
-                      <span style={{ fontSize: '11px', color: '#475569' }}>
+                      <span style={{ fontSize: '12px', fontWeight: 600, color: palette.sub }}>
                         {g.images.length} {language === 'VI' ? 'hình' : 'img'}
                       </span>
                     </div>
@@ -1459,17 +1459,17 @@ function VersionImageGrid({
                         alignItems: 'center',
                         justifyContent: 'center',
                         flexShrink: 0,
-                        width: '22px',
-                        height: '22px',
-                        borderRadius: '4px',
-                        background: 'rgba(255,255,255,0.85)',
-                        border: `1px solid ${palette.border}55`,
+                        width: '24px',
+                        height: '24px',
+                        borderRadius: '6px',
+                        background: 'rgba(255,255,255,0.22)',
+                        border: '1px solid rgba(255,255,255,0.45)',
                       }}
                     >
                       {isCollapsed ? (
-                        <ChevronDown size={14} color={palette.text} />
+                        <ChevronDown size={15} color="#ffffff" />
                       ) : (
-                        <ChevronUp size={14} color={palette.text} />
+                        <ChevronUp size={15} color="#ffffff" />
                       )}
                     </span>
                   </button>
