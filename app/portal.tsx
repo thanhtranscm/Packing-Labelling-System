@@ -1279,11 +1279,11 @@ function VersionImageGrid({
     m.destination !== 'STANDARD' && !!standardImageVersion(items, v);
 
   const monthColors = [
-    { bg: '#eff6ff', border: '#bfdbfe', text: '#1e3a8a', sub: '#475569' }, // Xanh slate dịu
-    { bg: '#f0fdf4', border: '#bbf7d0', text: '#14532d', sub: '#475569' }, // Xanh lá nhạt dịu
-    { bg: '#fefce8', border: '#fde68a', text: '#713f12', sub: '#57534e' }, // Vàng cát nhạt
-    { bg: '#f5f3ff', border: '#ddd6fe', text: '#4c1d95', sub: '#475569' }, // Tím nhạt dịu
-    { bg: '#f8fafc', border: '#cbd5e1', text: '#0f172a', sub: '#475569' }, // Xám xanh trung tính
+    { bg: '#dbeafe', border: '#93c5fd', text: '#1e3a8a', sub: '#334155' }, // Xanh dương dịu rõ hơn
+    { bg: '#dcfce7', border: '#86efac', text: '#14532d', sub: '#334155' }, // Xanh lá dịu rõ hơn
+    { bg: '#fef3c7', border: '#fcd34d', text: '#78350f', sub: '#475569' }, // Vàng hổ phách nhạt
+    { bg: '#ede9fe', border: '#c4b5fd', text: '#4c1d95', sub: '#334155' }, // Tím dịu rõ hơn
+    { bg: '#e2e8f0', border: '#94a3b8', text: '#0f172a', sub: '#334155' }, // Xám xanh rõ nét hơn
   ];
 
   const MAX_COLS = 5;
@@ -1379,14 +1379,14 @@ function VersionImageGrid({
               gridTemplateColumns: `repeat(${MAX_COLS}, minmax(0, 1fr))`,
               gap: '10px',
               width: '100%',
-              alignItems: 'start',
+              alignItems: 'stretch',
               boxSizing: 'border-box',
             }}
           >
             {rowGroups.map((g) => {
               const isUnassigned = g.id === 'UNASSIGNED';
               const palette = isUnassigned
-                ? { bg: '#f1f5f9', border: '#cbd5e1', text: '#334155', sub: '#64748b' }
+                ? { bg: '#e2e8f0', border: '#94a3b8', text: '#1e293b', sub: '#475569' }
                 : monthColors[g.colorIdx % monthColors.length];
               const isCollapsed = !!collapsedMonths[g.id];
               const spanCols = Math.min(g.images.length, MAX_COLS);
@@ -1398,6 +1398,7 @@ function VersionImageGrid({
                     gridColumn: `span ${spanCols}`,
                     display: 'flex',
                     flexDirection: 'column',
+                    height: isCollapsed ? 'auto' : '100%',
                     border: `1.5px solid ${palette.border}`,
                     borderRadius: '8px',
                     background: '#ffffff',
@@ -1416,6 +1417,7 @@ function VersionImageGrid({
                     }
                     style={{
                       width: '100%',
+                      minHeight: isCollapsed ? 'auto' : '54px',
                       background: palette.bg,
                       padding: '8px 10px',
                       display: 'flex',
@@ -1488,6 +1490,7 @@ function VersionImageGrid({
                         gap: '8px',
                         padding: '8px',
                         alignItems: 'stretch',
+                        flex: 1,
                         width: '100%',
                         boxSizing: 'border-box',
                       }}
