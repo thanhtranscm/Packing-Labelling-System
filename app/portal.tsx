@@ -59,17 +59,20 @@ function resolveAppliedVersion(item:any,targetMonthId:string){
  return matched.length===1?matched[0]:null;
 }
 
-function collectExportedMaterials(result:any):{country:string;no:number;code:string;sheet:string}[]{
+function collectExportedMaterials(result:any):{country:string;no:number;code:string;description:string;sheet:string}[]{
  if(!result||typeof result!=='object')return [];
- const found:Map<string,{country:string;no:number;code:string;sheet:string}>=new Map();
+ const found:Map<string,{country:string;no:number;code:string;description:string;sheet:string}>=new Map();
  const scanRow=(row:any,sheetName:string)=>{
   if(!row||typeof row!=='object')return;
-  const no=Number(row.list_no??row.listNo??row.no??row.NO);
-  const code=String(row.item_code??row.itemCode??row.code??'').trim();
-  const country=String(row.destination??row.country??'STANDARD').trim().toUpperCase();
+  const item=row.item||row;
+  const po=row.po||row;
+  const no=Number(item.list_no??item.listNo??item.no??item.NO);
+  const code=String(item.item_code??item.itemCode??item.code??'').trim();
+  const description=String(item.description??'').trim();
+  const country=String(po.country??item.destination??row.country??'STANDARD').trim().toUpperCase();
   if(!Number.isFinite(no)||no<=0||!code)return;
-  const key=`${country}|${no}|${norm(code)}`;
-  if(!found.has(key))found.set(key,{country,no,code,sheet:sheetName});
+  const key=`${country}|${no}|${norm(code)}|${norm(description)}`;
+  if(!found.has(key))found.set(key,{country,no,code,description,sheet:sheetName});
  };
  for(const [key,val] of Object.entries(result)){
   if(Array.isArray(val)){
@@ -97,16 +100,19 @@ function findVersionSyncMismatches(itemsList:any[],targetMonthId:string,result:a
   if(!item)continue;
   const applied=resolveAppliedVersion(item,targetMonthId);
   const expectedCode=String(applied?.item_code||item.item_code||'').trim();
+  const expectedDesc=String(applied?.description||item.description||'').trim();
   if(!expectedCode)continue;
-  if(norm(expectedCode)!==norm(entry.code)){
-   const dedupKey=`${item.destination}|${item.list_no}|${norm(entry.code)}|${norm(expectedCode)}`;
+  const codeMismatch=norm(expectedCode)!==norm(entry.code);
+  const descMismatch=entry.description&&expectedDesc&&norm(expectedDesc)!==norm(entry.description);
+  if(codeMismatch||descMismatch){
+   const dedupKey=`${item.destination}|${item.list_no}|${norm(entry.code)}|${norm(expectedCode)}|${norm(entry.description)}|${norm(expectedDesc)}`;
    if(seen.has(dedupKey))continue;
    seen.add(dedupKey);
    mismatches.push({
     country:item.destination,
     no:item.list_no,
-    exportedCode:entry.code,
-    expectedCode,
+    exportedCode:codeMismatch?entry.code:`${entry.code} (${entry.description})`,
+    expectedCode:codeMismatch?expectedCode:`${expectedCode} (${expectedDesc})`,
     sheet:entry.sheet,
    });
   }
@@ -846,6 +852,44 @@ return <CountryToneProvider items={ws.items}><PanelContext.Provider value={panel
       <div className="row spread wrap" style={{ gap: '8px', alignItems: 'center' }}>
         <div className="version-heading" style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
           <span className="badge">Version {i+1}</span>
+          {admin && m.versions.filter((x:any)=>x.item_code).length > 1 && (
+            <div style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+              <button
+                type="button"
+                title={language==='VI'?'Đẩy lên':'Move up'}
+                disabled={locked || i === 0}
+                onClick={()=>setItems(current=>current.map(a=>{
+                  if(a.id!==m.id)return a;
+                  const active=a.versions.filter((x:any)=>x.item_code);
+                  const empty=a.versions.filter((x:any)=>!x.item_code);
+                  if(i<=0)return a;
+                  const next=[...active];
+                  [next[i-1],next[i]]=[next[i],next[i-1]];
+                  return {...a,versions:[...next,...empty]};
+                }))}
+                style={{padding:'3px 6px',display:'inline-flex',alignItems:'center'}}
+              >
+                <ChevronUp size={14}/>
+              </button>
+              <button
+                type="button"
+                title={language==='VI'?'Đẩy xuống':'Move down'}
+                disabled={locked || i === m.versions.filter((x:any)=>x.item_code).length - 1}
+                onClick={()=>setItems(current=>current.map(a=>{
+                  if(a.id!==m.id)return a;
+                  const active=a.versions.filter((x:any)=>x.item_code);
+                  const empty=a.versions.filter((x:any)=>!x.item_code);
+                  if(i>=active.length-1)return a;
+                  const next=[...active];
+                  [next[i+1],next[i]]=[next[i],next[i+1]];
+                  return {...a,versions:[...next,...empty]};
+                }))}
+                style={{padding:'3px 6px',display:'inline-flex',alignItems:'center'}}
+              >
+                <ChevronDown size={14}/>
+              </button>
+            </div>
+          )}
           {isPerSkuImage(items,m.destination,m.list_no,v.item_code) && (
             <span className="badge" style={{background:'#f0fdf4',color:'#15803d',border:'1px solid #86efac'}}>
               {language==='VI'?'Hình theo SKU':'Per-SKU image'}
