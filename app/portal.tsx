@@ -1575,23 +1575,32 @@ function VersionImageGrid({
                               {im.name}
                             </div>
 
-                            <span
-                              className="badge"
-                              title={appliedImageLabels(im, ws.months || []) || ''}
-                              style={{
-                                fontSize: '11px',
-                                padding: '3px 8px',
-                                lineHeight: 1.3,
-                                whiteSpace: 'nowrap',
-                                overflow: 'hidden',
-                                textOverflow: 'ellipsis',
-                                alignSelf: 'flex-start',
-                                maxWidth: '100%',
-                                boxSizing: 'border-box',
-                              }}
-                            >
-                              {appliedImageLabels(im, ws.months || []) || '—'}
-                            </span>
+                            {(() => {
+                              const fullLabel = appliedImageLabels(im, ws.months || []) || '';
+                              const poOnly = fullLabel.includes('·')
+                                ? fullLabel.split('·').slice(1).join('·').trim()
+                                : '';
+                              if (!poOnly) return null;
+                              return (
+                                <span
+                                  className="badge"
+                                  title={fullLabel}
+                                  style={{
+                                    fontSize: '11px',
+                                    padding: '3px 8px',
+                                    lineHeight: 1.3,
+                                    whiteSpace: 'nowrap',
+                                    overflow: 'hidden',
+                                    textOverflow: 'ellipsis',
+                                    alignSelf: 'flex-start',
+                                    maxWidth: '100%',
+                                    boxSizing: 'border-box',
+                                  }}
+                                >
+                                  {poOnly}
+                                </span>
+                              );
+                            })()}
                           </div>
 
                           <div
