@@ -130,10 +130,19 @@ function initialUi(){const fallback={language:'EN',open:{settings:true,buffer:tr
 
 const REUSE_FIX_CSS = `
 .item-box {
-  border: 2px solid #1e3a8a !important;
+  border: 1.5px solid #cbd5e1 !important;
   border-radius: 10px !important;
   margin-bottom: 20px !important;
-  box-shadow: 0 2px 6px rgba(30, 58, 138, 0.08) !important;
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.05) !important;
+}
+
+/* Làm dịu các badge tháng / số PO bên tab Image (ImageApplication) */
+.image-card .badge,
+.panel .badge[style*="background"] {
+  background: #eff6ff !important;
+  color: #1e3a8a !important;
+  border: 1px solid #bfdbfe !important;
+  font-weight: 600 !important;
 }
 `;
 
@@ -1270,11 +1279,11 @@ function VersionImageGrid({
     m.destination !== 'STANDARD' && !!standardImageVersion(items, v);
 
   const monthColors = [
-    { bg: '#2563eb', border: '#1d4ed8', text: '#ffffff', sub: '#dbeafe' },
-    { bg: '#16a34a', border: '#15803d', text: '#ffffff', sub: '#dcfce7' },
-    { bg: '#d97706', border: '#b45309', text: '#ffffff', sub: '#fef3c7' },
-    { bg: '#db2777', border: '#be185d', text: '#ffffff', sub: '#fce7f3' },
-    { bg: '#7c3aed', border: '#6d28d9', text: '#ffffff', sub: '#ede9fe' },
+    { bg: '#eff6ff', border: '#bfdbfe', text: '#1e3a8a', sub: '#475569' }, // Xanh slate dịu
+    { bg: '#f0fdf4', border: '#bbf7d0', text: '#14532d', sub: '#475569' }, // Xanh lá nhạt dịu
+    { bg: '#fefce8', border: '#fde68a', text: '#713f12', sub: '#57534e' }, // Vàng cát nhạt
+    { bg: '#f5f3ff', border: '#ddd6fe', text: '#4c1d95', sub: '#475569' }, // Tím nhạt dịu
+    { bg: '#f8fafc', border: '#cbd5e1', text: '#0f172a', sub: '#475569' }, // Xám xanh trung tính
   ];
 
   const MAX_COLS = 5;
@@ -1377,7 +1386,7 @@ function VersionImageGrid({
             {rowGroups.map((g) => {
               const isUnassigned = g.id === 'UNASSIGNED';
               const palette = isUnassigned
-                ? { bg: '#475569', border: '#334155', text: '#ffffff', sub: '#e2e8f0' }
+                ? { bg: '#f1f5f9', border: '#cbd5e1', text: '#334155', sub: '#64748b' }
                 : monthColors[g.colorIdx % monthColors.length];
               const isCollapsed = !!collapsedMonths[g.id];
               const spanCols = Math.min(g.images.length, MAX_COLS);
@@ -1402,23 +1411,19 @@ function VersionImageGrid({
                     onClick={() => toggleMonth(g.id)}
                     title={
                       isCollapsed
-                        ? language === 'VI'
-                          ? 'Mở rộng tháng'
-                          : 'Expand month'
-                        : language === 'VI'
-                          ? 'Thu gọn tháng'
-                          : 'Collapse month'
+                        ? `${g.label} (${language === 'VI' ? 'Mở rộng' : 'Expand'})`
+                        : `${g.label} (${language === 'VI' ? 'Thu gọn' : 'Collapse'})`
                     }
                     style={{
                       width: '100%',
                       background: palette.bg,
-                      padding: '9px 12px',
+                      padding: '8px 10px',
                       display: 'flex',
-                      alignItems: 'center',
+                      alignItems: 'flex-start',
                       justifyContent: 'space-between',
                       gap: '8px',
                       border: 'none',
-                      borderBottom: isCollapsed ? 'none' : `2px solid ${palette.border}`,
+                      borderBottom: isCollapsed ? 'none' : `1px solid ${palette.border}`,
                       borderRadius: 0,
                       cursor: 'pointer',
                       boxSizing: 'border-box',
@@ -1437,19 +1442,18 @@ function VersionImageGrid({
                     >
                       <span
                         style={{
-                          fontSize: '14px',
-                          fontWeight: 800,
+                          fontSize: '13px',
+                          fontWeight: 700,
                           color: palette.text,
-                          lineHeight: 1.3,
-                          letterSpacing: '0.01em',
-                          whiteSpace: 'nowrap',
-                          overflow: 'hidden',
-                          textOverflow: 'ellipsis',
+                          lineHeight: 1.35,
+                          whiteSpace: 'normal',
+                          wordBreak: 'break-word',
+                          overflowWrap: 'anywhere',
                         }}
                       >
                         {g.label}
                       </span>
-                      <span style={{ fontSize: '12px', fontWeight: 600, color: palette.sub }}>
+                      <span style={{ fontSize: '11.5px', fontWeight: 500, color: palette.sub }}>
                         {g.images.length} {language === 'VI' ? 'hình' : 'img'}
                       </span>
                     </div>
@@ -1459,17 +1463,19 @@ function VersionImageGrid({
                         alignItems: 'center',
                         justifyContent: 'center',
                         flexShrink: 0,
-                        width: '24px',
-                        height: '24px',
-                        borderRadius: '6px',
-                        background: 'rgba(255,255,255,0.22)',
-                        border: '1px solid rgba(255,255,255,0.45)',
+                        marginTop: '1px',
+                        width: '22px',
+                        height: '22px',
+                        borderRadius: '5px',
+                        background: '#ffffff',
+                        border: `1px solid ${palette.border}`,
+                        color: palette.text,
                       }}
                     >
                       {isCollapsed ? (
-                        <ChevronDown size={15} color="#ffffff" />
+                        <ChevronDown size={14} color={palette.text} />
                       ) : (
-                        <ChevronUp size={15} color="#ffffff" />
+                        <ChevronUp size={14} color={palette.text} />
                       )}
                     </span>
                   </button>
