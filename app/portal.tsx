@@ -1417,11 +1417,11 @@ function VersionImageGrid({
                     }
                     style={{
                       width: '100%',
-                      minHeight: isCollapsed ? 'auto' : '54px',
+                      height: isCollapsed ? 'auto' : '58px',
                       background: palette.bg,
                       padding: '8px 10px',
                       display: 'flex',
-                      alignItems: 'flex-start',
+                      alignItems: 'center',
                       justifyContent: 'space-between',
                       gap: '8px',
                       border: 'none',
@@ -1443,14 +1443,15 @@ function VersionImageGrid({
                       }}
                     >
                       <span
+                        title={g.label}
                         style={{
-                          fontSize: '13px',
+                          fontSize: '12.5px',
                           fontWeight: 700,
                           color: palette.text,
-                          lineHeight: 1.35,
-                          whiteSpace: 'normal',
-                          wordBreak: 'break-word',
-                          overflowWrap: 'anywhere',
+                          lineHeight: 1.3,
+                          whiteSpace: 'nowrap',
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
                         }}
                       >
                         {g.label}
@@ -1501,6 +1502,7 @@ function VersionImageGrid({
                           key={im.id}
                           style={{
                             width: '100%',
+                            height: '100%',
                             minWidth: 0,
                             padding: '8px',
                             gap: '8px',
@@ -1509,7 +1511,6 @@ function VersionImageGrid({
                             border: '1px solid #e2e8f0',
                             display: 'flex',
                             flexDirection: 'column',
-                            justifyContent: 'space-between',
                             boxSizing: 'border-box',
                             overflow: 'hidden',
                           }}
@@ -1563,7 +1564,7 @@ function VersionImageGrid({
                                 fontSize: '12px',
                                 fontWeight: 600,
                                 lineHeight: 1.35,
-                                minHeight: '32px',
+                                height: '33px',
                                 display: '-webkit-box',
                                 WebkitLineClamp: 2,
                                 WebkitBoxOrient: 'vertical',
@@ -1613,6 +1614,7 @@ function VersionImageGrid({
                               gap: '6px',
                               minWidth: 0,
                               width: '100%',
+                              marginTop: 'auto',
                             }}
                           >
                             <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
