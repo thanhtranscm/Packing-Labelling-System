@@ -151,7 +151,8 @@ export default function BalanceReview({
    </button>
   </div>
 
-  {activeTab==='notices' ? (
+  {/* Giữ mount cả 2 tab bằng hidden để không mất trạng thái đang mở và các dấu tích khi chuyển qua lại */}
+  <div hidden={activeTab!=='notices'}>
    <PoMonthNotices
     workspace={ws}
     language={language}
@@ -161,7 +162,9 @@ export default function BalanceReview({
     onSaveEmptyBoxCode={onSaveEmptyBoxCode}
     onLogDownload={onLogDownload}
    />
-  ) : (
+  </div>
+
+  <div hidden={activeTab!=='review'}>
    <section className="panel balance-review"><div className="panel-body">
     {admin&&<details className="balance-rule-settings">
      <summary>{tr('Separate PO settings','Điều kiện tách PO riêng')} <span className="balance-rule-count">{rules.length} {tr('rules','điều kiện')}</span></summary>
@@ -201,7 +204,7 @@ export default function BalanceReview({
     <details className="group-box balance-unassigned"><summary onClick={keepMonthPosition}><span><b>{tr('POs without a matching month','PO chưa xác định được tháng')}</b> · {result.unassigned.length}</span></summary>{balanceExgoGroups(result.unassigned,ws.exgoCalendar||{}).map(group=><section className="balance-exgo-group" key={group.key||'__no_exgo'}><div className="balance-exgo-heading"><b>{group.label||tr('No EXGO','Không có EXGO')}</b><span>{group.rows.length} PO</span></div><div className="balance-table-wrap balance-unassigned-table"><table className="balance-data-table"><thead><tr><th>{company} PO</th><th>ON PO</th><th>{tr('Country','Quốc gia')}</th><th>SKU</th><th>MOS</th><th>EXGO</th><th>QTY</th><th>{tr('Reason','Lý do')}</th></tr></thead><tbody>{group.rows.slice(0,groupLimits[group.key]||100).map((o:any,i:number)=><tr key={i}><td><b>{po(o)}</b></td><td>{o.onPo||'—'}</td><td><CountryLabel value={o.country}/></td><td>{o.sku||'—'}</td><td>{o.mos||'—'}</td><td>{o.exgo||'—'}</td><td className="balance-qty">{o.total??'—'}</td><td>{reasonLabel(o.reviewReason)}</td></tr>)}</tbody><tfoot><tr className="balance-total-row"><td colSpan={6}>{tr('TOTAL','TỔNG')} · {group.label||tr('No EXGO','Không có EXGO')} ({group.rows.length} PO)</td><td className="balance-qty">{formatQty(group.total)}</td><td/></tr></tfoot></table>{group.rows.length>(groupLimits[group.key]||100)&&<button className="balance-more" onClick={()=>setGroupLimits(current=>({...current,[group.key]:(current[group.key]||100)+100}))}>{tr('Show more','Xem thêm')}</button>}</div></section>)}</details>
     {result.ambiguous.length>0&&<details className="group-box"><summary>{tr('Multiple possible matches — verify','Có nhiều dòng có thể trùng — cần kiểm tra')} · {result.ambiguous.length}</summary>{result.ambiguous.slice(0,100).map((o:any,i:number)=><div key={i}>{po(o)} · {o.onPo} · {o.mos} · {o.country}</div>)}</details>}</>}
    </div></section>
-  )}
+  </div>
   {mapping&&<ImportMapping review file={mapping.file} company={company} profile={mapping.profile} language={language} admin={!!admin&&!!onSaveTemplate} templates={ws.importTemplates||[]} initialError={mapping.error} initialMapping={mapping.mapping} onClose={()=>setMapping(null)} onConfirm={async(orders:any[],template?:any)=>{if(template&&onSaveTemplate)await onSaveTemplate(template);await finish(mapping.file,orders);}}/>}
  </>;
 }
