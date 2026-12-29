@@ -18,6 +18,27 @@ function monthBackground(rows:any[]){
  return 'linear-gradient(to right, '+colors.map((color,i)=>`${color} ${i*100/colors.length}% ${(i+1)*100/colors.length}%`).join(', ')+')';
 }
 
+function normalizePoText(val:any):string{
+ return String(val??'').normalize('NFKC').replace(/[\r\n\t]+/g,' ').replace(/\s+/g,' ').trim().toUpperCase();
+}
+
+function extractOnPoFromFileName(sourceFile:string,wsvPo:string):string{
+ const base=String(sourceFile||'').replace(/\.(xlsx|xls)$/i,'').trim();
+ if(!base)return '';
+ const tokens=base.split(/[_\s]+/).filter(Boolean).map(t=>normalizePoText(t));
+ const onToken=tokens.find(t=>/^\d+ON[A-Z0-9]+$/.test(t));
+ if(onToken)return onToken;
+ const cleanW=normalizePoText(wsvPo);
+ if(cleanW){
+  const idx=tokens.indexOf(cleanW);
+  if(idx>=0&&idx+1<tokens.length){
+   const nextTok=tokens[idx+1];
+   if(nextTok&&!/^\d+CTNS?$/.test(nextTok))return nextTok;
+  }
+ }
+ return '';
+}
+
 const statBadgeStyle={
  display:'inline-flex',
  alignItems:'center',
@@ -65,6 +86,7 @@ const tabBtnStyle=(active:boolean)=>({
 
 export default function BalanceReview({
  ws,
+ ppWorkspace,
  company,
  language,
  revision,
@@ -94,6 +116,48 @@ export default function BalanceReview({
  const [customColumns,setCustomColumns]=useState<string[]>([]),[newColumn,setNewColumn]=useState('');
  const [rules,setRules]=useState<{column:string;value:string}[]>([]),[rawRows,setRawRows]=useState<any[]>([]),[fileColumns,setFileColumns]=useState<{name:string;column:number}[]>([]),[ruleSaving,setRuleSaving]=useState(false);
 
+ const activePpWs=ppWorkspace||ws?.ppWorkspace;
+ const secondaryLabel=String(activePpWs?.secondaryProductLabel||'').trim()||'Tango';
+
+ const findStandaloneMatch=useMemo(()=>{
+  const rows:any[]=Array.isArray(activePpWs?.standaloneDatabaseRows)?activePpWs.standaloneDatabaseRows:[];
+  const byExactKey=new Map<string,any>();
+  const byFallbackKey=new Map<string,any>();
+  const byWsvOnly=new Map<string,any[]>();
+
+  for(const d of rows){
+   const w=normalizePoText(d?.wsvPo);
+   if(!w)continue;
+   const f=normalizePoText(d?.factoryPo);
+   byExactKey.set(`${w}__${f}`,d);
+   const effOn=f||extractOnPoFromFileName(d?.sourceFile,w);
+   if(effOn)byFallbackKey.set(`${w}__${effOn}`,d);
+   const list=byWsvOnly.get(w)||[];
+   list.push(d);
+   byWsvOnly.set(w,list);
+  }
+
+  return (o:any)=>{
+   const w=normalizePoText(o?.factoryPo||o?.wsvPo);
+   const f=normalizePoText(o?.onPo);
+   if(!w)return null;
+   const exact=byExactKey.get(`${w}__${f}`);
+   if(exact)return exact;
+   if(f){
+    const fb=byFallbackKey.get(`${w}__${f}`);
+    if(fb)return fb;
+   }
+   const sameWsv=byWsvOnly.get(w)||[];
+   if(sameWsv.length===1)return sameWsv[0];
+   return null;
+  };
+ },[activePpWs?.standaloneDatabaseRows]);
+
+ const unassignedTangoMatchedCount=useMemo(()=>{
+  if(!result?.unassigned?.length)return 0;
+  return result.unassigned.reduce((acc:number,o:any)=>acc+(findStandaloneMatch(o)?1:0),0);
+ },[result?.unassigned,findStandaloneMatch]);
+
  const notedMonthIds=useMemo(()=>{
   const ids=new Set<string>();
   for(const n of ws.poMonthNotices||[]){
@@ -102,8 +166,6 @@ export default function BalanceReview({
   }
   return ids;
  },[ws.poMonthNotices]);
-
- const totalNotices=(ws.poMonthNotices||[]).filter((n:any)=>String(n?.newMonth??'').trim()||String(n?.exgoDate??'').trim()).length;
 
  useEffect(()=>{const saved=ws.balanceReviewRule;const list=Array.isArray(saved)?saved:saved?[saved]:[];const grouped:{column:string;value:string}[]=[];for(const r of list){const existing=grouped.find(item=>item.column===r.column);if(existing)existing.value+='\n'+r.value;else grouped.push({column:r.column,value:r.value});}setRules(grouped);},[company,JSON.stringify(ws.balanceReviewRule)]);
  useEffect(()=>{setCustomColumns(ws.balanceReviewColumns?.custom||[]);},[company,JSON.stringify(ws.balanceReviewColumns)]);
@@ -201,7 +263,7 @@ export default function BalanceReview({
     {result&&<>{result.needsCalendarCheck&&<p className="balance-stale" role="status">{tr('Some EXGO values have no year. Check the EXGO year setting before relying on the month results.','Một số EXGO không ghi năm. Hãy kiểm tra thiết lập năm EXGO trước khi sử dụng kết quả theo tháng.')}</p>}{savedRevision!==null&&savedRevision!==revision&&<p className="balance-stale" role="status">{tr('Website data has changed since this review. Upload the balance again to refresh the comparison.','Dữ liệu website đã thay đổi sau lần đối chiếu này. Chọn lại file balance để cập nhật kết quả.')}</p>}{storageWarning&&<p className="balance-stale">{tr('This result remains while navigating, but may be lost if you refresh the page.','Kết quả được giữ khi chuyển trang, nhưng có thể mất khi tải lại trang.')}</p>}<div className="balance-overview"><div><span>{tr('POs in file','PO trong file')}</span><strong>{result.fileCount}</strong></div><div><span>{tr('No matching month','Chưa khớp tháng')}</span><strong>{result.unassigned.length}</strong></div><div><span>{tr('Needs verification','Cần kiểm tra thêm')}</span><strong>{result.ambiguous.length}</strong></div></div><div className="balance-section-heading"><h3>{tr('Monthly results','Kết quả theo tháng')}</h3></div>
     {result.reports.map(({month,rows}:any)=>{const count=(s:string)=>rows.filter((r:any)=>r.status===s).length;const checkCount=count('ambiguous')+count('unverified');const hasNotice=notedMonthIds.has(String(month.id));return <details className="group-box balance-month" key={month.id}><summary className="balance-month-summary" onClick={keepMonthPosition} style={{background:monthBackground(rows),display:'flex',alignItems:'center',gap:'12px'}}><span className="balance-month-name" style={{display:'grid',gridTemplateColumns:'minmax(260px, 340px) 64px',alignItems:'center',columnGap:'16px',flex:'1 1 auto',minWidth:0,width:'auto',maxWidth:'none'}}><span className="balance-month-trigger" style={{display:'inline-flex',alignItems:'center',gap:'6px',whiteSpace:'nowrap',minWidth:0,overflow:'hidden'}}>{hasNotice&&<Star size={14} fill="#f59e0b" color="#f59e0b" style={{flexShrink:0}} aria-label={tr('Has PO month notice','Có thông báo PO')}/>}<b className="balance-month-label" style={{whiteSpace:'nowrap',overflow:'hidden',textOverflow:'ellipsis',minWidth:0}}>{String(month.name||'').replace(/\s+20\d{2}$/,'')}</b><b className="balance-month-year" style={{whiteSpace:'nowrap',flexShrink:0}}>{String(month.name||'').match(/(20\d{2})$/)?.[1]||month.year||''}</b></span><small style={{whiteSpace:'nowrap',flexShrink:0,textAlign:'left',fontVariantNumeric:'tabular-nums'}}>{rows.length} PO</small></span><span className="balance-month-metrics" style={{display:'flex',flexWrap:'nowrap',alignItems:'center',justifyContent:'flex-end',gap:'8px',marginLeft:'auto',flexShrink:0}}>{checkCount>0&&<span className="balance-stat balance-stat-check" style={statBadgeStyle}>{tr('Check','Cần kiểm tra')}: <b>{checkCount}</b></span>}<span className="balance-stat balance-stat-same" style={statBadgeStyle}>{tr('Match','Khớp')}: <b>{count('same')}</b></span><span className="balance-stat balance-stat-new" style={statBadgeStyle}>{tr('New','Mới')}: <b>{count('new')}</b></span><span className="balance-stat balance-stat-change" style={statBadgeStyle}>{tr('Changed','Thay đổi')}: <b>{count('changed')}</b></span><span className="balance-stat balance-stat-missing" style={statBadgeStyle}>{tr('Not found','Không tìm thấy')}: <b>{count('missing')}</b></span></span></summary>{!rows.length?<p>{tr('No current or published POs.','Không có PO hiện tại hoặc PO đã xuất.')}</p> :<div className="balance-table-wrap"><table className="balance-data-table"><thead><tr><th>{company} PO</th><th>ON PO</th><th>{tr('Country','Quốc gia')}</th><th>SKU</th><th>QTY</th><th>{tr('Status','Trạng thái')}</th><th>{tr('Changes: website → balance','Thay đổi: web → balance')}</th></tr></thead><tbody>{rows.slice(0,monthLimits[month.id]||100).map((r:any,i:number)=><tr key={i} className={'balance-row balance-'+r.status}><td><b>{po(r.old)}</b>{r.origin==='published'&&<small>{tr('Published','Đã xuất')}</small>}{r.origin==='balance-notice'&&<small>{tr('Via Notice · ','Theo Notice · ')}{r.old.exgo}</small>}</td><td>{r.old.onPo||'—'}</td><td><CountryLabel value={r.old.country}/></td><td>{r.old.sku||'—'}</td><td className="balance-qty">{r.old.total??'—'}</td><td><span className={'balance-row-status balance-status-'+r.status}>{statusLabel(r.status)}</span></td><td>{r.changes.length?<div className="balance-changes">{r.changes.map((c:any,j:number)=><span key={j}><b>{c.label}:</b> {c.before||'—'} <span aria-hidden="true">→</span> {c.unverified?tr('blank / missing','trống / thiếu cột'):(c.after||'—')}</span>)}</div>:'—'}</td></tr>)}</tbody><tfoot>{balanceStatusTotals(rows).map(total=><tr key={total.status} className="balance-total-row"><td colSpan={4}>{tr('TOTAL','TỔNG')} · {statusLabel(total.status)} ({total.count} PO)</td><td className="balance-qty">{formatQty(total.total)}</td><td colSpan={2}/></tr>)}</tfoot></table>{rows.length>(monthLimits[month.id]||100)&&<button className="balance-more" onClick={()=>setMonthLimits(current=>({...current,[month.id]:(current[month.id]||100)+100}))}>{tr('Show more','Xem thêm')}</button>}</div>}</details>})}
     {(result.separate||[]).length>0&&<details className="group-box balance-unassigned"><summary onClick={keepMonthPosition}><span><b>{tr('Separate POs','PO riêng')}</b> · {result.separate.length}</span></summary><div className="balance-table-wrap balance-unassigned-table"><table className="balance-data-table"><thead><tr><th>{company} PO</th><th>ON PO</th><th>{tr('Country','Quốc gia')}</th><th>SKU</th><th>MOS</th><th>EXGO</th><th>QTY</th></tr></thead><tbody>{result.separate.map((o:any,i:number)=><tr key={i}><td><b>{po(o)}</b></td><td>{o.onPo||'—'}</td><td><CountryLabel value={o.country}/></td><td>{o.sku||'—'}</td><td>{o.mos||'—'}</td><td>{o.exgo||'—'}</td><td className="balance-qty">{o.total??'—'}</td></tr>)}</tbody><tfoot><tr className="balance-total-row"><td colSpan={6}>{tr('TOTAL','TỔNG')} · {result.separate.length} PO</td><td className="balance-qty">{formatQty(result.separate.reduce((n:number,o:any)=>n+(Number(o.total)||0),0))}</td></tr></tfoot></table></div></details>}
-    <details className="group-box balance-unassigned"><summary onClick={keepMonthPosition}><span><b>{tr('POs without a matching month','PO chưa xác định được tháng')}</b> · {result.unassigned.length}</span></summary>{balanceExgoGroups(result.unassigned,ws.exgoCalendar||{}).map(group=><section className="balance-exgo-group" key={group.key||'__no_exgo'}><div className="balance-exgo-heading"><b>{group.label||tr('No EXGO','Không có EXGO')}</b><span>{group.rows.length} PO</span></div><div className="balance-table-wrap balance-unassigned-table"><table className="balance-data-table"><thead><tr><th>{company} PO</th><th>ON PO</th><th>{tr('Country','Quốc gia')}</th><th>SKU</th><th>MOS</th><th>EXGO</th><th>QTY</th><th>{tr('Reason','Lý do')}</th></tr></thead><tbody>{group.rows.slice(0,groupLimits[group.key]||100).map((o:any,i:number)=><tr key={i}><td><b>{po(o)}</b></td><td>{o.onPo||'—'}</td><td><CountryLabel value={o.country}/></td><td>{o.sku||'—'}</td><td>{o.mos||'—'}</td><td>{o.exgo||'—'}</td><td className="balance-qty">{o.total??'—'}</td><td>{reasonLabel(o.reviewReason)}</td></tr>)}</tbody><tfoot><tr className="balance-total-row"><td colSpan={6}>{tr('TOTAL','TỔNG')} · {group.label||tr('No EXGO','Không có EXGO')} ({group.rows.length} PO)</td><td className="balance-qty">{formatQty(group.total)}</td><td/></tr></tfoot></table>{group.rows.length>(groupLimits[group.key]||100)&&<button className="balance-more" onClick={()=>setGroupLimits(current=>({...current,[group.key]:(current[group.key]||100)+100}))}>{tr('Show more','Xem thêm')}</button>}</div></section>)}</details>
+    <details className="group-box balance-unassigned"><summary onClick={keepMonthPosition}><span><b>{tr('POs without a matching month','PO chưa xác định được tháng')}</b> · {result.unassigned.length}{unassignedTangoMatchedCount>0&&<span style={{marginLeft:'10px',display:'inline-flex',alignItems:'center',padding:'2px 9px',borderRadius:'999px',background:'#dcfce7',color:'#166534',border:'1px solid #86efac',fontSize:'12px',fontWeight:600}}>{secondaryLabel} PL: {unassignedTangoMatchedCount}</span>}</span></summary>{balanceExgoGroups(result.unassigned,ws.exgoCalendar||{}).map(group=>{const groupTangoCount=group.rows.reduce((acc:number,o:any)=>acc+(findStandaloneMatch(o)?1:0),0);return <section className="balance-exgo-group" key={group.key||'__no_exgo'}><div className="balance-exgo-heading"><b>{group.label||tr('No EXGO','Không có EXGO')}</b><span>{group.rows.length} PO{groupTangoCount>0&&<span style={{marginLeft:'8px',display:'inline-flex',alignItems:'center',padding:'1px 8px',borderRadius:'999px',background:'#dcfce7',color:'#166534',border:'1px solid #86efac',fontSize:'11.5px',fontWeight:600}}>{tr(`In ${secondaryLabel} PL: ${groupTangoCount}`,`Đã có PL ${secondaryLabel}: ${groupTangoCount}`)}</span>}</span></div><div className="balance-table-wrap balance-unassigned-table"><table className="balance-data-table"><thead><tr><th>{company} PO</th><th>ON PO</th><th>{tr('Country','Quốc gia')}</th><th>SKU</th><th>MOS</th><th>EXGO</th><th>QTY</th><th>{tr('Reason','Lý do')}</th></tr></thead><tbody>{group.rows.slice(0,groupLimits[group.key]||100).map((o:any,i:number)=>{const tangoMatch=findStandaloneMatch(o);const tangoPairs=tangoMatch?(Number(tangoMatch.masterPairs||0)>0?Number(tangoMatch.masterPairs):Number(tangoMatch.totalPairs||0)):0;const balQty=Number(o.total||0);const qtyMismatch=Boolean(tangoMatch&&tangoPairs>0&&balQty>0&&tangoPairs!==balQty);const rowBg=tangoMatch?(qtyMismatch?'#fffbeb':'#ecfdf5'):undefined;return <tr key={i} style={rowBg?{backgroundColor:rowBg}:undefined}><td><b>{po(o)}</b></td><td>{o.onPo||'—'}</td><td><CountryLabel value={o.country}/></td><td>{o.sku||'—'}</td><td>{o.mos||'—'}</td><td>{o.exgo||'—'}</td><td className="balance-qty">{o.total??'—'}</td><td><div style={{display:'flex',flexWrap:'wrap',alignItems:'center',gap:'6px'}}><span>{reasonLabel(o.reviewReason)}</span>{tangoMatch&&<span title={tangoMatch.sourceFile||''} style={{display:'inline-flex',alignItems:'center',padding:'2px 8px',borderRadius:'999px',background:qtyMismatch?'#fef3c7':'#dcfce7',color:qtyMismatch?'#92400e':'#166534',border:`1px solid ${qtyMismatch?'#fcd34d':'#86efac'}`,fontSize:'11px',fontWeight:600,whiteSpace:'nowrap'}}>{qtyMismatch?tr(`In ${secondaryLabel} PL · QTY ${tangoPairs.toLocaleString()} ≠ ${balQty.toLocaleString()}`,`Đã có PL ${secondaryLabel} · Lệch SL ${tangoPairs.toLocaleString()} ≠ ${balQty.toLocaleString()}`):tr(`In ${secondaryLabel} Packing List`,`Đã có PL ${secondaryLabel}`)}</span>}</div></td></tr>;})}</tbody><tfoot><tr className="balance-total-row"><td colSpan={6}>{tr('TOTAL','TỔNG')} · {group.label||tr('No EXGO','Không có EXGO')} ({group.rows.length} PO)</td><td className="balance-qty">{formatQty(group.total)}</td><td/></tr></tfoot></table>{group.rows.length>(groupLimits[group.key]||100)&&<button className="balance-more" onClick={()=>setGroupLimits(current=>({...current,[group.key]:(current[group.key]||100)+100}))}>{tr('Show more','Xem thêm')}</button>}</div></section>;})}</details>
     {result.ambiguous.length>0&&<details className="group-box"><summary>{tr('Multiple possible matches — verify','Có nhiều dòng có thể trùng — cần kiểm tra')} · {result.ambiguous.length}</summary>{result.ambiguous.slice(0,100).map((o:any,i:number)=><div key={i}>{po(o)} · {o.onPo} · {o.mos} · {o.country}</div>)}</details>}</>}
    </div></section>
   </div>
