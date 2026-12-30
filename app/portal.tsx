@@ -954,7 +954,87 @@ return <CountryToneProvider items={ws.items}><PanelContext.Provider value={panel
 </div>
 ))}</div>)}{admin&&<button onClick={()=>{let no=1;while(items.some(a=>a.destination===country&&a.list_no===no&&a.item_code))no++;const remaining=items.filter(a=>a.destination!==country||a.list_no!==no);setItems([...remaining,{id:uuid(),destination:country,list_no:no,item_code:'',description:'',qty_per_finish:1,unit:'PCS',output_type:'label',versions:[{id:uuid(),item_code:'',description:'',months:[],all:true,images:[]}]}]);}}><Plus size={16}/>Add No.</button>}</Block><Block name="Image"><ImageApplication items={items} months={ws.months||[]} rules={ws.reuse} admin={admin&&!locked} language={language} t={t} onError={setError} onReuse={saveReuse} onNote={saveImageNote} onGroupNote={saveImageGroupNote} onChange={(value:any,automatic=false)=>{if(automatic)act(()=>saveItemApplication(value))();else setItems(value);}} onNavigate={(m:any)=>jumpMissing({country:m.destination,no:m.list_no})} onOpen={(im:any)=>setImageDialog({type:'image',image:im,parent:dialog})}/></Block>
 <Block name="Reuse">{(ws.reuse||[]).map((r:any,i:number)=><div className="row mt" key={i}><b>{i+1}</b>{admin&&<><button disabled={i===0} onClick={()=>{const a=[...ws.reuse];[a[i-1],a[i]]=[a[i],a[i-1]];setWs({...ws,reuse:a});}}><ChevronUp size={14}/></button><button disabled={i===ws.reuse.length-1} onClick={()=>{const a=[...ws.reuse];[a[i+1],a[i]]=[a[i],a[i+1]];setWs({...ws,reuse:a});}}><ChevronDown size={14}/></button></>}<input disabled={!admin} value={r.text} onChange={e=>setWs({...ws,reuse:ws.reuse.map((a:any,j:number)=>j===i?{...a,text:e.target.value}:a)})}/><Checkbox checked={r.blocks} disabled={!admin} onCheckedChange={b=>setWs({...ws,reuse:ws.reuse.map((a:any,j:number)=>j===i?{...a,blocks:b}:a)})}/>{language==='VI'?'Không thể dùng lại':'Not reusable'} {admin&&<button className="danger" onClick={()=>setWs({...ws,reuse:ws.reuse.filter((_:any,j:number)=>j!==i)})}><Trash2 size={14}/></button>}</div>)}{admin&&<div className="row mt"><button onClick={()=>setWs({...ws,reuse:[...ws.reuse,{id:uuid(),text:'',blocks:false}]})}>{t('Add rule')}</button><button className="primary" disabled={locked} onClick={()=>patchWorkspace('reuse-rules',{reuse:ws.reuse},'Saved reuse criteria',(cur:any,res:any)=>({...cur,reuse:res.reuse}))}>{t('Save')}</button></div>}</Block></Block></>}
-{(page==='General Information'||visitedPages['General Information'])&&<div className="general-information" hidden={page!=='General Information'}>{admin&&<section className="panel"><div className="panel-body row"><label className="grow">{t('Title')}<input value={infoTitle} onChange={e=>setInfoTitle(e.target.value)}/></label><label className="upload-zone grow" onPaste={e=>{const f=Array.from(e.clipboardData.files).find(f=>f.type.startsWith('image/'));if(f)act(async()=>{const im=await upload(f);const nextInfo=[...(wsRef.current?.information||[]),{...im,title:infoTitle}];await patchWorkspace('information',{information:nextInfo},'Added general information',(cur:any)=>({...cur,information:nextInfo}));})();}} tabIndex={0}>Paste an image here<label className="button"><Upload size={16}/>{t('Choose image')}<input type="file" accept="image/*" disabled={locked} onChange={e=>{const f=e.target.files?.[0];e.target.value='';if(f)act(async()=>{const im=await upload(f);const nextInfo=[...(wsRef.current?.information||[]),{...im,title:infoTitle}];await patchWorkspace('information',{information:nextInfo},'Added general information',(cur:any)=>({...cur,information:nextInfo}));})();}}/></label></label></div></section>}{!(ws.information||[]).length&&<div className="empty">{language==='VI'?'Chưa có hình. Bạn có thể thêm hình sau.':'No images yet. Add your reference images when ready.'}</div>}{(ws.information||[]).map((im:any,i:number)=><section className="panel" key={im.id}><div className="panel-body row"><input disabled={!admin} className="grow" value={im.title} onChange={e=>setWs((current:any)=>{const next={...current,information:current.information.map((a:any)=>a.id===im.id?{...a,title:e.target.value}:a)};wsRef.current=next;return next;})}/><button onClick={act(async()=>{const {jsPDF}=await import('jspdf');const r=await fetch(fileUrl(im.id));const blob=await r.blob();const url=await new Promise<string>((resolve)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result as string);reader.readAsDataURL(blob);});const img=new Image();img.src=url;await img.decode();const landscape=img.width>img.height;const pdf=new jsPDF({orientation:landscape?'landscape':'portrait'});const w=pdf.internal.pageSize.getWidth()-20,h=pdf.internal.pageSize.getHeight()-20,scale=Math.min(w/img.width,h/img.height);pdf.addImage(url,blob.type.includes('png')?'PNG':'JPEG',10,10,img.width*scale,img.height*scale);pdf.save(im.title+'.pdf');})}><Download size={16}/>{t('Download PDF')}</button>{admin&&<><button disabled={locked} onClick={()=>{const next=[...(wsRef.current?.information||ws.information||[])];if(i>0)[next[i-1],next[i]]=[next[i],next[i-1]];void patchWorkspace('information',{information:next},'Reordered information',(cur:any)=>({...cur,information:next}));}}><ChevronUp size={16}/></button><button disabled={locked} onClick={()=>{const next=[...(wsRef.current?.information||ws.information||[])];if(i<next.length-1)[next[i+1],next[i]]=[next[i],next[i+1]];void patchWorkspace('information',{information:next},'Reordered information',(cur:any)=>({...cur,information:next}));}}><ChevronDown size={16}/></button><button disabled={locked} onClick={()=>void patchWorkspace('information',{information:wsRef.current?.information||ws.information||[]},'Updated information title',(cur:any)=>cur)}><Save size={16}/></button><button className="danger" disabled={locked} onClick={()=>ask(t('Delete'),()=>{const nextInfo=(wsRef.current?.information||ws.information||[]).filter((a:any)=>a.id!==im.id);return patchWorkspace('information',{information:nextInfo},'Deleted information',(cur:any)=>({...cur,information:nextInfo}));})}><Trash2 size={16}/></button></>}</div><MaterialImage language={language} onClick={()=>setImageDialog({type:'image',image:im,general:true})} className="general-image" src={fileUrl(im.id)} alt={im.title}/></section>)}</div>}
+{(page==='General Information'||visitedPages['General Information'])&&(
+  <div className="general-information" hidden={page!=='General Information'}>
+    {admin&&(
+      <section className="panel">
+        <div className="panel-body row">
+          <label className="grow">{t('Title')}<input value={infoTitle} onChange={e=>setInfoTitle(e.target.value)}/></label>
+          <label className="upload-zone grow" onPaste={e=>{const f=Array.from(e.clipboardData.files).find(f=>f.type.startsWith('image/'));if(f)act(async()=>{const im=await upload(f);const nextInfo=[...(wsRef.current?.information||[]),{...im,title:infoTitle}];await patchWorkspace('information',{information:nextInfo},'Added general information',(cur:any)=>({...cur,information:nextInfo}));})();}} tabIndex={0}>
+            Paste an image here
+            <label className="button">
+              <Upload size={16}/>{t('Choose image')}
+              <input type="file" accept="image/*" disabled={locked} onChange={e=>{const f=e.target.files?.[0];e.target.value='';if(f)act(async()=>{const im=await upload(f);const nextInfo=[...(wsRef.current?.information||[]),{...im,title:infoTitle}];await patchWorkspace('information',{information:nextInfo},'Added general information',(cur:any)=>({...cur,information:nextInfo}));})();}}/>
+            </label>
+          </label>
+        </div>
+      </section>
+    )}
+    {!(ws.information||[]).length&&(
+      <div className="empty">{language==='VI'?'Chưa có hình. Bạn có thể thêm hình sau.':'No images yet. Add your reference images when ready.'}</div>
+    )}
+    <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fill, minmax(360px, 1fr))',gap:'14px',alignItems:'stretch'}}>
+      {(ws.information||[]).map((im:any,i:number)=>(
+        <section className="panel" key={im.id} style={{display:'flex',flexDirection:'column',margin:0,overflow:'hidden'}}>
+          <div className="panel-body row" style={{gap:'6px',padding:'10px 12px',flexWrap:'wrap'}}>
+            <input
+              disabled={!admin}
+              className="grow"
+              style={{minWidth:'140px'}}
+              value={im.title}
+              onChange={e=>setWs((current:any)=>{const next={...current,information:current.information.map((a:any)=>a.id===im.id?{...a,title:e.target.value}:a)};wsRef.current=next;return next;})}
+            />
+            <button
+              title={t('Download PDF')}
+              onClick={act(async()=>{const {jsPDF}=await import('jspdf');const r=await fetch(fileUrl(im.id));const blob=await r.blob();const url=await new Promise<string>((resolve)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result as string);reader.readAsDataURL(blob);});const img=new Image();img.src=url;await img.decode();const landscape=img.width>img.height;const pdf=new jsPDF({orientation:landscape?'landscape':'portrait'});const w=pdf.internal.pageSize.getWidth()-20,h=pdf.internal.pageSize.getHeight()-20,scale=Math.min(w/img.width,h/img.height);pdf.addImage(url,blob.type.includes('png')?'PNG':'JPEG',10,10,img.width*scale,img.height*scale);pdf.save(im.title+'.pdf');})}
+            >
+              <Download size={15}/>
+            </button>
+            {admin&&(
+              <>
+                <button disabled={locked} title="Move up" onClick={()=>{const next=[...(wsRef.current?.information||ws.information||[])];if(i>0)[next[i-1],next[i]]=[next[i],next[i-1]];void patchWorkspace('information',{information:next},'Reordered information',(cur:any)=>({...cur,information:next}));}}><ChevronUp size={15}/></button>
+                <button disabled={locked} title="Move down" onClick={()=>{const next=[...(wsRef.current?.information||ws.information||[])];if(i<next.length-1)[next[i+1],next[i]]=[next[i],next[i+1]];void patchWorkspace('information',{information:next},'Reordered information',(cur:any)=>({...cur,information:next}));}}><ChevronDown size={15}/></button>
+                <button disabled={locked} title={t('Save')} onClick={()=>void patchWorkspace('information',{information:wsRef.current?.information||ws.information||[]},'Updated information title',(cur:any)=>cur)}><Save size={15}/></button>
+                <button className="danger" disabled={locked} title={t('Delete')} onClick={()=>ask(t('Delete'),()=>{const nextInfo=(wsRef.current?.information||ws.information||[]).filter((a:any)=>a.id!==im.id);return patchWorkspace('information',{information:nextInfo},'Deleted information',(cur:any)=>({...cur,information:nextInfo}));})}><Trash2 size={15}/></button>
+              </>
+            )}
+          </div>
+          <div
+            onClick={()=>setImageDialog({type:'image',image:im,general:true})}
+            title={language==='VI'?'Bấm để xem phóng to':'Click to view full size'}
+            style={{
+              height:'220px',
+              background:'#f8fafc',
+              borderTop:'1px solid #e2e8f0',
+              display:'flex',
+              alignItems:'center',
+              justifyContent:'center',
+              padding:'8px',
+              cursor:'zoom-in',
+              overflow:'hidden',
+            }}
+          >
+            <MaterialImage
+              language={language}
+              className="general-image"
+              src={fileUrl(im.id)}
+              alt={im.title}
+              style={{
+                maxWidth:'100%',
+                maxHeight:'100%',
+                width:'auto',
+                height:'auto',
+                objectFit:'contain',
+                margin:'0 auto',
+                display:'block',
+              }}
+            />
+          </div>
+        </section>
+      ))}
+    </div>
+  </div>
+)}
 {page==='User access'&&<div className="access-grid"><section className="panel"><div className="panel-body"><div className="row spread"><h2>{t('Authorized users')}</h2>{user.role==='owner'&&<button className="primary" onClick={()=>setDialog({type:'user',email:'',name:'',role:'user',active:true})}><Plus size={16}/>{t('Add user')}</button>}</div><div className="user-row"><div className="avatar">TH</div><div className="grow"><b>{user.displayName}</b><small>{user.email}</small></div><span className="badge">Owner</span></div>{!usersReady&&!usersError&&<div className="users-load-placeholder" role="status">{language==='VI'?'Đang tải danh sách người dùng…':'Loading users…'}</div>}{usersError&&<div className="users-load-placeholder error">{usersError}<button onClick={()=>void refreshUsers()}>{language==='VI'?'Thử lại':'Retry'}</button></div>}{usersReady&&usersLoading&&<small role="status">{language==='VI'?'Đang cập nhật danh sách…':'Updating users…'}</small>}{users.map(u=><div className="user-row" key={u.email}><div className="avatar">{u.name.slice(0,2).toUpperCase()}</div><div className="grow"><b>{u.name}</b><small>{u.email}</small></div><span className="badge">{u.role}</span><span className="badge">{u.active?t('Active'):t('Disabled')}</span>{user.role==='owner'&&<><button onClick={()=>setDialog({type:'user',...u,active:!!u.active})}><Pencil size={14}/></button><button className="danger" disabled={locked} onClick={()=>ask(t('Delete'),async()=>{await request('/api/users',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...u,remove:true})});await refreshUsers();historyCache.current.clear();})}><Trash2 size={14}/></button></>}</div>)}</div></section><section className="panel"><div className="panel-body"><h2>{t('Master Data transfer')}</h2><button className="full" onClick={act(async()=>{const payload={format:'PLS_MASTER_DATA',version:1,sourceCompany:company,masterItems:ws.items.map(({id,versions,standardId,displayVersion,...m}:any)=>m),itemCatalog:ws.catalog,versions:ws.items.map((m:any)=>({country:m.destination,no:m.list_no,versions:m.versions.map(({images,months,all,id,standardVersionId,...v}:any)=>v)}))};await navigator.clipboard.writeText(JSON.stringify(payload,null,2));toast.success('Copied Master Data and versions.');})}><Copy size={16}/>{t('Copy current workspace')}</button><textarea className="clipboard mt" placeholder="Paste Master Data here" value={clipboard} onChange={e=>setClipboard(e.target.value)}/><button className="primary full" disabled={!clipboard||locked} onClick={act(async()=>{const d=JSON.parse(clipboard);if(d.format!=='PLS_MASTER_DATA'||!Array.isArray(d.masterItems))throw Error('Invalid Master Data format');const keys=new Set();for(const m of d.masterItems){const key=norm(m.destination)+'|'+m.list_no;if(keys.has(key))throw Error('Duplicate country / No. in clipboard');keys.add(key);}const next=structuredClone(ws);for(const m of d.masterItems){let old=next.items.find((a:any)=>a.destination===m.destination&&a.list_no===m.list_no);if(old)Object.assign(old,m);else{old={...m,id:uuid(),versions:[]};next.items.push(old);}const source=d.versions?.find((a:any)=>a.country===m.destination&&a.no===m.list_no)?.versions||[{description:m.description,item_code:m.item_code}];for(const v of source){const existed=old.versions.find((a:any)=>norm(a.item_code)===norm(v.item_code));if(existed)Object.assign(existed,{description:v.description});else old.versions.push({id:uuid(),...v,months:[],all:old.versions.length===0,images:[]});}}next.catalog=d.itemCatalog||next.catalog;await save(next,'Pasted Master Data');})}>{t('Paste into')} {ws.name}</button></div></section></div>}
 {!month&&['Master Data','Production Materials'].includes(page)&&<div className="empty">{language==='VI'?'Tạo một tháng trong Dashboard trước khi sử dụng chức năng này.':'Create a month in Dashboard before using this feature.'}</div>}
 {user?.role==='owner'&&(page==='Website backup'||visitedPages['Website backup'])&&<div hidden={page!=='Website backup'}><SourceBackup key={user.email+'-source'} language={language} active={page==='Website backup'}/></div>}
