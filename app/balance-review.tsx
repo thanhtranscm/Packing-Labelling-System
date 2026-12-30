@@ -116,6 +116,16 @@ export default function BalanceReview({
  const [customColumns,setCustomColumns]=useState<string[]>([]),[newColumn,setNewColumn]=useState('');
  const [rules,setRules]=useState<{column:string;value:string}[]>([]),[rawRows,setRawRows]=useState<any[]>([]),[fileColumns,setFileColumns]=useState<{name:string;column:number}[]>([]),[ruleSaving,setRuleSaving]=useState(false);
 
+ const reviewMonths=useMemo(
+  ()=>(Array.isArray(ws?.allMonths)&&ws.allMonths.length?ws.allMonths:(ws?.months||[])),
+  [ws?.allMonths,ws?.months]
+ );
+
+ const reviewNotices=useMemo(
+  ()=>(Array.isArray(ws?.allPoMonthNotices)?ws.allPoMonthNotices:(ws?.poMonthNotices||[])),
+  [ws?.allPoMonthNotices,ws?.poMonthNotices]
+ );
+
  const activePpWs=ppWorkspace||ws?.ppWorkspace;
  const secondaryLabel=String(activePpWs?.secondaryProductLabel||'').trim()||'Tango';
 
@@ -160,22 +170,22 @@ export default function BalanceReview({
 
  const notedMonthIds=useMemo(()=>{
   const ids=new Set<string>();
-  for(const n of ws.poMonthNotices||[]){
+  for(const n of reviewNotices){
    const hasContent=String(n?.newMonth??'').trim()||String(n?.exgoDate??'').trim()||(n?.columnOverrides&&Object.values(n.columnOverrides).some((v:any)=>String(v??'').trim()));
    if(n?.sourceMonthId&&hasContent)ids.add(String(n.sourceMonthId));
   }
   return ids;
- },[ws.poMonthNotices]);
+ },[reviewNotices]);
 
  useEffect(()=>{const saved=ws.balanceReviewRule;const list=Array.isArray(saved)?saved:saved?[saved]:[];const grouped:{column:string;value:string}[]=[];for(const r of list){const existing=grouped.find(item=>item.column===r.column);if(existing)existing.value+='\n'+r.value;else grouped.push({column:r.column,value:r.value});}setRules(grouped);},[company,JSON.stringify(ws.balanceReviewRule)]);
  useEffect(()=>{setCustomColumns(ws.balanceReviewColumns?.custom||[]);},[company,JSON.stringify(ws.balanceReviewColumns)]);
 
  const sessionKey='pls-balance-review:'+String(userEmail||'').toLowerCase()+':'+company;
- useEffect(()=>{try{const raw=sessionStorage.getItem(sessionKey);if(raw){const saved=JSON.parse(raw);if(saved?.result&&saved?.name){setResult(reclassifySavedBalance(saved.result,ws.months||[],ws.exgoCalendar||{},ws.poMonthNotices||[]));setName(saved.name);setSavedRevision(saved.revision??null);setRawRows(saved.rawRows||[]);setFileColumns(saved.columns||[]);}}}catch{setStorageWarning(true);}},[sessionKey,JSON.stringify(ws.poMonthNotices)]);
+ useEffect(()=>{try{const raw=sessionStorage.getItem(sessionKey);if(raw){const saved=JSON.parse(raw);if(saved?.result&&saved?.name){setResult(reclassifySavedBalance(saved.result,reviewMonths,ws.exgoCalendar||{},reviewNotices));setName(saved.name);setSavedRevision(saved.revision??null);setRawRows(saved.rawRows||[]);setFileColumns(saved.columns||[]);}}}catch{setStorageWarning(true);}},[sessionKey,JSON.stringify(reviewNotices),reviewMonths.length]);
 
  function classify(fileName:string,parsed:any[],columns:any[],rule:any){
   const split=splitBalanceOrders(parsed,columns,rule);
-  const review=reviewBalance(sortMonths(ws.months||[]),split.ordinary,company,ws.exgoCalendar||{},ws.poMonthNotices||[]);
+  const review=reviewBalance(sortMonths(reviewMonths),split.ordinary,company,ws.exgoCalendar||{},reviewNotices);
   const norm=(v:any)=>String(v??'').normalize('NFKC').trim().toUpperCase();
   const separatedKeys=new Set(split.separate.map(o=>company==='WSV'?norm(o.factoryPo):norm(o.onPo)+'|'+norm(o.mos)));
   const reports=review.reports.map(({month,rows}:any)=>({month:{id:month.id,name:month.name,year:month.year,month:month.month,day:month.day,exgoDate:month.exgoDate,exgoSlots:month.exgoSlots,prefix:month.prefix},rows:rows.filter((r:any)=>!separatedKeys.has(company==='WSV'?norm(r.old.factoryPo):norm(r.old.onPo)+'|'+norm(r.old.mos)))}));
@@ -186,7 +196,7 @@ export default function BalanceReview({
  async function saveRule(){if(!admin||!onSaveRule)return;const rule=rules.flatMap(r=>{const values=r.value.split(/\r?\n/).map(v=>v.trim()).filter(Boolean);return (values.length?values:['']).map(value=>({column:r.column.trim(),value}));});if(rule.some(r=>!r.column||!r.value)){setError(tr('Choose a column and enter a value for every rule.','Chọn cột và nhập nội dung cho từng điều kiện.'));return;}try{if(rawRows.length)splitBalanceOrders(rawRows,fileColumns,rule);setRuleSaving(true);if(await onSaveRule(rule,{hidden:ws.balanceReviewColumns?.hidden||[],custom:customColumns})){setError(!rawRows.length&&name?tr('Setting saved. Choose the balance file again to update the results.','Đã lưu cài đặt. Chọn lại file Balance để cập nhật kết quả.'):'');if(rawRows.length)classify(name,rawRows,fileColumns,rule);}}catch(e:any){setError(e.message);}finally{setRuleSaving(false);}}
 
  async function read(file:File){setError('');setLoading(true);try{
-  const profiles=[...(ws.profiles||[]),...(ws.months||[]).flatMap((m:any)=>m.profiles||[])].filter((p:any)=>p?.sizes?.length).sort((a:any,b:any)=>b.sizes.length-a.sizes.length);
+  const profiles=[...(ws.profiles||[]),...reviewMonths.flatMap((m:any)=>m.profiles||[])].filter((p:any)=>p?.sizes?.length).sort((a:any,b:any)=>b.sizes.length-a.sizes.length);
   const unique=profiles.filter((p:any,i:number)=>profiles.findIndex((q:any)=>JSON.stringify(q.sizes)===JSON.stringify(p.sizes))===i);
   if(!unique.length)throw Error(tr('No saved size table is available.','Không có size table đã lưu để kiểm tra file.'));
   const saved=await savedImportMapping(file,company,ws.importTemplates||[]);let parsed:any[]=[],lastError:any;
