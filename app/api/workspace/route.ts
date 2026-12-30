@@ -191,6 +191,8 @@ export async function GET(req:Request){
    }catch{}
   }
   if(user.role==='user'){
+   data.allMonths=data.months||[];
+   data.allPoMonthNotices=data.poMonthNotices||[];
    data.months=(data.months||[]).filter((m:any)=>m.show);
    data.poMonthNotices=visiblePoMonthNotices(data.poMonthNotices,data.months);
   }
@@ -637,7 +639,7 @@ export async function PATCH(req:Request){
 
   if(operation==='exgo-calendar'){
    const cal=input.calendar;
-   if(!cal||!Number.isInteger(cal.year)||cal.year<2020||cal.year>2100||!Number.isInteger(cal.month)||cal.month<1||cal.month>12||Object.values(cal.overrides||{}).some((y:any)=>!Number.isInteger(y)||y<2020||y>2100))throw Error('Invalid EXGO year/month');
+   if(!cal||!Number.isInteger(cal.year)||cal.year<2020||cal.year>2100||!Number.isInteger(cal.month)||cal.month<1||cal.month<12||Object.values(cal.overrides||{}).some((y:any)=>!Number.isInteger(y)||y<2020||y>2100))throw Error('Invalid EXGO year/month');
    const targets=new Set<string>(Array.isArray(input.targetMonths)?input.targetMonths:[]);
    if(!targets.size)throw Error('Select at least one month.');
    const updatedCalendars:Record<string,any>={};
