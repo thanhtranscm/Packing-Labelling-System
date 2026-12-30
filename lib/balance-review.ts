@@ -6,6 +6,8 @@ const genderKey=(v:any)=>{const value=key(v);return ({UNISEX:'U',U:'U',WOMEN:'W'
 const fields=[['factoryPo','Factory PO'],['onPo','ON PO'],['sku','SKU'],['country','Country'],['mos','MOS'],['exgo','EXGO'],['total','QTY'],['brand','Brand'],['season','Season'],['createDate','Create date'],['price','Price'],['type','Order type'],['category','PO category'],['color','Color'],['warehouse','Warehouse'],['model','Model'],['gender','Gender'],['originalPo','Original PO']] as const;
 const monthShortNames=['JAN','FEB','MAR','APR','MAY','JUN','JUL','AUG','SEP','OCT','NOV','DEC'];
 
+const EXGO_MONTH_ONLY_RE=/^(?:([A-Z0-9][A-Z0-9 .\/'-]{0,39}?)\s+)?(JAN(?:UARY)?|FEB(?:RUARY)?|MAR(?:CH)?|APR(?:IL)?|MAY|JUN(?:E)?|JUL(?:Y)?|AUG(?:UST)?|SEP(?:T(?:EMBER)?)?|OCT(?:OBER)?|NOV(?:EMBER)?|DEC(?:EMBER)?)(?:[\s\-/.]+(20\d{2}|\d{2}))?$/i;
+
 function isBlankToken(v:any):boolean{
  return ['BLANK','EMPTY','MISSING','NONE','NULL','-','—'].includes(key(v));
 }
@@ -15,6 +17,28 @@ function prefixMatches(balancePrefix:string,configuredPrefix:string):boolean{
  if(!a||!b)return false;
  if(a===b)return true;
  return ['END','LATE'].includes(a)&&['END','LATE'].includes(b);
+}
+
+function parseMonthYearOnly(upper:string):{year:number;month:number;prefix:string}|null{
+ const ym=/^(20\d{2})[-/.](\d{1,2})$/.exec(upper);
+ if(ym){
+  const month=+ym[2];
+  if(month>=1&&month<=12)return {year:+ym[1],month,prefix:''};
+ }
+ const my=/^(\d{1,2})[-/.](20\d{2})$/.exec(upper);
+ if(my){
+  const month=+my[1];
+  if(month>=1&&month<=12)return {year:+my[2],month,prefix:''};
+ }
+ const m=EXGO_MONTH_ONLY_RE.exec(upper);
+ if(m){
+  const month=monthShortNames.indexOf(m[2].slice(0,3))+1;
+  const rawYear=m[3];
+  const year=rawYear?(rawYear.length===2?2000+Number(rawYear):Number(rawYear)):0;
+  const prefix=key(m[1]||'');
+  return {year,month:month>=1&&month<=12?month:0,prefix};
+ }
+ return null;
 }
 
 function parseBalanceExgo(rawValue:any,inferredYear=0,calendar:any={}){
@@ -52,12 +76,11 @@ function parseBalanceExgo(rawValue:any,inferredYear=0,calendar:any={}){
   return {raw,iso,year:+iso.slice(0,4),month:+iso.slice(5,7),day:+iso.slice(8,10),prefix:leftover};
  }
 
- const valid=/^(?:([A-Z0-9][A-Z0-9 .\/'-]{0,39}?)\s+)?(JAN(?:UARY)?|FEB(?:RUARY)?|MAR(?:CH)?|APR(?:IL)?|MAY|JUN(?:E)?|JUL(?:Y)?|AUG(?:UST)?|SEP(?:T(?:EMBER)?)?|OCT(?:OBER)?|NOV(?:EMBER)?|DEC(?:EMBER)?)(?:\s+20\d{2})?$/i;
- const m=valid.exec(raw);
- if(m){
+ const my=parseMonthYearOnly(upper);
+ if(my){
   const p=exgoPeriod(raw,calendar);
-  const year=inferredYear||(/\b20\d{2}\b/.test(raw)?p.year:0);
-  return {raw,iso:'',year,month:p.month>=1&&p.month<=12?p.month:0,day:0,prefix:key(m[1]||'')};
+  const year=inferredYear||my.year||(/\b20\d{2}\b/.test(raw)?p.year:0);
+  return {raw,iso:'',year,month:my.month,day:0,prefix:my.prefix};
  }
  return {raw,iso:'',year:0,month:0,day:0,prefix:''};
 }
@@ -104,12 +127,15 @@ function checkMonthExgoMatch(month:any,o:any,fresh:any,calendar:any):{ok:boolean
   }
   const configuredPrefixes=slots.map(s=>s.prefix).filter(Boolean) as string[];
   if(configuredPrefixes.length){
-   if(!parsed.prefix||!configuredPrefixes.some(p=>prefixMatches(parsed.prefix,p))){
+   if(!parsed.prefix){
+    return {ok:true,before:expected,after:afterDisplay};
+   }
+   if(!configuredPrefixes.some(p=>prefixMatches(parsed.prefix,p))){
     return {ok:false,before:expected,after:afterDisplay};
    }
    return {ok:true,before:expected,after:afterDisplay};
   }
-  return {ok:false,before:expected,after:afterDisplay};
+  return {ok:true,before:expected,after:afterDisplay};
  }
 
  const legacyIso=monthIsoDate(month);
@@ -119,7 +145,7 @@ function checkMonthExgoMatch(month:any,o:any,fresh:any,calendar:any):{ok:boolean
    if(month.prefix&&parsed.prefix&&!prefixMatches(parsed.prefix,month.prefix))return {ok:false,before:expected,after:afterDisplay};
    return {ok:true,before:expected,after:afterDisplay};
   }
-  if(parsed.year===Number(month.year)&&parsed.month===Number(month.month)&&month.prefix&&parsed.prefix&&prefixMatches(parsed.prefix,month.prefix)){
+  if(parsed.year===Number(month.year)&&parsed.month===Number(month.month)&&(!parsed.prefix||!month.prefix||prefixMatches(parsed.prefix,month.prefix))){
    return {ok:true,before:expected,after:afterDisplay};
   }
   return {ok:false,before:expected,after:afterDisplay};
@@ -298,7 +324,6 @@ function monthMatchesPrefix(monthObj:any,sourcePrefix:string):boolean{
 function assignNewOrders(result:any,months:any[],calendar:any,notices:any[]=[]){
  const noticeExgoMap=buildNoticeExgoMonthMap(notices,calendar);
  const reports=(result.reports||[]).map((r:any)=>({...r,rows:[...(r.rows||[])]})),unassigned:any[]=[];
- const valid=/^(?:([A-Z0-9][A-Z0-9 .\/'-]{0,39}?)\s+)?(JAN(?:UARY)?|FEB(?:RUARY)?|MAR(?:CH)?|APR(?:IL)?|MAY|JUN(?:E)?|JUL(?:Y)?|AUG(?:UST)?|SEP(?:T(?:EMBER)?)?|OCT(?:OBER)?|NOV(?:EMBER)?|DEC(?:EMBER)?)(?:\s+20\d{2})?$/i;
  const source=[...(result.unassigned||[]),...(result.ambiguous||[]),...reports.flatMap((r:any)=>r.rows.map((row:any)=>row.fresh).filter(Boolean))];
  const anchors=new Map<any,Set<number>>();
  for(const report of reports)for(const row of report.rows||[]){
@@ -309,7 +334,7 @@ function assignNewOrders(result:any,months:any[],calendar:any,notices:any[]=[]){
   const ys=anchors.get(row.fresh)||new Set<number>();ys.add(report.month.year);anchors.set(row.fresh,ys);
  }
  const orderedGroups=new Map<string,any[]>();
- for(const o of new Set<any>(source)){const src=o.source;if(typeof src?.sheet!=='string'||!Number.isSafeInteger(src.row)||src.row<1||!valid.test(String(o.exgo||'').trim()))continue;const g=orderedGroups.get(src.sheet)||[];g.push(o);orderedGroups.set(src.sheet,g);}
+ for(const o of new Set<any>(source)){const src=o.source;if(typeof src?.sheet!=='string'||!Number.isSafeInteger(src.row)||src.row<1||!parseMonthYearOnly(String(o.exgo||'').trim().toUpperCase()))continue;const g=orderedGroups.get(src.sheet)||[];g.push(o);orderedGroups.set(src.sheet,g);}
  const inferred=new Map<any,number>(),uncertainYears=new Set<any>();
  for(const group of orderedGroups.values()){
   group.sort((a,b)=>a.source.row-b.source.row);let previous=0,offset=0,invalid=false;const offsets=new Map<any,number>(),bases=new Set<number>();
@@ -318,10 +343,10 @@ function assignNewOrders(result:any,months:any[],calendar:any,notices:any[]=[]){
   if(bases.size===1){const base=[...bases][0];for(const o of group){const y=base+(offsets.get(o)||0);if(y>=2020&&y<=2100)inferred.set(o,y);}}
  }
  const periodFor=(o:any)=>{const p=exgoPeriod(String(o.exgo||''),calendar),year=inferred.get(o)||o.reviewExgoYear;return year?{...p,year}:p;};
- const midPeriods=new Set<string>();for(const order of source){const text=String(order.exgo||'').trim(),match=valid.exec(text);if(!match)continue;const period=periodFor(order);if(String(match[1]||'').trim().toUpperCase()==='MID')midPeriods.add(period.year+'|'+period.month);}
+ const midPeriods=new Set<string>();for(const order of source){const text=String(order.exgo||'').trim().toUpperCase(),my=parseMonthYearOnly(text);if(!my)continue;const period=periodFor(order);if(my.prefix==='MID')midPeriods.add(period.year+'|'+period.month);}
  const sourceGroups=new Map<string,{mid:number[],end:number[]}>();
  const groupKey=(o:any,p:any)=>{const src=o.source;if(!src||typeof src.fileName!=='string'||typeof src.sheet!=='string'||!Number.isSafeInteger(src.row)||src.row<1)return '';return JSON.stringify([src.fileName,src.sheet,p.year,p.month]);};
- for(const o of source){const m=valid.exec(String(o.exgo||'').trim());if(!m)continue;const p=periodFor(o),k=groupKey(o,p),prefix=String(m[1]||'').trim().toUpperCase();if(!k||!['MID','END','LATE'].includes(prefix))continue;const g=sourceGroups.get(k)||{mid:[],end:[]};(prefix==='MID'?g.mid:g.end).push(o.source.row);sourceGroups.set(k,g);}
+ for(const o of source){const my=parseMonthYearOnly(String(o.exgo||'').trim().toUpperCase());if(!my)continue;const p=periodFor(o),k=groupKey(o,p),prefix=my.prefix;if(!k||!['MID','END','LATE'].includes(prefix))continue;const g=sourceGroups.get(k)||{mid:[],end:[]};(prefix==='MID'?g.mid:g.end).push(o.source.row);sourceGroups.set(k,g);}
  for(const order of result.unassigned||[]){
   if(key(order.deliveryForm)==='UPPER'){unassigned.push({...order,exgo:'_',reviewReason:'unrecognized_exgo'});continue;}
   const parsed=parseBalanceExgo(order.exgo,0,calendar);
@@ -352,11 +377,16 @@ function assignNewOrders(result:any,months:any[],calendar:any,notices:any[]=[]){
    continue;
   }
   const text=parsed.raw;
-  const match=valid.exec(text);if(!match){unassigned.push({...order,reviewReason:text?'unrecognized_exgo':'missing_exgo'});continue;}
-  const p=periodFor(order),sameMonth=months.filter(m=>+m.year===p.year&&+m.month===p.month),sourcePrefix=String(match[1]||'').trim().toUpperCase();
+  if(!parsed.month){unassigned.push({...order,reviewReason:text?'unrecognized_exgo':'missing_exgo'});continue;}
+  const p={...periodFor(order),month:parsed.month,...(parsed.year?{year:parsed.year}:{})};
+  const sameMonth=months.filter(m=>+m.year===p.year&&+m.month===p.month);
+  const sourcePrefix=parsed.prefix;
   const possibleYears=new Set<number>(months.filter(m=>+m.month===p.month&&Number.isInteger(m.year)).map(m=>m.year));
-  if(!/\b20\d{2}\b/.test(text)&&(uncertainYears.has(order)||(!inferred.has(order)&&!order.reviewExgoYear&&possibleYears.size>1))){unassigned.push({...order,reviewReason:'ambiguous_year'});continue;}
+  if(!parsed.year&&!/\b20\d{2}\b/.test(text)&&(uncertainYears.has(order)||(!inferred.has(order)&&!order.reviewExgoYear&&possibleYears.size>1))){unassigned.push({...order,reviewReason:'ambiguous_year'});continue;}
   let matches=sameMonth.filter(m=>monthMatchesPrefix(m,sourcePrefix));
+  if(!matches.length&&!sourcePrefix&&sameMonth.length===1){
+   matches=sameMonth;
+  }
   if(!matches.length&&sourcePrefix&&!['MID','END','LATE'].includes(sourcePrefix)){
    const group=sourceGroups.get(groupKey(order,p)),row=order.source?.row;
    if(group?.mid.length&&group.end.length){
