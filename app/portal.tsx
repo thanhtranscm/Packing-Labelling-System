@@ -637,27 +637,32 @@ throw Error(language==='VI'?'Không có PO để xuất.':'No POs to export.');
 if(itemsDirty){
 throw Error(language==='VI'?'Master Data đang có thay đổi chưa lưu. Vui lòng vào Master Data bấm "Lưu tất cả" (Save all) trước khi xuất Excel.':'Master Data has unsaved changes. Please go to Master Data and click "Save all" before exporting Excel.');
 }
-const byMonth=new Map<string,{month:any;orders:any[]}>();
+const allOrders:any[]=[];
+const seen=new Set<string>();
+let baseMonth:any=null;
 for(const {month:m,order:o} of entries){
 if(!m||!o)continue;
-const entry=byMonth.get(m.id)||{month:m,orders:[]};
-entry.orders.push(o);
-byMonth.set(m.id,entry);
+if(!baseMonth)baseMonth=m;
+const key=`${m.id}|${o.id}`;
+if(seen.has(key))continue;
+seen.add(key);
+allOrders.push({...o,id:o.id||key});
 }
-const {exportWorkbook}=await import('@/lib/excel');
-for(const {month:sourceMonth,orders} of byMonth.values()){
-const result=calculate(ws,sourceMonth,orders,true);
-const syncMismatches=findVersionSyncMismatches(ws.items||[],sourceMonth.id,result);
+if(!allOrders.length||!baseMonth){
+throw Error(language==='VI'?'Không có PO hợp lệ để xuất.':'No valid POs to export.');
+}
+const result=calculate(ws,baseMonth,allOrders,true);
+const syncMismatches=findVersionSyncMismatches(ws.items||[],baseMonth.id,result);
 if(syncMismatches.length){
 setVersionSyncErrors(syncMismatches);
 return;
 }
-const exportSheets=sourceMonth.settings?.exportSheets||exportSheetNames;
-const name=`Sub_material_${company}_${sourceMonth.id}_notices.xlsx`;
+const exportSheets=baseMonth.settings?.exportSheets||exportSheetNames;
+const name=`Sub_material_${company}_notices_${allOrders.length}POs.xlsx`;
+const {exportWorkbook}=await import('@/lib/excel');
 const data=await exportWorkbook(result,company,false,undefined,exportSheets);
 download(data,name);
 await logDownload(name);
-}
 }
 async function logDownload(filename:string){try{await request('/api/history',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({company,filename})});historyCache.current.clear();}catch{}}
 function poInfo(orders:any[],m=month,fromSearch=false){const v=m.versions.find((a:any)=>a.id===m.latestVersion);const published=v&&orders.every(o=>v.orders.some((a:any)=>a.id===o.id));const result=published&&v.result?v.result:calculate(ws,m,orders,true);setDialog({type:'po',fromSearch,orders,m,ws,result:detailResult(result,published?v.orders.filter((o:any)=>orders.some((a:any)=>a.id===o.id)):orders,m,ws),version:published?v:null,versionNumber:published?m.versions.indexOf(v)+1:0,isLatest:true,monthNotices:fromSearch?cleanPoNotices.filter((n:any)=>orders.some((o:any)=>noticeKey(n.sourceMonthId,n.poId)===noticeKey(m.id,o.id))):[]});}
