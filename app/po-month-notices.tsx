@@ -47,7 +47,7 @@ function buildNoticeString(newMonth:string,overrides:Record<string,string>){
  return parts.join(' · ');
 }
 
-export default function PoMonthNotices({workspace,language,company,admin=false,onSave,onSaveEmptyBoxCode,onLogDownload}:any){
+export default function PoMonthNotices({workspace,language,company,admin=false,onSave,onSaveEmptyBoxCode,onLogDownload,onExportSubMaterial}:any){
  const vi=language==='VI',tr=(en:string,vn:string)=>vi?vn:en;
  const sortedMonths=useMemo(()=>sortMonths<any>((workspace.months||[]).filter((m:any)=>admin||m.show)),[workspace.months,admin]);
  const latestMonth=sortedMonths[sortedMonths.length-1];
@@ -55,7 +55,7 @@ export default function PoMonthNotices({workspace,language,company,admin=false,o
  const emptyCodeStorageKey='pls-empty-box-code:'+String(company||'');
  const serverEmptyCode=String(workspace?.extraLabelEmptyBoxCode??'').trim();
 
- const [query,setQuery]=useState(''),[selected,setSelected]=useState<string[]>([]),[hoveredKey,setHoveredKey]=useState<string|null>(null),[targetYear,setTargetYear]=useState<number|''>(latestMonth?.year||2026),[targetMonth,setTargetMonth]=useState<number>(latestMonth?.month||1),[targetDay,setTargetDay]=useState<number|''>(''),[noticeCol,setNoticeCol]=useState('EXGO'),[noticeColVal,setNoticeColVal]=useState(''),[emptyBoxCode,setEmptyBoxCode]=useState(''),[persistedEmptyCode,setPersistedEmptyCode]=useState(''),[savingEmptyCode,setSavingEmptyCode]=useState(false),[saving,setSaving]=useState(false),[exporting,setExporting]=useState(false),[error,setError]=useState(''),[limit,setLimit]=useState(100),[showSelected,setShowSelected]=useState(false),[filters,setFilters]=useState<Record<string,string[]>>({}),[filterReady,setFilterReady]=useState(false);
+ const [query,setQuery]=useState(''),[selected,setSelected]=useState<string[]>([]),[hoveredKey,setHoveredKey]=useState<string|null>(null),[targetYear,setTargetYear]=useState<number|''>(latestMonth?.year||2026),[targetMonth,setTargetMonth]=useState<number>(latestMonth?.month||1),[targetDay,setTargetDay]=useState<number|''>(''),[noticeCol,setNoticeCol]=useState('EXGO'),[noticeColVal,setNoticeColVal]=useState(''),[emptyBoxCode,setEmptyBoxCode]=useState(''),[persistedEmptyCode,setPersistedEmptyCode]=useState(''),[savingEmptyCode,setSavingEmptyCode]=useState(false),[saving,setSaving]=useState(false),[exporting,setExporting]=useState(false),[exportingSub,setExportingSub]=useState(false),[error,setError]=useState(''),[limit,setLimit]=useState(100),[showSelected,setShowSelected]=useState(false),[filters,setFilters]=useState<Record<string,string[]>>({}),[filterReady,setFilterReady]=useState(false);
 
  useEffect(()=>{
   try{
@@ -190,6 +190,15 @@ export default function PoMonthNotices({workspace,language,company,admin=false,o
   }catch(e:any){setError(e.message);}finally{setExporting(false);}
  }
 
+ async function handleExportSubMaterial(){
+  if(!selectedRows.length||exportingSub||!onExportSubMaterial)return;
+  setExportingSub(true);setError('');
+  try{
+   await onExportSubMaterial(selectedRows.map((r:any)=>({month:r.month,order:r.order})));
+   toast.success(tr('Exported Sub Material.','Đã xuất file Sub Material.'));
+  }catch(e:any){setError(e.message);}finally{setExportingSub(false);}
+ }
+
  return <section className="panel po-month-notices"><div className="panel-body">
   {admin&&<div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit, minmax(480px, 1fr))',gap:'12px',marginBottom:'12px'}}>
    <div style={cardBoxStyle}>
@@ -232,6 +241,7 @@ export default function PoMonthNotices({workspace,language,company,admin=false,o
    <button disabled={!hasActiveFilters} onClick={()=>{setQuery('');setFilters({});setShowSelected(false);setLimit(100);}}>{tr('Clear filter','Xóa bộ lọc')}</button>
    <button disabled={!selectedRows.length&&!showSelected} onClick={()=>{setShowSelected(!showSelected);setLimit(100);}}>{showSelected?tr('Show search results','Hiện kết quả tìm kiếm'):tr('View selected','Xem PO đã chọn')}</button>
    <button className="export-usage" disabled={saving||exporting||!selectedRows.length} onClick={()=>void handleExportExtraLabels()}><Download size={16}/>{exporting?tr('Exporting…','Đang xuất…'):tr('Extra Labels & Cards','Extra Label & Card')}</button>
+   <button type="button" className="orange" disabled={saving||exporting||exportingSub||!selectedRows.length||!onExportSubMaterial} onClick={()=>void handleExportSubMaterial()} style={{display:'inline-flex',alignItems:'center',gap:'6px'}}><Download size={16}/>{exportingSub?tr('Exporting…','Đang xuất…'):tr('Export Sub Material','Xuất Sub Material')}</button>
    {admin&&<div style={{display:'inline-flex',alignItems:'center',gap:'6px'}}>
     <label style={{display:'inline-flex',alignItems:'center',gap:'6px',fontSize:'13px',fontWeight:600}}>
      <span style={{whiteSpace:'nowrap'}}>{tr('Empty Box Item Code','Mã Empty Box')}:</span>

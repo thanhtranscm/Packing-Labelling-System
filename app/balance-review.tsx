@@ -96,7 +96,8 @@ export default function BalanceReview({
  onSaveTemplate,
  onSaveNotice,
  onSaveEmptyBoxCode,
- onLogDownload
+ onLogDownload,
+ onExportSubMaterial
 }:any){
  const vi=language==='VI', tr=(en:string,vn:string)=>vi?vn:en;
  const tabKey='pls-po-balance-tab:'+String(userEmail||'').toLowerCase()+':'+company;
@@ -233,6 +234,7 @@ export default function BalanceReview({
     onSave={onSaveNotice}
     onSaveEmptyBoxCode={onSaveEmptyBoxCode}
     onLogDownload={onLogDownload}
+    onExportSubMaterial={onExportSubMaterial}
    />
   </div>
 

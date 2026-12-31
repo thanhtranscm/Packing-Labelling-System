@@ -118,7 +118,7 @@ function fitCtcPresentation(archive:Record<string,Uint8Array>){
         // Shared/merged headings already use the standard width calculation.
         if(text&&+(attr(raw,'r')||'A1').replace(/\D/g,'')>(i<=3?7:4)){
           const longest=Math.max(...lines.map(line=>[...line].reduce((n,ch)=>n+(/[MW@%]/.test(ch)?1.5:/[il.,' ]/.test(ch)?0.55:/[^\u0000-\u00ff]/.test(ch)?1.8:1),0)));
-          widths.set(col,Math.max(widths.get(col)||8,Math.min(255,Math.ceil((longest*1.15*Math.max(1,size/11)*(/<b(?:\s|\/|>)/.test(font)?1.08:1)+3)*100)/100)));
+          widths.set(col,Math.max(widths.get(col)||8,Math.min(255,Math.ceil((longest*1.15*Math.max(1,size/11)*(/<b(?:\s|\/|>) /.test(font)?1.08:1)+3)*100)/100)));
           if(lines.length>1)height=Math.max(height,Math.min(409,lines.length*size*1.35+6));
         }
         const next=centeredStyle(id);
@@ -169,16 +169,39 @@ export async function exportTemplate(result:any,company:string,production=false,
     });
     write(sheet,rewrite(read(sheet),map,rows,overrides,7,[],strings));
   }
-  const g=result.pack[0].groups.length, map=[...sequence(19),...sequence(n).map((_,i)=>20+Math.min(i,20)),41,42,
-    ...sequence(3).flatMap((_,kind)=>[...sequence(g).map((_,i)=>43+kind*4+Math.min(i,2)),46+kind*4])];
-  const packValues=result.pack.map((r:any)=>[...base(r.po),r.po.originalPo,r.market,r.dimension||'','',...r.po.qty,r.po.total,r.po.exgo,
-    ...['purchaseCartons','purchaseEmpty','purchaseInner'].flatMap(key=>[...r.groups.map((a:any)=>a[key]),r.groups.reduce((a:number,b:any)=>a+b[key],0)])]);
-  const rows:Row[]=sequence(4).map(source=>({source}));packValues.forEach((v:any)=>rows.push({source:5,values:v}));
-  const totals:any[]=map.map((_,c)=>c>=19&&c!==20+n?sum(packValues,c):null);totals[20+n]='TOTAL';rows.push({source:24,values:totals});
-  const overrides=new Map<string,any>([['G1',company==='CTC'?'CTC PO':"WSV'S PO"]]);
-  result.sizes.forEach((s:any,i:number)=>{const us=String(s.us).split('/').map((x:string)=>x.trim());overrides.set(letter(20+i)+'1',us.find((x:string)=>x.startsWith('M'))||s.us);overrides.set(letter(20+i)+'2',us.find((x:string)=>x.startsWith('W'))||'');overrides.set(letter(20+i)+'3',+s.uk);});
-  result.pack[0].groups.forEach((a:any,i:number)=>{['outer','empty','inner'].forEach((kind,k)=>{const c=22+n+k*(g+1)+i;overrides.set(letter(c)+'1',a[kind+'Code']??a[kind]);overrides.set(letter(c)+'3',a[kind+'Dimension']);});});
-  write(4,rewrite(read(4),map,rows,overrides,4,[4,16,17,18],strings));
+  const g = Math.max(...result.pack.map((r:any) => r.groups.length), 1);
+  const map = [...sequence(19), ...sequence(n).map((_,i)=>20+Math.min(i,20)), 41, 42,
+    ...sequence(3).flatMap((_,kind)=>[...sequence(g).map((_,i)=>43+kind*4+Math.min(i,2)), 46+kind*4])];
+  const padGroups = (groups:any[], key:string) =>
+    Array.from({length: g}, (_, i) => groups[i]?.[key] ?? 0);
+  const packValues = result.pack.map((r:any) => [
+    ...base(r.po), r.po.originalPo, r.market, r.dimension || '', '', ...r.po.qty, r.po.total, r.po.exgo,
+    ...['purchaseCartons', 'purchaseEmpty', 'purchaseInner'].flatMap(key => [
+      ...padGroups(r.groups, key),
+      r.groups.reduce((a:number, b:any) => a + (b[key] || 0), 0),
+    ]),
+  ]);
+  const rows:Row[] = sequence(4).map(source => ({source}));
+  packValues.forEach((v:any) => rows.push({source:5, values:v}));
+  const totals:any[] = map.map((_,c) => c >= 19 && c !== 20+n ? sum(packValues, c) : null);
+  totals[20+n] = 'TOTAL';
+  rows.push({source:24, values:totals});
+  const overrides = new Map<string,any>([['G1', company==='CTC' ? 'CTC PO' : "WSV'S PO"]]);
+  result.sizes.forEach((s:any, i:number) => {
+    const us = String(s.us).split('/').map((x:string) => x.trim());
+    overrides.set(letter(20+i)+'1', us.find((x:string) => x.startsWith('M')) || s.us);
+    overrides.set(letter(20+i)+'2', us.find((x:string) => x.startsWith('W')) || '');
+    overrides.set(letter(20+i)+'3', +s.uk);
+  });
+  const headerPack = result.pack.find((r:any) => r.groups.length === g) || result.pack[0];
+  headerPack.groups.forEach((a:any, i:number) => {
+    ['outer','empty','inner'].forEach((kind, k) => {
+      const c = 22 + n + k*(g+1) + i;
+      overrides.set(letter(c)+'1', a[kind+'Code'] ?? a[kind]);
+      overrides.set(letter(c)+'3', a[kind+'Dimension']);
+    });
+  });
+  write(4, rewrite(read(4), map, rows, overrides, 4, [4,16,17,18], strings));
   for(const [sheet,kind] of [[5,'wrapping'],[6,'stuffing']] as const){
     const wrapping=kind==='wrapping',papers=result.paper.filter((p:any)=>p.kind===kind),groups=new Map<string,any>();
     for(const p of papers){const key=p.from+'|'+p.to,old=groups.get(key)||{...p,required:0,total:0};old.required+=p.required;old.total+=p.total;groups.set(key,old);}
